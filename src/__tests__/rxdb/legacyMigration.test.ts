@@ -239,6 +239,7 @@ describe("migrateLegacyData", () => {
 
     const doc = await database.images.findOne("img-existing").exec();
     expect(doc?.filename).toBe("existing.jpg");
+    expect(doc?.getAttachment("blob")).toBeTruthy();
   });
 
   it("counts image failures when image data is missing", async () => {

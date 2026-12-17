@@ -1,40 +1,25 @@
-import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { getTodayString, isFuture, parseDate } from "../utils/date";
-import { AuthState, ViewType } from "../types";
-import { AppMode } from "../utils/appMode";
+import { ViewType } from "../types";
 import {
   resolveUrlState,
   serializeUrlState,
   setViewPreference,
 } from "../utils/urlState";
-import { AUTH_HAS_LOGGED_IN_KEY, INTRO_SEEN_KEY } from "../utils/constants";
+import { INTRO_SEEN_KEY } from "../utils/constants";
 
 function shouldShowIntro(search: string): boolean {
   if (typeof window === "undefined") return false;
   const hasParams = new URLSearchParams(search).toString().length > 0;
   if (hasParams) return false;
-  if (localStorage.getItem(INTRO_SEEN_KEY) === "1") return false;
-  return localStorage.getItem(AUTH_HAS_LOGGED_IN_KEY) !== "1";
+  return localStorage.getItem(INTRO_SEEN_KEY) !== "1";
 }
 
-function shouldGateAuth(mode: AppMode): boolean {
-  if (typeof window === "undefined") return false;
-  return (
-    mode === AppMode.Cloud &&
-    localStorage.getItem(AUTH_HAS_LOGGED_IN_KEY) === "1"
-  );
-}
-
-interface UseUrlStateProps {
-  authState: AuthState;
-  mode: AppMode;
-}
-
-export function useUrlState({ authState, mode }: UseUrlStateProps) {
+export function useUrlState(usedCloud: boolean) {
   const initialShowIntro =
     typeof window === "undefined"
       ? false
-      : shouldShowIntro(window.location.search);
+      : !usedCloud && shouldShowIntro(window.location.search);
   const [state, setState] = useState(() => {
     // SSR-safe: check if window is available
     if (typeof window === "undefined") {
@@ -58,30 +43,9 @@ export function useUrlState({ authState, mode }: UseUrlStateProps) {
   const [showIntro, setShowIntro] = useState(initialShowIntro);
   const skippedRedirectRef = useRef(initialShowIntro);
 
-  // Gate note view when user has logged in before but session expired
-  const isAuthGated = useMemo(() => {
-    return shouldGateAuth(mode) && authState !== AuthState.SignedIn;
-  }, [authState, mode]);
-
-  // Effective state: if auth-gated, force calendar view
-  const effectiveState = useMemo(() => {
-    if (isAuthGated && state.view === ViewType.Day) {
-      return {
-        view: ViewType.Calendar,
-        date: null,
-        year: state.year,
-      };
-    }
-    return state;
-  }, [isAuthGated, state]);
-
-  // Sync refs for state and auth-gate tracking
   useEffect(() => {
     stateRef.current = state;
-    if (isAuthGated) {
-      skippedRedirectRef.current = true;
-    }
-  }, [state, isAuthGated]);
+  }, [state]);
 
   // Handle browser back/forward navigation
   useEffect(() => {
@@ -135,21 +99,19 @@ export function useUrlState({ authState, mode }: UseUrlStateProps) {
     navigateToDate(getTodayString());
   }, [dismissIntro, navigateToDate]);
 
-  const navigateToCalendar = useCallback(
-    (year?: number) => {
-      if (typeof window === "undefined") return;
-      const targetYear = year ?? stateRef.current.year ?? new Date().getFullYear();
-      const nextState = {
-        view: ViewType.Calendar,
-        date: null,
-        year: targetYear,
-      };
-      setViewPreference("year");
-      window.history.pushState({}, "", serializeUrlState(nextState));
-      setState(nextState);
-    },
-    [],
-  );
+  const navigateToCalendar = useCallback((year?: number) => {
+    if (typeof window === "undefined") return;
+    const targetYear =
+      year ?? stateRef.current.year ?? new Date().getFullYear();
+    const nextState = {
+      view: ViewType.Calendar,
+      date: null,
+      year: targetYear,
+    };
+    setViewPreference("year");
+    window.history.pushState({}, "", serializeUrlState(nextState));
+    setState(nextState);
+  }, []);
 
   const navigateBackToCalendar = useCallback(() => {
     navigateToCalendar(stateRef.current.year);
@@ -168,7 +130,7 @@ export function useUrlState({ authState, mode }: UseUrlStateProps) {
   }, []);
 
   return {
-    ...effectiveState,
+    ...state,
     showIntro,
     dismissIntro,
     startWriting,

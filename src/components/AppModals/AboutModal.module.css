@@ -54,3 +54,10 @@
   margin-top: var(--spacing-md);
   align-self: center;
 }
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--spacing-sm);
+}

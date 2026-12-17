@@ -71,7 +71,7 @@ export function NoteEditor({
     date,
   });
 
-  const debugKeyId = useDebugNoteKeyId(date, isContentReady);
+  const debugKeyId = useDebugNoteKeyId();
 
   const { navigateToDate } = useRoutingContext();
   const handleJumpToToday = useCallback(() => {

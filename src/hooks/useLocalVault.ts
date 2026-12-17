@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer } from "react";
-import type { VaultService } from "../domain/vault";
+import type { VaultService } from "../domain/vault/vaultService";
 
 export interface UseLocalVaultReturn {
   vaultKey: CryptoKey | null;

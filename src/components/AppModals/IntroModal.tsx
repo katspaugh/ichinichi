@@ -7,43 +7,31 @@ import styles from "../VaultPanel/VaultPanel.module.css";
 interface IntroModalProps {
   isOpen: boolean;
   onDismiss: () => void;
-  onSetupSync: () => void;
 }
 
-export function IntroModal({
-  isOpen,
-  onDismiss,
-  onSetupSync,
-}: IntroModalProps) {
+export function IntroModal({ isOpen, onDismiss }: IntroModalProps) {
   return (
     <Modal isOpen={isOpen} onClose={onDismiss}>
       <ModalCard maxWidth="md" fullScreenMobile>
         <h2 className={styles.title}>Welcome to Ichinichi</h2>
         <p className={styles.helper}>
-          A calm place for one note per day. No account required to start.
+          A calm place for one note per day. No account needed.
         </p>
         <IntroPreview />
         <ul className={styles.introList}>
-          <li>Your notes are encrypted on this device before storage.</li>
-          <li>Sync is optional and keeps encrypted backups in the cloud.</li>
+          <li>Notes and images stay in this browser.</li>
+          <li>
+            Save a backup in Settings before clearing browser data or moving to
+            another device.
+          </li>
         </ul>
         <div className={styles.choices}>
           <Button
             className={styles.actionButton}
             variant="primary"
-            onClick={() => {
-              onDismiss();
-              onSetupSync();
-            }}
-          >
-            Sign in / sign up
-          </Button>
-          <Button
-            className={styles.actionButton}
-            variant="ghost"
             onClick={onDismiss}
           >
-            Maybe later
+            Open calendar
           </Button>
         </div>
       </ModalCard>

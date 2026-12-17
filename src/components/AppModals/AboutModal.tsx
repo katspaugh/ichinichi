@@ -16,12 +16,15 @@ export function AboutModal({ isOpen, onClose }: AboutModalProps) {
       <ModalCard maxWidth="md" className={styles.content}>
         <h2 className={styles.title}>About Ichinichi</h2>
         <p className={styles.subtitle}>
-          A calm place for one note per day. No account required to start.
+          A calm place for one note per day. No account needed.
         </p>
         <IntroPreview className={styles.preview} />
         <ul className={styles.list}>
-          <li>Your notes are encrypted on this device before storage.</li>
-          <li>Sync is optional and keeps encrypted backups in the cloud.</li>
+          <li>Notes and images stay in this browser.</li>
+          <li>
+            Save a backup in Settings before clearing browser data or moving to
+            another device.
+          </li>
         </ul>
         <a
           className={styles.builder}
@@ -32,7 +35,11 @@ export function AboutModal({ isOpen, onClose }: AboutModalProps) {
           <Github className={styles.builderIcon} />
           <span>Built by katspaugh</span>
         </a>
-        <Button className={styles.closeButton} variant="primary" onClick={onClose}>
+        <Button
+          className={styles.closeButton}
+          variant="primary"
+          onClick={onClose}
+        >
           Close
         </Button>
       </ModalCard>

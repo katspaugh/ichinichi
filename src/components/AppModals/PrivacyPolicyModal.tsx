@@ -17,15 +17,22 @@ export function PrivacyPolicyModal({
       <ModalCard maxWidth="md" className={styles.content}>
         <h2 className={styles.title}>Privacy Policy</h2>
         <p className={styles.subtitle}>
-          Ichinichi stores your notes locally and encrypts them before
-          storage.
+          Notes and images are stored only in this browser. Anyone with access
+          to this browser profile can read them.
         </p>
         <ul className={styles.list}>
           <li>No tracking, ads, or analytics.</li>
-          <li>Your data stays on device unless you enable sync.</li>
-          <li>Cloud sync stores encrypted backups only.</li>
+          <li>Backup files are unencrypted. Keep them somewhere private.</li>
+          <li>
+            Optional weather uses external location and forecast services.
+            Auto-tagging downloads a model and runs on this device.
+          </li>
         </ul>
-        <Button className={styles.closeButton} variant="primary" onClick={onClose}>
+        <Button
+          className={styles.closeButton}
+          variant="primary"
+          onClick={onClose}
+        >
           Close
         </Button>
       </ModalCard>

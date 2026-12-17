@@ -1,9 +1,7 @@
-import { useState, useCallback, useEffect } from "react";
+import { reportError } from "../../utils/errorReporter";
+import { useState, useCallback, useEffect, useRef } from "react";
 import {
-  User,
-  LogOut,
-  LogIn,
-  KeyRound,
+  Upload,
   Moon,
   Sun,
   Monitor,
@@ -25,18 +23,17 @@ import { useWeatherContext } from "@/contexts/weatherContext";
 import { useAutoTagsEnabled } from "@/hooks/useAutoTagsEnabled";
 import { useNoteRepositoryContext } from "@/contexts/noteRepositoryContext";
 import { useHabits } from "@/hooks/useHabits";
-import { DebugKeyringSection } from "./DebugKeyringSection";
-import type { UseDebugKeyringReturn } from "../../hooks/useDebugKeyring";
+import { useBackup } from "../../hooks/useBackup";
 import styles from "./SettingsSidebar.module.css";
 
 interface SettingsSidebarProps {
   open: boolean;
+  focusBackup?: boolean;
   onOpenChange: (open: boolean) => void;
-  userEmail?: string | null;
-  isSignedIn: boolean;
-  onSignIn?: () => void;
-  onSignOut?: () => void;
-  onResetPassword?: () => void;
+  journal: string;
+  onSwitchJournal?: () => void;
+  warning: boolean;
+  onUnlockLegacy?: (password: string) => Promise<boolean>;
   commitHash: string;
   onOpenAbout?: () => void;
   onOpenPrivacy?: () => void;
@@ -45,7 +42,6 @@ interface SettingsSidebarProps {
   onSelectTag: (tag: string) => void;
   isDebug?: boolean;
   onDebugChange?: (next: boolean) => void;
-  debugKeyring?: UseDebugKeyringReturn | null;
 }
 
 type WeatherState = ReturnType<typeof useWeatherContext>["state"];
@@ -63,80 +59,6 @@ function SettingsHeader({ onClose }: { onClose: () => void }) {
         <X className={styles.closeIcon} />
       </button>
     </div>
-  );
-}
-
-function UserSection({
-  userEmail,
-  onSignOut,
-  onResetPassword,
-}: {
-  userEmail: string;
-  onSignOut?: () => void;
-  onResetPassword?: () => void;
-}) {
-  const [resetSent, setResetSent] = useState(false);
-
-  const handleResetPassword = useCallback(() => {
-    if (!onResetPassword || resetSent) return;
-    onResetPassword();
-    setResetSent(true);
-  }, [onResetPassword, resetSent]);
-
-  return (
-    <>
-      <div className={styles.userRow}>
-        <div className={styles.avatar}>
-          <User className={styles.avatarIcon} />
-        </div>
-        <div className={styles.userInfo}>
-          <p className={styles.userEmail}>{userEmail}</p>
-          <p className={styles.userStatus}>Signed in</p>
-        </div>
-      </div>
-
-      {onSignOut && (
-        <button
-          className={`${styles.actionButton} ${styles.actionButtonDanger}`}
-          type="button"
-          onClick={onSignOut}
-        >
-          <LogOut className={styles.actionIcon} />
-          Sign out
-        </button>
-      )}
-
-      {onResetPassword && (
-        <button
-          className={styles.actionButton}
-          type="button"
-          onClick={handleResetPassword}
-          disabled={resetSent}
-        >
-          <KeyRound className={styles.actionIcon} />
-          {resetSent ? "Reset link sent!" : "Reset password"}
-        </button>
-      )}
-
-      <div className={styles.separator} />
-    </>
-  );
-}
-
-function SignInSection({ onSignIn }: { onSignIn: () => void }) {
-  return (
-    <>
-      <button
-        className={`${styles.actionButton} ${styles.actionButtonPrimary}`}
-        type="button"
-        onClick={onSignIn}
-      >
-        <LogIn className={styles.actionIcon} />
-        Sign in to sync
-      </button>
-
-      <div className={styles.separator} />
-    </>
   );
 }
 
@@ -218,7 +140,11 @@ function CalendarSection({
   );
 }
 
-export function AutoTagsSection({ onSelectTag }: { onSelectTag: (tag: string) => void }) {
+export function AutoTagsSection({
+  onSelectTag,
+}: {
+  onSelectTag: (tag: string) => void;
+}) {
   const { sectionTypes } = useHabits();
   const { enabled, setEnabled } = useAutoTagsEnabled();
   const { autoTagStatus, retryAutoTags } = useNoteRepositoryContext();
@@ -228,25 +154,37 @@ export function AutoTagsSection({ onSelectTag }: { onSelectTag: (tag: string) =>
       <p className={styles.sectionLabel}>Auto tags</p>
       <div className={styles.toggleRow}>
         <span>On-device activity detection</span>
-        <button className={styles.switch} type="button" role="switch"
-          aria-label="Enable on-device auto tags" aria-checked={enabled}
-          data-checked={enabled} onClick={() => setEnabled(!enabled)}>
+        <button
+          className={styles.switch}
+          type="button"
+          role="switch"
+          aria-label="Enable on-device auto tags"
+          aria-checked={enabled}
+          data-checked={enabled}
+          onClick={() => setEnabled(!enabled)}
+        >
           <span className={styles.switchThumb} />
         </button>
       </div>
       <p className={styles.habitEmpty}>
         English model, ~90 MB + runtime. Entries stay on-device.
       </p>
-      {enabled && <p className={`${styles.habitEmpty} ${styles.analysisProgress}`} role="status" aria-live="polite">
-        {autoTagStatus?.message || "Preparing model…"}
-      </p>}
+      {enabled && (
+        <p
+          className={`${styles.habitEmpty} ${styles.analysisProgress}`}
+          role="status"
+          aria-live="polite"
+        >
+          {autoTagStatus?.message || "Preparing model…"}
+        </p>
+      )}
       {enabled && autoTagStatus?.phase === "error" && (
-        <button type="button" onClick={retryAutoTags}>Retry activity detection</button>
+        <button type="button" onClick={retryAutoTags}>
+          Retry activity detection
+        </button>
       )}
       {sectionTypes.length === 0 ? (
-        <p className={styles.habitEmpty}>
-          No activity tags yet.
-        </p>
+        <p className={styles.habitEmpty}>No activity tags yet.</p>
       ) : (
         sectionTypes.map((section) => (
           <button
@@ -361,47 +299,126 @@ function WeatherSection({
 
 function DataSection({
   onExport,
-}: {
-  onExport: () => Promise<void>;
-}) {
-  const [status, setStatus] = useState<
-    "idle" | "exporting" | "done" | "empty" | "error"
-  >("idle");
-
-  const handleExport = useCallback(async () => {
-    if (status === "exporting") return;
-    setStatus("exporting");
-    try {
-      await onExport();
-      setStatus("done");
-    } catch {
-      setStatus("error");
-    }
-    setTimeout(() => setStatus("idle"), 2000);
-  }, [onExport, status]);
-
-  const label =
-    status === "exporting"
-      ? "Exporting..."
-      : status === "done"
-        ? "Exported!"
-        : status === "empty"
-          ? "No notes to export"
-          : status === "error"
-            ? "Export failed"
-            : "Export as Markdown";
-
+  journal,
+  onSwitchJournal,
+  warning,
+  onUnlockLegacy,
+}: Pick<
+  SettingsSidebarProps,
+  "onExport" | "journal" | "onSwitchJournal" | "warning" | "onUnlockLegacy"
+>) {
+  const { disabled, input, message, run } = useBackup();
+  const [exportStatus, setExportStatus] = useState("");
+  const [unlockError, setUnlockError] = useState(false);
   return (
     <div className={styles.section}>
       <p className={styles.sectionLabel}>Data</p>
+      {onSwitchJournal && (
+        <>
+          <p className={styles.habitEmpty}>
+            {journal === "local"
+              ? "Original local journal"
+              : "Previously synced journal"}
+            . Back up each journal separately.
+          </p>
+          <button
+            type="button"
+            className={styles.actionButton}
+            disabled={disabled}
+            onClick={onSwitchJournal}
+          >
+            {journal === "local"
+              ? "Open previously synced journal"
+              : "Open original local journal"}
+          </button>
+        </>
+      )}
+      {warning && (
+        <p role="alert" className={styles.habitEmpty}>
+          Some older encrypted data may be unavailable. Backups include only
+          accessible entries.
+        </p>
+      )}
+      {onUnlockLegacy && (
+        <form
+          onSubmit={async (event) => {
+            event.preventDefault();
+            const field = event.currentTarget.elements.namedItem("legacy");
+            if (!(field instanceof HTMLInputElement)) return;
+            const ok = await onUnlockLegacy(field.value);
+            field.value = "";
+            setUnlockError(!ok);
+          }}
+        >
+          <input
+            name="legacy"
+            type="password"
+            aria-label="Previous vault password"
+            placeholder="Previous vault password"
+            required
+          />
+          <button type="submit" className={styles.actionButton}>
+            Unlock older entries
+          </button>
+          {unlockError && <p role="alert">Couldn’t unlock older entries.</p>}
+        </form>
+      )}
+      <p className={styles.habitEmpty}>
+        Notes and images live in this browser. Save an unencrypted backup
+        somewhere private before clearing site data.
+      </p>
       <button
         className={styles.actionButton}
         type="button"
-        onClick={handleExport}
-        disabled={status === "exporting"}
+        disabled={disabled}
+        onClick={() => void run()}
       >
         <Download className={styles.actionIcon} />
-        {label}
+        Save backup
+      </button>
+      <input
+        ref={input}
+        hidden
+        type="file"
+        accept=".ichinichi"
+        aria-label="Backup file"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          if (file) void run(file);
+        }}
+      />
+      <button
+        className={styles.actionButton}
+        type="button"
+        disabled={disabled}
+        onClick={() => input.current?.click()}
+      >
+        <Upload className={styles.actionIcon} />
+        Restore backup
+      </button>
+      {message && (
+        <p role="status" className={styles.habitEmpty}>
+          {message}
+        </p>
+      )}
+      <button
+        className={styles.actionButton}
+        type="button"
+        disabled={disabled || exportStatus === "Exporting…"}
+        onClick={async () => {
+          setExportStatus("Exporting…");
+          try {
+            await onExport?.();
+            setExportStatus("");
+          } catch (error) {
+            reportError("settings.export", error);
+            setExportStatus("Export failed");
+          }
+        }}
+      >
+        <Download className={styles.actionIcon} />
+        {exportStatus || "Export as Markdown"}
       </button>
     </div>
   );
@@ -445,11 +462,7 @@ function LinksSection({
         </a>
       )}
       {onOpenAbout ? (
-        <button
-          type="button"
-          className={styles.linkRow}
-          onClick={onOpenAbout}
-        >
+        <button type="button" className={styles.linkRow} onClick={onOpenAbout}>
           <span className={styles.linkLeft}>
             <Info className={styles.linkIcon} />
             About
@@ -491,12 +504,12 @@ function LinksSection({
 
 export function SettingsSidebar({
   open,
+  focusBackup,
   onOpenChange,
-  userEmail,
-  isSignedIn,
-  onSignIn,
-  onSignOut,
-  onResetPassword,
+  journal,
+  onSwitchJournal,
+  warning,
+  onUnlockLegacy,
   commitHash,
   onOpenAbout,
   onOpenPrivacy,
@@ -505,7 +518,6 @@ export function SettingsSidebar({
   onSelectTag,
   isDebug,
   onDebugChange,
-  debugKeyring,
 }: SettingsSidebarProps) {
   const { theme, setTheme } = useTheme();
   const weather = useWeatherContext();
@@ -514,6 +526,13 @@ export function SettingsSidebar({
     () => getWeekdayOptions()[0]?.dayIndex ?? 0,
   );
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const backupSection = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focusBackup && onExport) {
+      backupSection.current?.focus();
+      backupSection.current?.scrollIntoView({ block: "start" });
+    }
+  }, [focusBackup, onExport]);
 
   useEffect(() => {
     if (!open) return;
@@ -590,12 +609,6 @@ export function SettingsSidebar({
         <SettingsHeader onClose={() => onOpenChange(false)} />
 
         <div className={styles.body}>
-          {isSignedIn && userEmail ? (
-            <UserSection userEmail={userEmail} onSignOut={onSignOut} onResetPassword={onResetPassword} />
-          ) : onSignIn ? (
-            <SignInSection onSignIn={onSignIn} />
-          ) : null}
-
           <AppearanceSection theme={theme} onThemeChange={handleThemeChange} />
 
           <div className={styles.separator} />
@@ -620,10 +633,23 @@ export function SettingsSidebar({
           />
 
           {onExport && (
-            <>
+            <div
+              ref={backupSection}
+              tabIndex={-1}
+              role="group"
+              aria-label="Journal backups"
+            >
               <div className={styles.separator} />
-              <DataSection onExport={onExport} />
-            </>
+              <DataSection
+                {...{
+                  onExport,
+                  journal,
+                  onSwitchJournal,
+                  warning,
+                  onUnlockLegacy,
+                }}
+              />
+            </div>
           )}
 
           {onDebugChange && (
@@ -632,7 +658,14 @@ export function SettingsSidebar({
               <div className={styles.section}>
                 <p className={styles.sectionLabel}>Developer</p>
                 <div className={styles.toggleRow}>
-                  <span className={styles.rowLabel} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                  <span
+                    className={styles.rowLabel}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 6,
+                    }}
+                  >
                     <Bug className={styles.actionIcon} />
                     Debug mode
                   </span>
@@ -648,29 +681,6 @@ export function SettingsSidebar({
                   </button>
                 </div>
               </div>
-            </>
-          )}
-
-          {debugKeyring && (
-            <>
-              <div className={styles.separator} />
-              <DebugKeyringSection
-                keys={debugKeyring.keys}
-                isSignedIn={isSignedIn}
-                userEmail={userEmail ?? ""}
-                rewrapStatus={debugKeyring.rewrapStatus}
-                rewrapError={debugKeyring.rewrapError}
-                onRewrap={debugKeyring.rewrap}
-                onResetRewrapStatus={debugKeyring.resetRewrapStatus}
-                cleanupStatus={debugKeyring.cleanupStatus}
-                cleanupResult={debugKeyring.cleanupResult}
-                onCleanup={debugKeyring.cleanup}
-                onResetCleanupStatus={debugKeyring.resetCleanupStatus}
-                reencryptStatus={debugKeyring.reencryptStatus}
-                reencryptResult={debugKeyring.reencryptResult}
-                onReencrypt={debugKeyring.reencrypt}
-                onResetReencryptStatus={debugKeyring.resetReencryptStatus}
-              />
             </>
           )}
 

@@ -5,17 +5,13 @@ import {
   type NoteRepoAction,
   type NoteRepoState,
 } from "../hooks/useNoteRepository";
-import { AppMode } from "../hooks/useAppMode";
 
 function makeInputsAction(
   overrides: Partial<Extract<NoteRepoAction, { type: "INPUTS_CHANGED" }>> = {},
 ): NoteRepoAction {
   return {
     type: "INPUTS_CHANGED",
-    userId: null,
-    mode: AppMode.Local,
     vaultKey: null,
-    activeKeyId: null,
     date: null,
     year: 2024,
     ...overrides,
@@ -29,19 +25,11 @@ function stateForDate(date: string): NoteRepoState {
   // The reducer treats any state object structurally; construct a base state.
   const base = {
     phase: "ready",
-    userId: null,
-    mode: AppMode.Local,
     vaultKey: null,
-    activeKeyId: null,
     date: null,
     year: 2024,
     db: null,
-    dbName: null,
-    repository: null,
-    imageRepository: null,
-    replication: null,
-    syncStatus: "idle",
-    syncError: null,
+    recovery: "complete",
     note: null,
     noteLoading: true,
     noteError: null,
@@ -140,19 +128,5 @@ describe("noteRepoReducer note sections", () => {
     expect(next.noteDates.has("02-06-2024")).toBe(true);
     expect(next.noteSections.get("01-06-2024")).toEqual(["run"]);
     expect(next.noteSections.has("02-06-2024")).toBe(false);
-  });
-
-  it("clears sections when the user changes and a new database opens", () => {
-    const state = noteRepoReducer(stateForDate("01-06-2024"), {
-      type: "NOTE_DATES_CHANGED",
-      dates: new Set(["01-06-2024"]),
-      sections: new Map([["01-06-2024", ["run"]]]),
-    });
-    const switched = noteRepoReducer(
-      { ...state, dbName: "local" },
-      makeInputsAction({ date: "01-06-2024", userId: "user-1" }),
-    );
-    expect(switched.phase).toBe("opening");
-    expect(switched.noteSections.size).toBe(0);
   });
 });

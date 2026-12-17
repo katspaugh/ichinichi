@@ -2,10 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   parseVaultMeta,
   parseKeyringStore,
-  parseUserAccountMap,
   parseCloudDekCachePayload,
-  parseCloudKeyIdStore,
-  parseRemoteNoteRow,
   parseNoteRecord,
   parseNoteMetaRecord,
   parseDecryptedNotePayload,
@@ -76,16 +73,6 @@ describe("parseKeyringStore", () => {
   });
 });
 
-describe("parseUserAccountMap", () => {
-  it("accepts valid map", () => {
-    expect(parseUserAccountMap({ user1: "acct1" })).toEqual({ user1: "acct1" });
-  });
-
-  it("rejects map with numeric values", () => {
-    expect(parseUserAccountMap({ user1: 42 })).toBeNull();
-  });
-});
-
 describe("parseCloudDekCachePayload", () => {
   it("accepts valid payload", () => {
     expect(parseCloudDekCachePayload({ iv: "a", data: "b" })).toEqual({
@@ -96,53 +83,6 @@ describe("parseCloudDekCachePayload", () => {
 
   it("rejects missing data", () => {
     expect(parseCloudDekCachePayload({ iv: "a" })).toBeNull();
-  });
-});
-
-describe("parseCloudKeyIdStore", () => {
-  it("accepts valid store", () => {
-    expect(parseCloudKeyIdStore({ user1: ["k1", "k2"] })).toEqual({
-      user1: ["k1", "k2"],
-    });
-  });
-
-  it("rejects non-string array values", () => {
-    expect(parseCloudKeyIdStore({ user1: [1, 2] })).toBeNull();
-  });
-});
-
-describe("parseRemoteNoteRow", () => {
-  const valid = {
-    id: "id1",
-    user_id: "u1",
-    date: "01-01-2025",
-    ciphertext: "ct",
-    nonce: "nc",
-    key_id: "k1",
-    revision: 1,
-    updated_at: "2025-01-01T00:00:00Z",
-    server_updated_at: "2025-01-01T00:00:00Z",
-    deleted: false,
-  };
-
-  it("accepts valid row", () => {
-    expect(parseRemoteNoteRow(valid)).toEqual(valid);
-  });
-
-  it("accepts row without key_id (legacy)", () => {
-    const legacy = { ...valid };
-    delete (legacy as Record<string, unknown>).key_id;
-    expect(parseRemoteNoteRow(legacy)).toEqual(legacy);
-  });
-
-  it("rejects missing id", () => {
-    const noId = { ...valid };
-    delete (noId as Record<string, unknown>).id;
-    expect(parseRemoteNoteRow(noId)).toBeNull();
-  });
-
-  it("rejects wrong revision type", () => {
-    expect(parseRemoteNoteRow({ ...valid, revision: "1" })).toBeNull();
   });
 });
 

@@ -4,7 +4,6 @@ import type { RepositoryError } from "../domain/errors";
 
 /**
  * Repository interface for managing note images
- * Supports both local (encrypted IndexedDB) and cloud (Supabase Storage) implementations
  */
 export interface ImageRepository {
   /**
@@ -32,8 +31,7 @@ export interface ImageRepository {
   get(imageId: string): Promise<Result<Blob | null, RepositoryError>>;
 
   /**
-   * Get a remote URL for rendering the image if supported
-   * Returns signed URL for cloud-backed repositories, otherwise null
+   * Return null to render the locally stored blob.
    * @param imageId - UUID of the image
    * @returns Result with URL string or null if not found, or error
    */

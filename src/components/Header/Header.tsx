@@ -1,8 +1,5 @@
 import type { ReactNode } from "react";
 import { Menu, Search } from "lucide-react";
-import { ErrorBoundary } from "../ErrorBoundary";
-import { SyncIndicator } from "../SyncIndicator";
-import type { SyncStatus, PendingOpsSummary } from "../../types";
 import styles from "./Header.module.css";
 
 interface AppLogoProps {
@@ -53,28 +50,18 @@ function AppLogo({ onClick }: AppLogoProps) {
 
 interface HeaderProps {
   children?: ReactNode;
-  syncStatus?: SyncStatus;
-  syncError?: string | null;
-  pendingOps?: PendingOpsSummary;
   isSaving?: boolean;
   onLogoClick?: () => void;
   onMenuClick?: () => void;
   onSearchClick?: () => void;
-  onSignIn?: () => void;
-  onSyncClick?: () => void;
 }
 
 export function Header({
   children,
-  syncStatus,
-  syncError,
-  pendingOps,
   isSaving,
   onLogoClick,
   onMenuClick,
   onSearchClick,
-  onSignIn,
-  onSyncClick,
 }: HeaderProps) {
   return (
     <header className={styles.header}>
@@ -83,21 +70,7 @@ export function Header({
       </div>
       {children && <div className={styles.headerCenter}>{children}</div>}
       <div className={styles.headerRight}>
-        <ErrorBoundary
-          title="Sync status unavailable"
-          description="Sync will resume automatically once ready."
-          resetLabel="Retry"
-          className={styles.syncErrorBoundary}
-        >
-          <SyncIndicator
-            status={syncStatus}
-            pendingOps={pendingOps}
-            errorMessage={syncError ?? undefined}
-            isSaving={isSaving}
-            onSignIn={onSignIn}
-            onSyncClick={onSyncClick}
-          />
-        </ErrorBoundary>
+        {isSaving && <span role="status">Saving…</span>}
         {onSearchClick && (
           <button
             className={styles.menuButton}
