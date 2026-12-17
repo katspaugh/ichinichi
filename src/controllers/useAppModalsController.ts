@@ -5,6 +5,7 @@ import { useActiveVaultContext } from "../contexts/activeVaultContext";
 import { useAppModeContext } from "../contexts/appModeContext";
 import { useNoteRepositoryContext } from "../contexts/noteRepositoryContext";
 import { useRoutingContext } from "../contexts/routingContext";
+import { useServiceContext } from "../contexts/serviceContext";
 import { useVaultUiState } from "../hooks/useVaultUiState";
 
 /**
@@ -43,6 +44,7 @@ function useDelayedTrue(value: boolean, delayMs: number): boolean {
 }
 
 export function useAppModalsController() {
+  const { supabase } = useServiceContext();
   const {
     mode,
     setMode,
@@ -92,11 +94,11 @@ export function useAppModalsController() {
         triggerSync({ immediate: true });
       }
       const hasLocalNote = noteDates.size > 0;
-      if (mode === AppMode.Local && hasLocalNote) {
+      if (supabase && !auth.journalId && mode === AppMode.Local && hasLocalNote) {
         openModeChoice();
       }
     }
-  }, [isDayView, mode, noteDates.size, openModeChoice, triggerSync]);
+  }, [supabase, auth.journalId, isDayView, mode, noteDates.size, openModeChoice, triggerSync]);
 
   useEffect(() => {
     if (mode !== AppMode.Cloud || !isVaultUnlocked) {
@@ -123,7 +125,7 @@ export function useAppModalsController() {
   const isSigningIn = useDelayedTrue(isSigningInRaw, 300);
   const isVaultBusy = mode === AppMode.Cloud ? cloudVault.isBusy : localVault.isBusy;
   const hasPasswordPending = mode === AppMode.Cloud && !!authPassword;
-  const vaultUiState = useVaultUiState({
+  const requestedModal = useVaultUiState({
     showIntro,
     isModeChoiceOpen,
     mode,
@@ -138,20 +140,18 @@ export function useAppModalsController() {
     localRequiresPassword: localVault.requiresPassword,
   });
 
+  const vaultUiState = auth.journalId ? "none" : requestedModal;
+
   const handleCloudAuthDismiss = useCallback(() => {
     auth.clearError();
-    if (auth.authState === AuthState.SignedIn) {
-      void handleSignOut();
-      return;
-    }
     setMode(AppMode.Local);
-  }, [auth, handleSignOut, setMode]);
+  }, [auth, setMode]);
 
   return {
     introModal: {
       isOpen: vaultUiState === "intro",
       onDismiss: dismissIntro,
-      onSetupSync: switchToCloud,
+      onSetupSync: supabase ? switchToCloud : undefined,
     },
     modeChoiceModal: {
       isOpen: vaultUiState === "modeChoice",

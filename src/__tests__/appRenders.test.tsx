@@ -2,6 +2,7 @@
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import App from "../App";
 import { ServiceProvider } from "../contexts/ServiceProvider";
+import * as cloud from "../services/supabase";
 import { supabase } from "../services/supabase";
 
 // Mock Supabase client
@@ -116,7 +117,7 @@ describe("App initial render", () => {
       </ServiceProvider>,
     );
 
-    await waitFor(() => expect(supabase.auth.getSession).toHaveBeenCalled());
+    await waitFor(() => expect(supabase!.auth.getSession).toHaveBeenCalled());
 
     // App should render something
     expect(container.firstChild).not.toBeNull();
@@ -250,3 +251,60 @@ describe("App initial render", () => {
     expect(editor.getAttribute("contenteditable")).toBe("true");
   });
 });
+
+it.each(["stalled", "removed"])(
+  "opens the journal with Supabase %s and hides it only on sign-out",
+  async (scenario) => {
+    const { createAppDatabase } = await import("../storage/rxdb/database");
+    const { selectJournal, deviceJournal } =
+      await import("../storage/deviceJournal");
+    const id =
+      scenario === "stalled"
+        ? "bbd17da6-3ec1-4f69-8716-238f26211f01"
+        : "bbd17da6-3ec1-4f69-8716-238f26211f02";
+    const db = await createAppDatabase(id);
+    const date = "01-01-2024";
+    await db.notes.insert({
+      date,
+      content: "Remembered journal entry",
+      updatedAt: new Date().toISOString(),
+      isDeleted: false,
+    });
+    selectJournal(id);
+    window.history.replaceState({}, "", "?date=" + date);
+    if (scenario === "stalled") {
+      vi.mocked(supabase!.auth.getSession).mockImplementationOnce(
+        () => new Promise(() => {}),
+      );
+      vi.mocked(supabase!.auth.signOut).mockResolvedValueOnce({ error: null });
+    } else {
+      vi.spyOn(cloud, "supabase", "get").mockReturnValue(null);
+    }
+    const app = render(
+      <ServiceProvider supabaseClient={supabase}>
+        <App />
+      </ServiceProvider>,
+    );
+    try {
+      await waitFor(() =>
+        expect(document.body.textContent).toContain("Remembered journal entry"),
+      );
+      fireEvent.click(screen.getByLabelText("Open settings"));
+      fireEvent.click(await screen.findByText("Sign out"));
+      await waitFor(() =>
+        expect(document.body.textContent).not.toContain(
+          "Remembered journal entry",
+        ),
+      );
+      expect(deviceJournal()).toBeNull();
+      expect((await db.notes.findOne(date).exec())?.content).toBe(
+        "Remembered journal entry",
+      );
+    } finally {
+      app.unmount();
+      vi.restoreAllMocks();
+      await db.close();
+      window.history.replaceState({}, "", "/");
+    }
+  },
+);

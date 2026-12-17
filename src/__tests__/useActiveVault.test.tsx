@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+vi.mock("../services/supabase", () => ({ supabase: {} }));
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { useActiveVault } from "../hooks/useActiveVault";
 import { AppMode } from "../hooks/useAppMode";
@@ -60,6 +61,7 @@ vi.mock("../storage/vault", async () => {
 function createAuth() {
   return {
     session: null,
+    journalId:"user-1",
     user: { id: "user-1", email: "user@example.com" } as User,
     authState: AuthState.SignedIn,
     error: null,

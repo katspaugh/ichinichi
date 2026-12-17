@@ -309,3 +309,13 @@ export function parseAutoTagCheckpoints(value: unknown): import("../types/autoTa
   }
   return entries;
 }
+
+// Supabase user IDs are UUIDs. Never use an arbitrary storage value as a DB name.
+export function parseJournalId(value: unknown): string | null {
+  return typeof value === "string" &&
+    /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value) ? value : null;
+}
+
+export function parseSessionJournal(value: unknown): string | null {
+  return isObject(value) && isObject(value.user) ? parseJournalId(value.user.id) : null;
+}

@@ -4,7 +4,7 @@ import type { VaultService } from "../domain/vault";
 import type { E2eeServiceFactory } from "../domain/crypto/e2eeService";
 
 export interface ServiceContextValue {
-  supabase: SupabaseClient;
+  supabase: SupabaseClient | null;
   vaultService: VaultService;
   e2eeFactory: E2eeServiceFactory;
 }

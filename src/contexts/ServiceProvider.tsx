@@ -5,7 +5,7 @@ import { createVaultService } from "../domain/vault";
 import { createE2eeService } from "../services/e2eeService";
 
 interface ServiceProviderProps {
-  supabaseClient: SupabaseClient;
+  supabaseClient: SupabaseClient | null;
   children: ReactNode;
 }
 

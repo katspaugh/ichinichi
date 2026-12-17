@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Calendar } from "./components/Calendar";
 import { DayView } from "./components/Calendar/DayView";
@@ -16,11 +16,13 @@ import { AboutModal } from "./components/AppModals/AboutModal";
 import { PrivacyPolicyModal } from "./components/AppModals/PrivacyPolicyModal";
 import { ResetPasswordModal } from "./components/AppModals/ResetPasswordModal";
 import { AuthErrorModal } from "./components/AppModals/AuthErrorModal";
-import { AuthState } from "./hooks/useAuth";
+import { SyncStatus } from "./types";
+import { AuthState, useAuth } from "./hooks/useAuth";
 import { supabase } from "./services/supabase";
 import { rewrapCloudKeyring } from "./services/vaultService";
 import { storeDeviceEncryptedPassword } from "./storage/vault";
 import { AppMode } from "./hooks/useAppMode";
+import { useConnectivity } from "./hooks/useConnectivity";
 import { usePWA } from "./hooks/usePWA";
 import { useAppController } from "./controllers/useAppController";
 import { AppModeProvider } from "./contexts/AppModeProvider";
@@ -60,7 +62,14 @@ function getLatestNoteInMonth(
 }
 
 function App() {
-  const { routing, auth, appMode, activeVault, notes } = useAppController();
+  const auth = useAuth();
+  const pendingPassword = useRef<string | null>(null);
+  // Reset the editor, search and vault only when switching journals.
+  return <Journal key={auth.journalId ?? "local"} auth={auth} pendingPassword={pendingPassword} />;
+}
+
+function Journal({ auth, pendingPassword }: Parameters<typeof useAppController>[0]) {
+  const { routing, appMode, activeVault, notes } = useAppController({ auth, pendingPassword });
   const { needRefresh, updateServiceWorker, dismissUpdate } = usePWA();
   const [isDebug, setDebug] = useDebugMode();
   const debugKeyring = useDebugKeyring(activeVault.keyring, activeVault.activeKeyId, auth.user?.id ?? null, isDebug && auth.authState === AuthState.SignedIn);
@@ -74,7 +83,8 @@ function App() {
   const { date, year, navigateToDate, navigateToYear, navigateToCalendar } =
     routing;
 
-  const canSync = notes.capabilities.canSync;
+  const online = useConnectivity();
+  const canSync = online && notes.capabilities.canSync;
   const isDayView = date !== null;
   const commitHash = __COMMIT_HASH__;
 
@@ -188,7 +198,7 @@ function App() {
   }, [notes.repository, activeVault.activeKeyId, activeVault.keyring, e2eeFactory]);
 
   const signInHandler =
-    appMode.mode !== AppMode.Cloud && auth.authState !== AuthState.SignedIn
+    supabase && !auth.journalId && appMode.mode !== AppMode.Cloud
       ? appMode.switchToCloud
       : undefined;
 
@@ -197,14 +207,14 @@ function App() {
   }, [notes]);
 
   const signOutHandler =
-    appMode.mode === AppMode.Cloud && auth.authState === AuthState.SignedIn
+    auth.journalId
       ? activeVault.handleSignOut
       : undefined;
 
   const handleUpdatePassword = useCallback(
     async (password: string) => {
       const result = await auth.updatePassword(password);
-      if (result.success && auth.user && activeVault.keyring.size) {
+      if (supabase && result.success && auth.user && activeVault.keyring.size) {
         // Use the full merged keyring (minus synthetic "legacy" alias)
         const keysToSync = new Map<string, CryptoKey>();
         for (const [keyId, key] of activeVault.keyring.entries()) {
@@ -303,7 +313,7 @@ function App() {
                   header={
                     <Header
                       onLogoClick={isDayView ? handleReturnToYear : undefined}
-                      syncStatus={canSync ? notes.syncStatus : undefined}
+                      syncStatus={canSync ? notes.syncStatus : auth.journalId ? SyncStatus.Offline : undefined}
                       syncError={canSync ? notes.syncError : undefined}
                       pendingOps={canSync ? notes.pendingOps : undefined}
                       isSaving={notes.isSaving}

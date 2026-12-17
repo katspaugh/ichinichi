@@ -9,7 +9,7 @@ interface AppModalsViewProps {
   introModal: {
     isOpen: boolean;
     onDismiss: () => void;
-    onSetupSync: () => void;
+    onSetupSync?: () => void;
   };
   modeChoiceModal: {
     isOpen: boolean;

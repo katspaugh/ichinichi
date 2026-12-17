@@ -56,7 +56,7 @@ export function useDebugKeyring(
   const keyringSize = keyring.size;
 
   useEffect(() => {
-    if (!isSignedIn || !userId) return;
+    if (!supabase || !isSignedIn || !userId) return;
     let cancelled = false;
     void fetchUserKeyring(supabase, userId).then((entries) => {
       if (!cancelled) {
@@ -81,7 +81,7 @@ export function useDebugKeyring(
   }, [keyring, localKeyIds, cloudKeyIds, activeKeyId]);
 
   const rewrap = useCallback(async (password: string) => {
-    if (!userId) return;
+    if (!supabase || !userId) return;
     setRewrapStatus("rewrapping");
     setRewrapError(null);
     try {
@@ -109,7 +109,7 @@ export function useDebugKeyring(
   }, []);
 
   const cleanup = useCallback(async () => {
-    if (!userId) return;
+    if (!supabase || !userId) return;
     setCleanupStatus("busy");
     setCleanupResult(null);
     try {
@@ -141,7 +141,7 @@ export function useDebugKeyring(
   }, []);
 
   const reencrypt = useCallback(async (password: string) => {
-    if (!userId || !activeKeyId) return;
+    if (!supabase || !userId || !activeKeyId) return;
     setReencryptStatus("busy");
     setReencryptResult(null);
     try {

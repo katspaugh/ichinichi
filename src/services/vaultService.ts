@@ -567,11 +567,11 @@ export async function reencryptCloudNotes(options: {
   return { reencrypted, deleted };
 }
 
-export function createVaultService(supabase: SupabaseClient): VaultService {
+export function createVaultService(supabase: SupabaseClient | null): VaultService {
   return {
     tryDeviceUnlockCloudKey,
     unlockCloudVault: (options) =>
-      unlockCloudVault({ supabase, ...options }),
+      supabase ? unlockCloudVault({ supabase, ...options }) : Promise.reject(new Error("Cloud sync is unavailable.")),
     getHasLocalVault,
     bootstrapLocalVault,
     unlockLocalVault,

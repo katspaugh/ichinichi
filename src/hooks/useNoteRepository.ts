@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
-import type { User } from "@supabase/supabase-js";
 import type { RepositoryError } from "../domain/errors";
 import type { NoteRepository } from "../storage/noteRepository";
 import type { ImageRepository } from "../storage/imageRepository";
@@ -24,7 +23,7 @@ import { isContentEmpty } from "../utils/sanitize";
 
 interface UseNoteRepositoryProps {
   mode: AppMode;
-  authUser: User | null;
+  journalId: string | null;
   vaultKey: CryptoKey | null;
   keyring: Map<string, CryptoKey>;
   activeKeyId: string | null;
@@ -338,7 +337,7 @@ const SAVE_DEBOUNCE_MS = 500;
 
 export function useNoteRepository({
   mode,
-  authUser,
+  journalId: userId,
   vaultKey,
   keyring,
   activeKeyId,
@@ -346,9 +345,8 @@ export function useNoteRepository({
   year,
 }: UseNoteRepositoryProps): UseNoteRepositoryReturn {
   const { supabase, e2eeFactory } = useServiceContext();
-  const userId = authUser?.id ?? null;
 
-  const [state, dispatch] = useReducer(noteRepoReducer, initialState);
+  const [state, dispatch] = useReducer(noteRepoReducer, { ...initialState, userId });
 
   // Mutable refs kept in sync without an effect — written in callbacks/effects only
   const keyringRef = useRef(keyring);
@@ -424,7 +422,7 @@ export function useNoteRepository({
   userIdRef.current = userId;
 
   useEffect(() => {
-    if (state.phase !== "replicating") return;
+    if (!supabase || mode !== AppMode.Cloud || state.phase !== "replicating") return;
     if (!state.db) return;
 
     const currentUserId = userIdRef.current;
@@ -486,7 +484,7 @@ export function useNoteRepository({
       dispatch({ type: "REPLICATION_STOPPED" });
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.phase, state.db, state.activeKeyId]);
+  }, [state.phase, state.db, state.activeKeyId, mode, supabase]);
 
   // --- Effect 3b: Legacy IndexedDB → RxDB migration ---
   // Runs once per device after both (a) the RxDB database is open and
@@ -648,7 +646,7 @@ export function useNoteRepository({
     () => {
       if (!state.db) return null;
       const repo = new RxDBImageRepository(state.db);
-      if (mode === AppMode.Cloud && activeKeyId && userId) {
+      if (supabase && mode === AppMode.Cloud && activeKeyId && userId) {
         const keyProvider = {
           activeKeyId,
           getKey: (keyId: string) => keyringRef.current.get(keyId) ?? null,
@@ -693,14 +691,20 @@ export function useNoteRepository({
     [date, repository],
   );
 
-  // Cleanup save timer on unmount
+  // Finish the last edit in its original journal when switching accounts.
   useEffect(() => {
     return () => {
       if (saveTimerRef.current) {
         clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      const pending = pendingSaveRef.current;
+      if (pending && repository) {
+        pendingSaveRef.current = null;
+        void repository.save(pending.date, pending.content, weatherRef.current);
       }
     };
-  }, []);
+  }, [repository]);
 
   const setWeather = useCallback(
     (w: SavedWeather | null) => {

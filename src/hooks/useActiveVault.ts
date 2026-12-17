@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { UseAuthReturn } from "./useAuth";
 import { useLocalVault } from "./useLocalVault";
 import { useVault } from "./useVault";
@@ -16,6 +16,7 @@ import {
 import { supabase } from "../services/supabase";
 
 interface UseActiveVaultProps {
+  pendingPassword?: RefObject<string | null>;
   auth: UseAuthReturn;
   mode: AppMode;
   setMode: (mode: AppMode) => void;
@@ -45,6 +46,7 @@ export interface UseActiveVaultReturn {
 }
 
 export function useActiveVault({
+  pendingPassword,
   auth,
   mode,
   setMode,
@@ -138,7 +140,7 @@ export function useActiveVault({
   const [devicePassword, setDevicePassword] = useState<string | null>(null);
   const hasFetchedCloudKeysRef = useRef<string | null>(null);
   useEffect(() => {
-    if (mode !== AppMode.Cloud || !auth.user || authPassword || !cloudVault.isReady) return;
+    if (!supabase || mode !== AppMode.Cloud || !auth.user || authPassword || !cloudVault.isReady) return;
 
     let cancelled = false;
     void (async () => {
@@ -196,7 +198,8 @@ export function useActiveVault({
     [localVault],
   );
 
-  const pendingPasswordRef = useRef<string | null>(null);
+  const fallbackPassword = useRef<string | null>(null);
+  const pendingPasswordRef = pendingPassword ?? fallbackPassword;
 
   // Persist auth password device-encrypted whenever it changes
   useEffect(() => {
@@ -218,14 +221,14 @@ export function useActiveVault({
     ) {
       pendingPasswordRef.current = null;
     }
-  }, [auth.authState, auth.isBusy, setMode]);
+  }, [auth.authState, auth.isBusy, setMode, pendingPasswordRef]);
 
   const handleSignIn = useCallback(
     (email: string, password: string) => {
       pendingPasswordRef.current = password;
       auth.signIn(email, password);
     },
-    [auth],
+    [auth, pendingPasswordRef],
   );
 
   const handleSignUp = useCallback(
@@ -233,7 +236,7 @@ export function useActiveVault({
       pendingPasswordRef.current = password;
       auth.signUp(email, password);
     },
-    [auth],
+    [auth, pendingPasswordRef],
   );
 
   const handleSignOut = useCallback(async () => {

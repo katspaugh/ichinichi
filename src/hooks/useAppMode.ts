@@ -10,6 +10,7 @@ const CLOUD_PROMPT_KEY = `${STORAGE_PREFIX}cloud_prompted_v1`;
 
 interface UseAppModeProps {
   authState: AuthState;
+  hasJournal?: boolean;
 }
 
 export interface UseAppModeReturn {
@@ -23,13 +24,18 @@ export interface UseAppModeReturn {
   switchToCloud: () => void;
 }
 
-export function useAppMode({ authState }: UseAppModeProps): UseAppModeReturn {
+export function useAppMode({
+  authState,
+  hasJournal,
+}: UseAppModeProps): UseAppModeReturn {
   const [modePreference, setModePreference] = useState<AppMode | null>(null);
   const cloudPrompt = useCloudPrompt(CLOUD_PROMPT_KEY);
   const mode: AppMode =
     authState === AuthState.SignedIn
       ? AppMode.Cloud
-      : (modePreference ?? AppMode.Local);
+      : hasJournal
+        ? AppMode.Local
+        : (modePreference ?? AppMode.Local);
 
   const setMode = useCallback(
     (nextMode: AppMode) => {

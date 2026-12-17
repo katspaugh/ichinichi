@@ -7,7 +7,7 @@ import styles from "../VaultPanel/VaultPanel.module.css";
 interface IntroModalProps {
   isOpen: boolean;
   onDismiss: () => void;
-  onSetupSync: () => void;
+  onSetupSync?: () => void;
 }
 
 export function IntroModal({
@@ -25,25 +25,29 @@ export function IntroModal({
         <IntroPreview />
         <ul className={styles.introList}>
           <li>Your notes are encrypted on this device before storage.</li>
-          <li>Sync is optional and keeps encrypted backups in the cloud.</li>
+          {onSetupSync && (
+            <li>Sync is optional and keeps encrypted backups in the cloud.</li>
+          )}
         </ul>
         <div className={styles.choices}>
-          <Button
-            className={styles.actionButton}
-            variant="primary"
-            onClick={() => {
-              onDismiss();
-              onSetupSync();
-            }}
-          >
-            Sign in / sign up
-          </Button>
+          {onSetupSync && (
+            <Button
+              className={styles.actionButton}
+              variant="primary"
+              onClick={() => {
+                onDismiss();
+                onSetupSync();
+              }}
+            >
+              Sign in / sign up
+            </Button>
+          )}
           <Button
             className={styles.actionButton}
             variant="ghost"
             onClick={onDismiss}
           >
-            Maybe later
+            {onSetupSync ? "Maybe later" : "Get started"}
           </Button>
         </div>
       </ModalCard>

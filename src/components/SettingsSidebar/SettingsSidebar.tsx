@@ -71,7 +71,7 @@ function UserSection({
   onSignOut,
   onResetPassword,
 }: {
-  userEmail: string;
+  userEmail?: string | null;
   onSignOut?: () => void;
   onResetPassword?: () => void;
 }) {
@@ -90,8 +90,8 @@ function UserSection({
           <User className={styles.avatarIcon} />
         </div>
         <div className={styles.userInfo}>
-          <p className={styles.userEmail}>{userEmail}</p>
-          <p className={styles.userStatus}>Signed in</p>
+          <p className={styles.userEmail}>{userEmail ?? "Journal on this device"}</p>
+          <p className={styles.userStatus}>{userEmail ? "Signed in" : "Sync offline"}</p>
         </div>
       </div>
 
@@ -590,7 +590,7 @@ export function SettingsSidebar({
         <SettingsHeader onClose={() => onOpenChange(false)} />
 
         <div className={styles.body}>
-          {isSignedIn && userEmail ? (
+          {onSignOut || (isSignedIn && userEmail) ? (
             <UserSection userEmail={userEmail} onSignOut={onSignOut} onResetPassword={onResetPassword} />
           ) : onSignIn ? (
             <SignInSection onSignIn={onSignIn} />

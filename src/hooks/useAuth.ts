@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useReducer } from "react";
 import type { Session, User, AuthError } from "@supabase/supabase-js";
 import { supabase } from "../services/supabase";
-import { AUTH_HAS_LOGGED_IN_KEY } from "../utils/constants";
+import {
+  deviceJournal,
+  JOURNAL_KEY,
+  selectJournal,
+  wasSignedOut,
+} from "../storage/deviceJournal";
+import { reportError } from "../utils/errorReporter";
 import { AuthState } from "../types";
 export { AuthState } from "../types";
-import { connectivity } from "../services/connectivity";
-import { useConnectivity } from "./useConnectivity";
-
 export interface UseAuthReturn {
   session: Session | null;
+  journalId: string | null;
   user: User | null;
   authState: AuthState;
   error: string | null;
@@ -23,6 +27,11 @@ export interface UseAuthReturn {
   clearPasswordRecovery: () => void;
   clearHashError: () => void;
   clearError: () => void;
+}
+
+function requireCloud() {
+  if (!supabase) throw new Error("Cloud sync is unavailable.");
+  return supabase;
 }
 
 function formatAuthError(error: AuthError): string {
@@ -41,10 +50,6 @@ function formatAuthError(error: AuthError): string {
   return error.message;
 }
 
-function isSessionMissingError(error: AuthError | null): boolean {
-  return Boolean(error && error.name === "AuthSessionMissingError");
-}
-
 type AuthPhase =
   | "bootstrapping"
   | "idle"
@@ -54,8 +59,7 @@ type AuthPhase =
 
 type AuthEvent =
   | { type: "SESSION_CHANGED"; session: Session | null }
-  | { type: "SESSION_VALIDATED"; session: Session | null }
-  | { type: "INPUTS_CHANGED"; online: boolean }
+  | { type: "JOURNAL_CHANGED"; journalId: string | null }
   | { type: "SIGN_IN"; email: string; password: string }
   | { type: "SIGN_UP"; email: string; password: string }
   | { type: "SIGN_OUT" }
@@ -69,10 +73,10 @@ type AuthEvent =
 interface AuthContext {
   phase: AuthPhase;
   session: Session | null;
+  journalId: string | null;
   authState: AuthState;
   error: string | null;
   isBusy: boolean;
-  online: boolean;
   signInInput: { email: string; password: string } | null;
   signUpInput: { email: string; password: string } | null;
   isPasswordRecovery: boolean;
@@ -82,56 +86,41 @@ interface AuthContext {
 const initialState: AuthContext = {
   phase: "bootstrapping",
   session: null,
+  journalId: null,
   authState: AuthState.Loading,
   error: null,
   isBusy: false,
-  online: connectivity.getOnline(),
   signInInput: null,
   signUpInput: null,
   isPasswordRecovery: false,
   hashError: null,
 };
 
-function applySession(
-  session: Session | null,
-): Partial<AuthContext> {
+function applySession(session: Session | null): Partial<AuthContext> {
   return {
     session,
     authState: session ? AuthState.SignedIn : AuthState.SignedOut,
   };
 }
 
-function markHasLoggedIn(session: Session | null): void {
-  if (typeof window === "undefined") return;
-  if (session) {
-    localStorage.setItem(AUTH_HAS_LOGGED_IN_KEY, "1");
-  }
-}
-
-export function authReducer(
-  state: AuthContext,
-  event: AuthEvent,
-): AuthContext {
+export function authReducer(state: AuthContext, event: AuthEvent): AuthContext {
   switch (event.type) {
     case "CLEAR_ERROR":
       return { ...state, error: null };
-
-    case "INPUTS_CHANGED":
-      return { ...state, online: event.online };
 
     case "AUTH_ERROR":
       return {
         ...state,
         error: event.message,
         isBusy: false,
-        phase: state.phase === "bootstrapping"
-          ? state.phase
-          : "idle",
+        phase: state.phase === "bootstrapping" ? state.phase : "idle",
       };
 
     case "SESSION_CHANGED": {
-      markHasLoggedIn(event.session);
-      const sessionUpdate = applySession(event.session);
+      const sessionUpdate = {
+        ...applySession(event.session),
+        journalId: event.session?.user.id ?? state.journalId,
+      };
 
       if (state.phase === "bootstrapping") {
         return {
@@ -157,8 +146,14 @@ export function authReducer(
       return { ...state, ...sessionUpdate };
     }
 
-    case "SESSION_VALIDATED":
-      return { ...state, ...applySession(event.session) };
+    case "JOURNAL_CHANGED":
+      if (event.journalId === state.journalId) return state;
+      return {
+        ...initialState,
+        phase: "idle",
+        journalId: event.journalId,
+        authState: AuthState.SignedOut,
+      };
 
     case "SIGN_IN":
       if (state.phase !== "idle") return state;
@@ -181,15 +176,10 @@ export function authReducer(
       };
 
     case "SIGN_OUT":
-      if (state.phase === "signingOut") {
-        return { ...state, phase: "idle", isBusy: false };
-      }
-      if (state.phase !== "idle") return state;
       return {
-        ...state,
+        ...initialState,
         phase: "signingOut",
-        error: null,
-        isBusy: true,
+        authState: AuthState.SignedOut,
       };
 
     case "PASSWORD_RECOVERY":
@@ -207,8 +197,14 @@ export function authReducer(
 }
 
 export function useAuth(): UseAuthReturn {
-  const online = useConnectivity();
-  const [state, dispatch] = useReducer(authReducer, initialState);
+  const [state, dispatch] = useReducer(
+    authReducer,
+    initialState,
+    (initial) => ({
+      ...initial,
+      journalId: deviceJournal(),
+    }),
+  );
 
   // Bootstrap: parse hash errors + getSession + onAuthStateChange
   useEffect(() => {
@@ -231,47 +227,55 @@ export function useAuth(): UseAuthReturn {
 
     let cancelled = false;
 
-    const start = async () => {
-      const {
-        data: { session: initialSession },
-      } = await supabase.auth.getSession();
-      if (!cancelled) {
-        dispatch({
-          type: "SESSION_CHANGED",
-          session: initialSession,
-        });
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === JOURNAL_KEY || event.key === null) {
+        dispatch({ type: "JOURNAL_CHANGED", journalId: deviceJournal() });
       }
     };
-
+    window.addEventListener("storage", onStorage);
+    let initialized = false;
+    const receive = (session: Session | null) => {
+      if (cancelled) return;
+      const selected = deviceJournal();
+      if (
+        session &&
+        (wasSignedOut() || (selected && selected !== session.user.id))
+      ) {
+        // An offline sign-out may leave a stale SDK session behind.
+        if (!initialized)
+          dispatch({ type: "SESSION_CHANGED", session: null });
+        return;
+      }
+      if (session && !selected) selectJournal(session.user.id);
+      dispatch({ type: "SESSION_CHANGED", session });
+    };
+    const start = async () => {
+      try {
+        const response = await supabase?.auth.getSession();
+        if (!initialized) receive(response?.data.session ?? null);
+      } catch (error) {
+        reportError("auth.restore", error);
+        if (!initialized) receive(null);
+      } finally {
+        initialized = true;
+      }
+    };
     void start();
-
-    const { data } = supabase.auth.onAuthStateChange(
-      (event, newSession) => {
-        if (event === "PASSWORD_RECOVERY") {
-          dispatch({ type: "PASSWORD_RECOVERY" });
-        }
-        dispatch({ type: "SESSION_CHANGED", session: newSession });
-      },
-    );
-
+    const subscription = supabase?.auth.onAuthStateChange((event, session) => {
+      if (cancelled) return;
+      if (event === "PASSWORD_RECOVERY" && session) {
+        selectJournal(session.user.id);
+        dispatch({ type: "PASSWORD_RECOVERY" });
+      }
+      receive(session);
+      initialized = true;
+    }).data.subscription;
     return () => {
       cancelled = true;
-      data.subscription.unsubscribe();
+      subscription?.unsubscribe();
+      window.removeEventListener("storage", onStorage);
     };
   }, []);
-
-  // Forward online changes + validate session on reconnect
-  useEffect(() => {
-    if (state.online !== online) {
-      dispatch({ type: "INPUTS_CHANGED", online });
-    }
-    if (state.session && online && !state.isBusy) {
-      dispatch({
-        type: "SESSION_VALIDATED",
-        session: state.session,
-      });
-    }
-  }, [online, state.online, state.session, state.isBusy]);
 
   // Sign in effect
   useEffect(() => {
@@ -282,8 +286,10 @@ export function useAuth(): UseAuthReturn {
 
     const run = async () => {
       try {
-        const { data, error } =
-          await supabase.auth.signInWithPassword({ email, password });
+        const { data, error } = await requireCloud().auth.signInWithPassword({
+          email,
+          password,
+        });
         if (cancelled) return;
         if (error) {
           dispatch({
@@ -291,6 +297,7 @@ export function useAuth(): UseAuthReturn {
             message: formatAuthError(error),
           });
         } else {
+          if (data.session) selectJournal(data.session.user.id);
           dispatch({
             type: "SESSION_CHANGED",
             session: data.session ?? null,
@@ -301,9 +308,7 @@ export function useAuth(): UseAuthReturn {
         dispatch({
           type: "AUTH_ERROR",
           message:
-            error instanceof Error
-              ? error.message
-              : "Unable to sign in.",
+            error instanceof Error ? error.message : "Unable to sign in.",
         });
       }
     };
@@ -324,7 +329,7 @@ export function useAuth(): UseAuthReturn {
 
     const run = async () => {
       try {
-        const { data, error } = await supabase.auth.signUp({
+        const { data, error } = await requireCloud().auth.signUp({
           email,
           password,
         });
@@ -336,6 +341,7 @@ export function useAuth(): UseAuthReturn {
           });
           return;
         }
+        if (data.session) selectJournal(data.session.user.id);
         dispatch({
           type: "SESSION_CHANGED",
           session: data.session ?? null,
@@ -345,9 +351,7 @@ export function useAuth(): UseAuthReturn {
         dispatch({
           type: "AUTH_ERROR",
           message:
-            error instanceof Error
-              ? error.message
-              : "Unable to sign up.",
+            error instanceof Error ? error.message : "Unable to sign up.",
         });
       }
     };
@@ -367,12 +371,13 @@ export function useAuth(): UseAuthReturn {
 
     const run = async () => {
       try {
+        if (!supabase) return;
         const { error } = await supabase.auth.signOut({
           scope: "local",
         });
-        if (isSessionMissingError(error)) {
-          await supabase.auth.getUser();
-        }
+        if (error) reportError("auth.signOut", error);
+      } catch (error) {
+        reportError("auth.signOut", error);
       } finally {
         if (!cancelled) {
           dispatch({ type: "SESSION_CHANGED", session: null });
@@ -387,70 +392,57 @@ export function useAuth(): UseAuthReturn {
     };
   }, [state.phase]);
 
-  const signUp = useCallback(
-    (email: string, password: string) => {
-      dispatch({ type: "SIGN_UP", email, password });
-    },
-    [],
-  );
+  const signUp = useCallback((email: string, password: string) => {
+    dispatch({ type: "SIGN_UP", email, password });
+  }, []);
 
-  const signIn = useCallback(
-    (email: string, password: string) => {
-      dispatch({ type: "SIGN_IN", email, password });
-    },
-    [],
-  );
+  const signIn = useCallback((email: string, password: string) => {
+    dispatch({ type: "SIGN_IN", email, password });
+  }, []);
 
   const signOut = useCallback(async () => {
+    selectJournal(null);
     dispatch({ type: "SIGN_OUT" });
   }, []);
 
-  const resetPassword = useCallback(
-    async (email: string) => {
-      try {
-        const { error } = await supabase.auth.resetPasswordForEmail(email);
-        if (error) {
-          dispatch({ type: "AUTH_ERROR", message: formatAuthError(error) });
-          return { success: false };
-        }
-        return { success: true };
-      } catch (error) {
-        dispatch({
-          type: "AUTH_ERROR",
-          message:
-            error instanceof Error
-              ? error.message
-              : "Unable to send reset email.",
-        });
+  const resetPassword = useCallback(async (email: string) => {
+    try {
+      const { error } = await requireCloud().auth.resetPasswordForEmail(email);
+      if (error) {
+        dispatch({ type: "AUTH_ERROR", message: formatAuthError(error) });
         return { success: false };
       }
-    },
-    [],
-  );
+      return { success: true };
+    } catch (error) {
+      dispatch({
+        type: "AUTH_ERROR",
+        message:
+          error instanceof Error
+            ? error.message
+            : "Unable to send reset email.",
+      });
+      return { success: false };
+    }
+  }, []);
 
-  const updatePassword = useCallback(
-    async (password: string) => {
-      try {
-        const { error } = await supabase.auth.updateUser({ password });
-        if (error) {
-          dispatch({ type: "AUTH_ERROR", message: formatAuthError(error) });
-          return { success: false };
-        }
-        dispatch({ type: "CLEAR_PASSWORD_RECOVERY" });
-        return { success: true };
-      } catch (error) {
-        dispatch({
-          type: "AUTH_ERROR",
-          message:
-            error instanceof Error
-              ? error.message
-              : "Unable to update password.",
-        });
+  const updatePassword = useCallback(async (password: string) => {
+    try {
+      const { error } = await requireCloud().auth.updateUser({ password });
+      if (error) {
+        dispatch({ type: "AUTH_ERROR", message: formatAuthError(error) });
         return { success: false };
       }
-    },
-    [],
-  );
+      dispatch({ type: "CLEAR_PASSWORD_RECOVERY" });
+      return { success: true };
+    } catch (error) {
+      dispatch({
+        type: "AUTH_ERROR",
+        message:
+          error instanceof Error ? error.message : "Unable to update password.",
+      });
+      return { success: false };
+    }
+  }, []);
 
   const clearPasswordRecovery = useCallback(() => {
     dispatch({ type: "CLEAR_PASSWORD_RECOVERY" });
@@ -466,6 +458,7 @@ export function useAuth(): UseAuthReturn {
 
   return {
     session: state.session,
+    journalId: state.journalId,
     user: state.session?.user ?? null,
     authState: state.authState,
     error: state.error,
