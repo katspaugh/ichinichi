@@ -1,8 +1,31 @@
 import { STORAGE_PREFIX } from "../utils/constants";
-import { base64ToBytes } from "./cryptoUtils";
-import { parseCloudDekCachePayload } from "./parsers";
+import { base64ToBytes, bytesToBase64, randomBytes } from "./cryptoUtils";
+import { parseCloudDekCachePayload, type CloudDekCachePayload } from "./parsers";
 
 const CLOUD_DEK_CACHE_KEY = `${STORAGE_PREFIX}cloud_dek_cache_v1`;
+const CACHE_IV_BYTES = 12;
+
+export async function cacheCloudDek(
+  localVaultKey: CryptoKey,
+  cloudVaultKey: CryptoKey,
+): Promise<void> {
+  try {
+    const raw = await crypto.subtle.exportKey("raw", cloudVaultKey);
+    const iv = randomBytes(CACHE_IV_BYTES);
+    const encrypted = await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv },
+      localVaultKey,
+      raw,
+    );
+    const payload: CloudDekCachePayload = {
+      iv: bytesToBase64(iv),
+      data: bytesToBase64(new Uint8Array(encrypted)),
+    };
+    localStorage.setItem(CLOUD_DEK_CACHE_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore cache errors; device-wrapped DEK is the primary path.
+  }
+}
 
 export async function restoreCloudDek(
   localVaultKey: CryptoKey,
@@ -29,4 +52,9 @@ export async function restoreCloudDek(
   } catch {
     return null;
   }
+}
+
+export function clearCloudDekCache(): void {
+  if (typeof window === "undefined") return;
+  localStorage.removeItem(CLOUD_DEK_CACHE_KEY);
 }

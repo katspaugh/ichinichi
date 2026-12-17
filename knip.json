@@ -9,6 +9,7 @@
   ],
   "ignoreDependencies": [
     "@playwright/mcp",
+    "supabase",
     "prettier",
     "@types/dompurify"
   ],

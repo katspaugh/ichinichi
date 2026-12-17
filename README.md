@@ -1,6 +1,6 @@
 # Ichinichi
 
-A local-only journal with one note per day and a year-at-a-glance calendar.
+A minimalist daily notes application designed to help you build and maintain a consistent writing habit. With end-to-end encryption and a focus on great UX, it's the perfect tool for personal reflection and daily journaling.
 
 <img width="1406" height="1061" alt="Image" src="https://github.com/user-attachments/assets/2be66a84-b428-4a0f-b4f0-436893a0a33d" />
 <img width="1491" height="1061" alt="Image" src="https://github.com/user-attachments/assets/5a884db8-5ebc-4ce6-b335-9dae7904fb35" />
@@ -16,21 +16,24 @@ A local-only journal with one note per day and a year-at-a-glance calendar.
 - **Future Dates Disabled**: Focus on today, not tomorrow
 - **Empty Note Auto-Delete**: If you write nothing, nothing is saved—keeping your calendar clean
 
-### Backups and moving devices
+### 🔐 **True End-to-End Encryption**
 
-Open **Settings → Data → Save backup**. Keep the unencrypted `.ichinichi` file private. It contains the current journal’s notes, saved weather, and available images. Markdown export is for reading and cannot be restored.
-
-On another device, choose **Restore backup**. Ichinichi validates the file before asking for confirmation. Existing dates win, including deleted entries. Missing image attachments can be filled from another copy. You can retry an interrupted import.
+- **Client-Side Encryption**: Your notes are encrypted before they leave your device
+- **Zero-Knowledge Architecture**: We can't read your notes, even if we wanted to
+- **AES-GCM Encryption**: Industry-standard cryptographic protection
+- **Device & Cloud Keys**: Multi-key support ensures your data is always secure
 
 ### 🎯 **Exceptional User Experience**
 
 - **Instant Start**: Write immediately—no account required
 - **Year-at-a-Glance**: Visual calendar shows your writing streak at a glance
+- **Seamless Sync**: Works offline, syncs when online
 - **Responsive Design**: Beautiful on desktop, tablet, and mobile
 - **Keyboard Navigation**: Escape to close, arrows to navigate
 
 ## Features
 
+- **Local-First**: Notes live locally by default with optional cloud sync
 - **Visual Indicators**: Days with notes show a small dot indicator
 - **URL-Based Navigation**: Shareable URLs with year and date parameters
 - **Auto-Save**: Your work is saved automatically as you type
@@ -46,6 +49,7 @@ Visit the live demo: [Demo](https://ichinichi.app)
 - **Vite** - Fast build tool and dev server
 - **CSS Custom Properties** - Theming system
 - **IndexedDB** - Local persistence
+- **Supabase** - Optional sync backend
 
 ## Getting Started
 
@@ -182,11 +186,77 @@ This is a standard Vite + React app and can be deployed to:
 - **Visual Progress**: See your writing streak grow throughout the year
 - **Frictionless**: Start writing in seconds, no setup required
 
-### Storage and upgrading
+### Privacy First
 
-The app uses RxDB in IndexedDB. Clearing site data removes local journals. Browser profiles and devices are separate. No account or Supabase configuration is required. The journal and backups are readable by anyone with access to the profile or files.
+- **Your Thoughts, Your Business**: E2EE means your reflections stay private
+- **Local by Default**: Your data lives on your device until you choose otherwise
+- **Optional Sync**: Use it locally forever, or sync when you're ready
 
-A previous sign-in stored in this browser selects that account’s cached database, even offline. Use Settings to switch to the original local journal. Back up each separately. Other signed-out profiles are left untouched. If an image was never cached, use a backup from a device that has it. Do not remove the old backend until any remote-only entries have been recovered.
+## User Flow
+
+1. Open the app and start writing immediately (local mode by default).
+2. After your first note, you can choose to sign in and sync, or keep using it locally.
+3. Signing in creates a cloud account and migrates your existing local notes.
+4. You can keep working offline; sync catches up when you are back online.
+
+## Project Structure
+
+```
+src/
+├── components/
+│   ├── Button.tsx              # Reusable button component
+│   ├── Modal.tsx               # Modal container
+│   ├── Calendar/               # Year view calendar components
+│   └── NoteEditor/             # Note editing interface
+├── hooks/
+│   ├── useNotes.ts             # Note CRUD operations
+│   └── useUrlState.ts          # URL state management
+├── storage/
+│   ├── noteStorage.ts          # Local encrypted notes
+│   └── vault.ts                # Key management
+├── utils/
+│   ├── date.ts                 # Date utilities
+│   └── constants.ts            # App constants
+└── styles/                     # CSS modules and themes
+```
+
+## Security & Privacy
+
+### End-to-End Encryption (E2EE)
+
+Your notes are encrypted with **AES-GCM** before they ever leave your device. This means:
+
+- **Zero-Knowledge**: We can't read your notes, even if we wanted to
+- **Client-Side Only**: Encryption happens in your browser, not on our servers
+- **Industry Standard**: Using the same cryptographic primitives as major messaging apps
+
+### Key Management
+
+- **Local Mode**: Device-bound keys auto-unlock seamlessly
+- **Cloud Mode**: Password-derived keys with secure key wrapping
+- **Multi-Key Support**: Notes work across devices without re-encryption
+
+### Data Storage
+
+For a deeper explanation of the key hierarchy and unlock flow, see `docs/key-derivation.md`.
+For the data flow across local storage and cloud sync, see `docs/data-flow.md`.
+
+#### Local mode (default)
+
+- A device-bound vault key is created on first load without prompting.
+- Notes are encrypted with AES-GCM and stored in IndexedDB.
+- The vault can auto-unlock using a non-exportable device key stored in IndexedDB.
+
+#### Cloud mode (optional)
+
+- When you sign in, a password-derived key wraps the same vault key.
+- Notes are encrypted client-side before syncing to Supabase.
+- A local encrypted cache is kept for offline use and conflict resolution.
+
+#### Data durability
+
+- Clearing browser data deletes local notes and local keys.
+- Cloud sync acts as a backup once you sign in.
 
 ## Browser Support
 
@@ -216,6 +286,8 @@ npm run lint
 ### Architecture Principles
 
 - **Minimalism**: Only essential features, no bloat—designed for daily use
+- **Privacy First**: End-to-end encryption by default, not an afterthought
+- **Local-First**: All data stays in your browser until you choose otherwise
 - **Type Safety**: Full TypeScript coverage for reliability
 - **Responsive**: Mobile-first design approach
 - **Accessibility**: Semantic HTML and keyboard navigation

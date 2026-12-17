@@ -1,22 +1,33 @@
-import { recoverLegacy } from "../storage/recoverLegacy";
 import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
+import type { User } from "@supabase/supabase-js";
 import type { RepositoryError } from "../domain/errors";
 import type { NoteRepository } from "../storage/noteRepository";
 import type { ImageRepository } from "../storage/imageRepository";
 import type { AppDatabase } from "../storage/rxdb/database";
+import type { ReplicationHandle } from "../storage/rxdb/replication";
 import { createAppDatabase } from "../storage/rxdb/database";
+import { migrateLegacyData } from "../storage/legacyMigration";
+import { legacyDBExists, openLegacyIDBSource } from "../storage/legacyIDBSource";
 import { RxDBNoteRepository } from "../storage/rxdb/noteRepository";
 import { RxDBImageRepository } from "../storage/rxdb/imageRepository";
+import { startReplication, createImageCryptoAdapter, createRemoteBlobFetcher } from "../storage/rxdb/replication";
+import { createNoteCrypto } from "../domain/crypto/noteCrypto";
+import { AppMode } from "./useAppMode";
+import { useServiceContext } from "../contexts/serviceContext";
+import { SyncStatus } from "../types";
 import type { Note, SavedWeather } from "../types";
 import { useAutoTagIndex } from "./useAutoTagIndex";
 import type { AutoTagStatus } from "../types/autoTags";
 import type { NoteSections } from "../utils/habits";
-import { reportError } from "../utils/errorReporter";
+import { reportError, onError } from "../utils/errorReporter";
 import { isContentEmpty } from "../utils/sanitize";
 
 interface UseNoteRepositoryProps {
-  journal: string;
+  mode: AppMode;
+  authUser: User | null;
   vaultKey: CryptoKey | null;
+  keyring: Map<string, CryptoKey>;
+  activeKeyId: string | null;
   date: string | null;
   year: number;
 }
@@ -24,9 +35,13 @@ interface UseNoteRepositoryProps {
 export interface UseNoteRepositoryReturn {
   repository: NoteRepository | null;
   imageRepository: ImageRepository | null;
-  db: AppDatabase | null;
-  recoveryWarning: boolean;
-  recovering: boolean;
+  syncedRepo: null;
+  syncStatus: SyncStatus;
+  syncError: string | null;
+  triggerSync: (options?: { immediate?: boolean }) => void;
+  queueIdleSync: (options?: { delayMs?: number }) => void;
+  pendingOps: { notes: number; images: number; total: number };
+  capabilities: { canSync: boolean; canUploadImages: boolean };
   content: string;
   setContent: (content: string) => void;
   hasEdits: boolean;
@@ -57,19 +72,29 @@ export interface UseNoteRepositoryReturn {
 // ---------------------------------------------------------------------------
 
 type Phase =
-  | "idle" // No database yet
-  | "opening" // Creating/opening the database
-  | "ready";
+  | "idle"          // No database yet
+  | "opening"       // Creating/opening the database
+  | "ready"         // DB open, repos available
+  | "replicating";  // DB open + replication active
 
 export interface NoteRepoState {
   phase: Phase;
   // Inputs (mirrored from props for reducer access)
+  userId: string | null;
+  mode: AppMode;
   vaultKey: CryptoKey | null;
+  activeKeyId: string | null;
   date: string | null;
   year: number;
   // Database & repos
   db: AppDatabase | null;
-  recovery: "pending" | "complete" | "partial";
+  dbName: string | null;
+  repository: NoteRepository | null;
+  imageRepository: ImageRepository | null;
+  // Replication
+  replication: ReplicationHandle | null;
+  syncStatus: SyncStatus;
+  syncError: string | null;
   // Note content
   note: Note | null;
   noteLoading: boolean;
@@ -93,42 +118,37 @@ export interface NoteRepoState {
 }
 
 export type NoteRepoAction =
-  | {
-      type: "INPUTS_CHANGED";
-      vaultKey: CryptoKey | null;
-      date: string | null;
-      year: number;
-    }
-  | { type: "DB_OPENED"; db: AppDatabase }
+  | { type: "INPUTS_CHANGED"; userId: string | null; mode: AppMode; vaultKey: CryptoKey | null; activeKeyId: string | null; date: string | null; year: number }
+  | { type: "DB_OPENED"; db: AppDatabase; dbName: string }
   | { type: "DB_FAILED" }
-  | { type: "RECOVERED"; complete: boolean }
-  | {
-      type: "NOTE_DOC_CHANGED";
-      note: Note | null;
-      isSoftDeleted: boolean;
-      noteIsEmpty: boolean;
-    }
+  | { type: "REPLICATION_STARTED"; replication: ReplicationHandle }
+  | { type: "REPLICATION_STOPPED" }
+  | { type: "SYNC_STATUS"; status: SyncStatus; error?: string | null }
+  | { type: "NOTE_DOC_CHANGED"; note: Note | null; isSoftDeleted: boolean; noteIsEmpty: boolean }
   | { type: "NOTE_ERROR"; error: RepositoryError }
   | { type: "NOTE_DATES_CHANGED"; dates: Set<string>; sections: NoteSections }
   | { type: "CONTENT_EDITED"; content: string }
   | { type: "SAVE_STARTED" }
-  | {
-      type: "SAVE_COMPLETED";
-      date: string;
-      content: string;
-      error?: RepositoryError | null;
-    }
+  | { type: "SAVE_COMPLETED"; error?: RepositoryError | null }
   | { type: "DATE_CHANGED_FLUSH" }
   | { type: "WEATHER_CHANGED"; weather: SavedWeather | null }
   | { type: "INVALIDATE_REPOSITORY" };
 
 const initialState: NoteRepoState = {
   phase: "opening",
+  userId: null,
+  mode: AppMode.Local,
   vaultKey: null,
+  activeKeyId: null,
   date: null,
   year: new Date().getFullYear(),
   db: null,
-  recovery: "pending",
+  dbName: null,
+  repository: null,
+  imageRepository: null,
+  replication: null,
+  syncStatus: SyncStatus.Idle,
+  syncError: null,
   note: null,
   noteLoading: true,
   noteError: null,
@@ -143,6 +163,10 @@ const initialState: NoteRepoState = {
   repositoryVersion: 0,
 };
 
+function shouldReplicate(s: NoteRepoState): boolean {
+  return s.mode === AppMode.Cloud && !!s.userId && !!s.vaultKey && !!s.activeKeyId && !!s.db;
+}
+
 export function noteRepoReducer(
   state: NoteRepoState,
   action: NoteRepoAction,
@@ -150,9 +174,15 @@ export function noteRepoReducer(
   switch (action.type) {
     case "INPUTS_CHANGED": {
       const dateChanged = action.date !== state.date;
+      const userChanged = action.userId !== state.userId;
+      const needsNewDb = userChanged && (action.userId ?? "local") !== state.dbName;
+
       let next: NoteRepoState = {
         ...state,
+        userId: action.userId,
+        mode: action.mode,
         vaultKey: action.vaultKey,
+        activeKeyId: action.activeKeyId,
         date: action.date,
         year: action.year,
       };
@@ -172,6 +202,33 @@ export function noteRepoReducer(
         };
       }
 
+      // User changed: need new DB. Keep note/localContent/noteLoading
+      // intact so the editor doesn't blank during the DB transition.
+      if (needsNewDb) {
+        return {
+          ...next,
+          phase: "opening",
+          db: null,
+          repository: null,
+          imageRepository: null,
+          replication: null,
+          syncStatus: SyncStatus.Idle,
+          syncError: null,
+          noteDates: new Set(),
+          noteSections: new Map(),
+        };
+      }
+
+      // Auto-transition: if ready but should replicate, move to replicating
+      if (next.phase === "ready" && shouldReplicate(next)) {
+        return { ...next, phase: "replicating" };
+      }
+
+      // Auto-transition: if replicating but should not, back to ready
+      if (next.phase === "replicating" && !shouldReplicate(next)) {
+        return { ...next, phase: "ready", replication: null, syncStatus: SyncStatus.Idle, syncError: null };
+      }
+
       return next;
     }
 
@@ -180,21 +237,34 @@ export function noteRepoReducer(
         ...state,
         phase: "ready",
         db: action.db,
+        dbName: action.dbName,
       };
+      // Auto-transition to replicating if conditions met
+      if (shouldReplicate(next)) {
+        return { ...next, phase: "replicating" };
+      }
       return next;
     }
 
-    case "RECOVERED":
-      return { ...state, recovery: action.complete ? "complete" : "partial" };
-
     case "DB_FAILED":
+      return { ...state, phase: "idle" };
+
+    case "REPLICATION_STARTED":
+      return { ...state, replication: action.replication };
+
+    case "REPLICATION_STOPPED":
       return {
         ...state,
-        phase: "idle",
-        noteError: {
-          type: "IO",
-          message: "Could not open this browser’s journal.",
-        },
+        replication: null,
+        syncStatus: SyncStatus.Idle,
+        syncError: null,
+      };
+
+    case "SYNC_STATUS":
+      return {
+        ...state,
+        syncStatus: action.status,
+        syncError: action.error ?? state.syncError,
       };
 
     case "NOTE_DOC_CHANGED": {
@@ -216,12 +286,8 @@ export function noteRepoReducer(
       // Keep previous content when note is null (re-subscribe / query initializing)
       // to avoid blanking the editor during RxDB subscription churn.
       // Skip if content hasn't changed to avoid editor innerHTML resets
-      // that cause cursor jumps and flicker.
-      if (
-        !state.hasEdits &&
-        action.note &&
-        action.note.content !== state.localContent
-      ) {
+      // that cause cursor jumps and flicker from replication emissions.
+      if (!state.hasEdits && action.note && action.note.content !== state.localContent) {
         next.localContent = action.note.content;
       }
       return next;
@@ -231,11 +297,7 @@ export function noteRepoReducer(
       return { ...state, noteError: action.error };
 
     case "NOTE_DATES_CHANGED":
-      return {
-        ...state,
-        noteDates: action.dates,
-        noteSections: action.sections,
-      };
+      return { ...state, noteDates: action.dates, noteSections: action.sections };
 
     case "CONTENT_EDITED":
       return { ...state, localContent: action.content, hasEdits: true };
@@ -244,9 +306,6 @@ export function noteRepoReducer(
       return { ...state, isSaving: true };
 
     case "SAVE_COMPLETED":
-      if (state.date !== action.date || state.localContent !== action.content) {
-        return { ...state, isSaving: false };
-      }
       return {
         ...state,
         isSaving: false,
@@ -269,96 +328,225 @@ export function noteRepoReducer(
 // Hook
 // ---------------------------------------------------------------------------
 
+// v2: bumped from "ichinichi_legacy_migrated" because the initial RxDB cutover
+// (#68) set that flag after silently migrating zero notes (the reader filtered
+// on a plaintext `content` field that never existed — legacy rows were
+// encrypted). Bumping the key forces a single retry for every device where the
+// broken migration ran.
+const LEGACY_MIGRATED_KEY = "ichinichi_legacy_migrated_v2";
 const SAVE_DEBOUNCE_MS = 500;
 
-function useFlushOnLeave(flush: () => void, date: string | null) {
-  useEffect(() => {
-    const hide = () => {
-      if (document.hidden) flush();
-    };
-    document.addEventListener("visibilitychange", hide);
-    window.addEventListener("pagehide", flush);
-    return () => {
-      document.removeEventListener("visibilitychange", hide);
-      window.removeEventListener("pagehide", flush);
-      flush();
-    };
-  }, [flush, date]);
-}
-
 export function useNoteRepository({
-  journal,
+  mode,
+  authUser,
   vaultKey,
+  keyring,
+  activeKeyId,
   date,
   year,
 }: UseNoteRepositoryProps): UseNoteRepositoryReturn {
+  const { supabase, e2eeFactory } = useServiceContext();
+  const userId = authUser?.id ?? null;
+
   const [state, dispatch] = useReducer(noteRepoReducer, initialState);
 
+  // Mutable refs kept in sync without an effect — written in callbacks/effects only
+  const keyringRef = useRef(keyring);
+  keyringRef.current = keyring;
+  const localContentRef = useRef(state.localContent);
+  localContentRef.current = state.localContent;
   const weatherRef = useRef(state.weather);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingSaveRef = useRef<{ date: string; content: string } | null>(null);
+  const prevDateRef = useRef(date);
 
-  // Propagate routing and the local key into the reducer.
+  // --- Effect 1: Forward prop changes into reducer + flush on date change ---
   useEffect(() => {
+    // Flush pending save when date changes
+    if (date !== prevDateRef.current) {
+      if (pendingSaveRef.current && repository) {
+        const { date: saveDate, content: saveContent } = pendingSaveRef.current;
+        pendingSaveRef.current = null;
+        if (saveTimerRef.current) {
+          clearTimeout(saveTimerRef.current);
+          saveTimerRef.current = null;
+        }
+        void repository.save(saveDate, saveContent);
+      }
+      prevDateRef.current = date;
+    }
+
     dispatch({
       type: "INPUTS_CHANGED",
+      userId,
+      mode,
       vaultKey,
+      activeKeyId,
       date,
       year,
     });
-  }, [vaultKey, date, year]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId, mode, vaultKey, activeKeyId, date, year]);
 
-  // Open the selected journal without waiting for legacy keys.
+  // --- Effect 2: Phase "opening" - create database ---
   useEffect(() => {
     if (state.phase !== "opening") return;
 
     let cancelled = false;
+    const dbName = state.userId ?? "local";
 
     void (async () => {
       try {
-        const newDb = await createAppDatabase(journal);
+        const newDb = await createAppDatabase(dbName);
         if (cancelled) return;
-        dispatch({ type: "DB_OPENED", db: newDb });
+        dispatch({ type: "DB_OPENED", db: newDb, dbName });
       } catch (error) {
         reportError("useNoteRepository.openDb", error);
         if (!cancelled) dispatch({ type: "DB_FAILED" });
       }
     })();
 
-    return () => {
-      cancelled = true;
-    };
-  }, [state.phase, journal]);
+    return () => { cancelled = true; };
+  }, [state.phase, state.userId]);
+
+  // --- Effect 3: Phase "replicating" - start replication ---
+  // Deps: phase, db, and activeKeyId. The phase gate ensures
+  // userId/vaultKey/activeKeyId are present (the reducer won't transition to
+  // "replicating" without them). activeKeyId is in the deps because the
+  // keyProvider closure below captures it once at effect start; without
+  // restarting on key change, a replication started while activeKeyId was
+  // briefly the device-only DEK keeps encrypting with that key for the rest
+  // of the session — pushing rows with a key_id no other device can decrypt.
+  // vaultKey stays out of the deps because it's a CryptoKey object reference
+  // that would churn on every parent re-render; activeKeyId is a stable
+  // string compared by value.
+  const userIdRef = useRef(userId);
+  userIdRef.current = userId;
 
   useEffect(() => {
-    if (state.phase !== "ready" || !state.db || !vaultKey) return;
-    let cancelled = false;
-    void recoverLegacy(state.db, vaultKey, journal !== "local")
-      .then((complete) => {
-        if (!cancelled) dispatch({ type: "RECOVERED", complete });
-      })
-      .catch((error) => {
-        reportError("journal.recoverLegacy", error);
-        if (!cancelled) dispatch({ type: "RECOVERED", complete: false });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [state.phase, state.db, vaultKey, journal]);
+    if (state.phase !== "replicating") return;
+    if (!state.db) return;
 
-  // --- Subscribe to note document (content + soft-delete) ---
+    const currentUserId = userIdRef.current;
+    const currentActiveKeyId = state.activeKeyId;
+    if (!currentUserId || !currentActiveKeyId) return;
+
+    const keyProvider = {
+      activeKeyId: currentActiveKeyId,
+      getKey: (keyId: string) => keyringRef.current.get(keyId) ?? null,
+    };
+    const e2ee = e2eeFactory.create(keyProvider);
+    const crypto = createNoteCrypto(e2ee);
+
+    const imageCrypto = createImageCryptoAdapter(e2ee);
+    imageRepository?.setRemoteFetcher(createRemoteBlobFetcher(supabase, imageCrypto, currentUserId));
+    const handle = startReplication(state.db, supabase, crypto, currentUserId, imageCrypto);
+    dispatch({ type: "REPLICATION_STARTED", replication: handle });
+
+    const subs: Array<{ unsubscribe(): void }> = [];
+
+    // Track last emitted status to avoid redundant dispatches that cause re-renders
+    let lastStatus: SyncStatus | null = null;
+
+    subs.push(handle.notes.active$.subscribe((active) => {
+      const next = active ? SyncStatus.Syncing : SyncStatus.Synced;
+      if (next !== lastStatus) {
+        lastStatus = next;
+        dispatch({ type: "SYNC_STATUS", status: next });
+      }
+    }));
+
+    subs.push(handle.notes.error$.subscribe((err) => {
+      if (err && lastStatus !== SyncStatus.Error) {
+        lastStatus = SyncStatus.Error;
+        dispatch({
+          type: "SYNC_STATUS",
+          status: SyncStatus.Error,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }));
+
+    // Subscribe to image replication errors too
+    if (handle.images) {
+      subs.push(handle.images.error$.subscribe((err) => {
+        if (err) {
+          reportError("imageReplication.error", err);
+        }
+      }));
+    }
+
+    return () => {
+      subs.forEach((s) => s.unsubscribe());
+      handle.cancel();
+      // Don't clear the remote fetcher here — imageRepository's useMemo
+      // already sets a fetcher at construction time, and nulling it on
+      // replication restart leaves a window where on-demand blob fetches
+      // silently return null (images load but fail to display).
+      dispatch({ type: "REPLICATION_STOPPED" });
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.phase, state.db, state.activeKeyId]);
+
+  // --- Effect 3b: Legacy IndexedDB → RxDB migration ---
+  // Runs once per device after both (a) the RxDB database is open and
+  // (b) a keyring + active key are available, so encrypted legacy notes
+  // can be decrypted. Keyed on LEGACY_MIGRATED_KEY to avoid re-running.
+  useEffect(() => {
+    if (!state.db) return;
+    if (!activeKeyId || keyring.size === 0) return;
+    if (typeof localStorage !== "undefined" && localStorage.getItem(LEGACY_MIGRATED_KEY)) return;
+
+    let cancelled = false;
+    const db = state.db;
+
+    void (async () => {
+      try {
+        if (!(await legacyDBExists())) {
+          if (!cancelled) localStorage.setItem(LEGACY_MIGRATED_KEY, "1");
+          return;
+        }
+
+        const source = await openLegacyIDBSource();
+        if (cancelled) {
+          await source?.destroy();
+          return;
+        }
+        if (!source) {
+          localStorage.setItem(LEGACY_MIGRATED_KEY, "1");
+          return;
+        }
+
+        const e2ee = e2eeFactory.create({
+          activeKeyId,
+          getKey: (keyId: string) => keyringRef.current.get(keyId) ?? null,
+        });
+
+        const result = await migrateLegacyData(db, source, e2ee);
+        if (cancelled) return;
+
+        // Only mark as migrated if every note/image we found was migrated.
+        // When some records failed (missing key), leave the flag unset so a
+        // later session with more keys can pick them up.
+        if (result.failedNotes === 0 && result.failedImages === 0) {
+          localStorage.setItem(LEGACY_MIGRATED_KEY, "1");
+        }
+      } catch (error) {
+        reportError("useNoteRepository.legacyMigration", error);
+      }
+    })();
+
+    return () => { cancelled = true; };
+  }, [state.db, activeKeyId, keyring, e2eeFactory]);
+
+  // --- Effect 4: Subscribe to note document (content + soft-delete) ---
   useEffect(() => {
     if (!state.db || !state.date) {
       // Only mark "no note" when we have a DB but no date selected.
       // When db is null we're still opening — keep noteLoading true so
       // isEditable stays false and auto-focus doesn't fire on empty content.
       if (state.db && !state.date) {
-        dispatch({
-          type: "NOTE_DOC_CHANGED",
-          note: null,
-          isSoftDeleted: false,
-          noteIsEmpty: true,
-        });
+        dispatch({ type: "NOTE_DOC_CHANGED", note: null, isSoftDeleted: false, noteIsEmpty: true });
       }
       return;
     }
@@ -368,60 +556,42 @@ export function useNoteRepository({
     let lastContent: string | null = null;
     let lastIsDeleted: boolean | null = null;
 
-    const subscription = state.db.notes
-      .findOne(state.date)
-      .$.subscribe((doc) => {
-        const content = doc && !doc.isDeleted ? doc.content : null;
-        const isDeleted = doc?.isDeleted ?? false;
+    const subscription = state.db.notes.findOne(state.date).$.subscribe((doc) => {
+      const content = doc && !doc.isDeleted ? doc.content : null;
+      const isDeleted = doc?.isDeleted ?? false;
 
-        // Skip dispatch if nothing changed — prevents editor flicker
-        if (content === lastContent && isDeleted === lastIsDeleted) return;
-        lastContent = content;
-        lastIsDeleted = isDeleted;
+      // Skip dispatch if nothing changed — prevents editor flicker from replication churn
+      if (content === lastContent && isDeleted === lastIsDeleted) return;
+      lastContent = content;
+      lastIsDeleted = isDeleted;
 
-        if (!doc) {
-          dispatch({
-            type: "NOTE_DOC_CHANGED",
-            note: null,
-            isSoftDeleted: false,
-            noteIsEmpty: true,
-          });
-        } else if (doc.isDeleted) {
-          // Deleted notes are restorable, not backfillable
-          dispatch({
-            type: "NOTE_DOC_CHANGED",
-            note: null,
-            isSoftDeleted: true,
-            noteIsEmpty: false,
-          });
-        } else {
-          dispatch({
-            type: "NOTE_DOC_CHANGED",
-            note: {
-              date: doc.date,
-              content: doc.content,
-              updatedAt: doc.updatedAt,
-              weather: doc.weather ?? undefined,
-            },
-            isSoftDeleted: false,
-            noteIsEmpty: isContentEmpty(doc.content),
-          });
-        }
-      });
+      if (!doc) {
+        dispatch({ type: "NOTE_DOC_CHANGED", note: null, isSoftDeleted: false, noteIsEmpty: true });
+      } else if (doc.isDeleted) {
+        // Deleted notes are restorable, not backfillable
+        dispatch({ type: "NOTE_DOC_CHANGED", note: null, isSoftDeleted: true, noteIsEmpty: false });
+      } else {
+        dispatch({
+          type: "NOTE_DOC_CHANGED",
+          note: {
+            date: doc.date,
+            content: doc.content,
+            updatedAt: doc.updatedAt,
+            weather: doc.weather ?? undefined,
+          },
+          isSoftDeleted: false,
+          noteIsEmpty: isContentEmpty(doc.content),
+        });
+      }
+    });
 
-    return () => {
-      subscription.unsubscribe();
-    };
+    return () => { subscription.unsubscribe(); };
   }, [state.db, state.date]);
 
-  // --- Subscribe to note dates ---
+  // --- Effect 5: Subscribe to note dates ---
   useEffect(() => {
     if (!state.db) {
-      dispatch({
-        type: "NOTE_DATES_CHANGED",
-        dates: new Set(),
-        sections: new Map(),
-      });
+      dispatch({ type: "NOTE_DATES_CHANGED", dates: new Set(), sections: new Map() });
       return;
     }
 
@@ -440,53 +610,62 @@ export function useNoteRepository({
         dispatch({ type: "NOTE_DATES_CHANGED", dates, sections });
       });
 
-    return () => {
-      subscription.unsubscribe();
-    };
+    return () => { subscription.unsubscribe(); };
   }, [state.db, state.year]);
 
-  const autoTags = useAutoTagIndex(
-    state.db,
-    state.year,
-    state.noteSections,
-    state.vaultKey,
-  );
+  // --- Effect 6: Surface replication errors (decrypt/parse) into syncError ---
+  // The pull modifier throws on decrypt or parse failure and the per-row
+  // handler catches and reportError()s. Without this listener those errors
+  // only reach the dev console and the UI looks like nothing's wrong — which
+  // is exactly the symptom that masked the device-only-key bug. Mapping
+  // them to syncStatus=Error gives the user a visible signal.
+  useEffect(() => {
+    return onError((context, error) => {
+      if (
+        context !== "replication.pull" &&
+        context !== "replication.realtime.notes" &&
+        context !== "replication.push.fetchConflict"
+      ) {
+        return;
+      }
+      const message = error instanceof Error ? error.message : String(error);
+      dispatch({
+        type: "SYNC_STATUS",
+        status: SyncStatus.Error,
+        error: message,
+      });
+    });
+  }, []);
+
+  const autoTags = useAutoTagIndex(state.db, state.year, state.noteSections, state.vaultKey);
 
   // --- Repositories (derived from db) ---
   const repository = useMemo<NoteRepository | null>(
     () => (state.db ? new RxDBNoteRepository(state.db) : null),
     [state.db],
   );
-  const imageRepository = useMemo(
-    () => (state.db ? new RxDBImageRepository(state.db) : null),
-    [state.db],
+  const imageRepository = useMemo<RxDBImageRepository | null>(
+    () => {
+      if (!state.db) return null;
+      const repo = new RxDBImageRepository(state.db);
+      if (mode === AppMode.Cloud && activeKeyId && userId) {
+        const keyProvider = {
+          activeKeyId,
+          getKey: (keyId: string) => keyringRef.current.get(keyId) ?? null,
+        };
+        const imageCrypto = createImageCryptoAdapter(e2eeFactory.create(keyProvider));
+        repo.setRemoteFetcher(createRemoteBlobFetcher(supabase, imageCrypto, userId));
+      }
+      return repo;
+    },
+    [state.db, mode, activeKeyId, userId, supabase, e2eeFactory],
   );
-
-  const flush = useCallback(() => {
-    const pending = pendingSaveRef.current;
-    if (!pending || !repository) return;
-    pendingSaveRef.current = null;
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = null;
-    dispatch({ type: "SAVE_STARTED" });
-    void repository
-      .save(pending.date, pending.content, weatherRef.current)
-      .then((result) => {
-        if (!result.ok) reportError("journal.flush", result.error);
-        dispatch({
-          type: "SAVE_COMPLETED",
-          date: pending.date,
-          content: pending.content,
-          error: result.ok ? null : result.error,
-        });
-      });
-  }, [repository]);
-  useFlushOnLeave(flush, date);
 
   // --- Callbacks ---
   const setContent = useCallback(
     (newContent: string) => {
       dispatch({ type: "CONTENT_EDITED", content: newContent });
+      localContentRef.current = newContent;
 
       if (!date || !repository) return;
 
@@ -496,10 +675,32 @@ export function useNoteRepository({
 
       pendingSaveRef.current = { date, content: newContent };
 
-      saveTimerRef.current = setTimeout(flush, SAVE_DEBOUNCE_MS);
+      saveTimerRef.current = setTimeout(() => {
+        saveTimerRef.current = null;
+        const pending = pendingSaveRef.current;
+        if (!pending) return;
+        pendingSaveRef.current = null;
+
+        dispatch({ type: "SAVE_STARTED" });
+        void repository.save(pending.date, pending.content, weatherRef.current).then((result) => {
+          dispatch({
+            type: "SAVE_COMPLETED",
+            error: result.ok ? null : result.error,
+          });
+        });
+      }, SAVE_DEBOUNCE_MS);
     },
-    [date, repository, flush],
+    [date, repository],
   );
+
+  // Cleanup save timer on unmount
+  useEffect(() => {
+    return () => {
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current);
+      }
+    };
+  }, []);
 
   const setWeather = useCallback(
     (w: SavedWeather | null) => {
@@ -517,6 +718,35 @@ export function useNoteRepository({
     void repository.restoreNote?.(date);
   }, [date, repository]);
 
+  // --- Capabilities ---
+  const isCloud = mode === AppMode.Cloud && !!userId && !!vaultKey;
+  const capabilities = useMemo(
+    () => ({
+      canSync: isCloud,
+      canUploadImages: !!imageRepository,
+    }),
+    [isCloud, imageRepository],
+  );
+
+  // --- Trigger sync / idle sync ---
+  const triggerSync = useCallback(
+    () => {
+      if (state.replication) {
+        void state.replication.notes.reSync();
+      }
+    },
+    [state.replication],
+  );
+
+  const queueIdleSync = useCallback(
+    () => {
+      if (state.replication) {
+        void state.replication.notes.reSync();
+      }
+    },
+    [state.replication],
+  );
+
   const invalidateRepository = useCallback(() => {
     dispatch({ type: "INVALIDATE_REPOSITORY" });
   }, []);
@@ -532,6 +762,9 @@ export function useNoteRepository({
   }, []);
 
   // --- Derived state ---
+  // Decouple from state.db to prevent isEditable toggling during DB transitions.
+  // When db goes null (needsNewDb), isEditable would flip false→true, resetting
+  // hasAutoFocusedRef and triggering placeCaretAtEnd + innerHTML reset on re-open.
   const isDecrypting = state.noteLoading;
   const isContentReady = !state.noteLoading;
   const isOfflineStub = false;
@@ -539,9 +772,13 @@ export function useNoteRepository({
   return {
     repository,
     imageRepository,
-    db: state.db,
-    recoveryWarning: state.recovery === "partial",
-    recovering: !!vaultKey && state.recovery === "pending",
+    syncedRepo: null,
+    syncStatus: state.syncStatus,
+    syncError: state.syncError,
+    triggerSync,
+    queueIdleSync,
+    pendingOps: { notes: 0, images: 0, total: 0 },
+    capabilities,
     content: state.localContent,
     setContent,
     hasEdits: state.hasEdits,

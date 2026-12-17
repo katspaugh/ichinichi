@@ -1,6 +1,9 @@
 import { useLayoutEffect, useSyncExternalStore } from "react";
 import App from "../App";
 import { AppShell } from "./AppShell";
+import { ServiceProvider } from "../contexts/ServiceProvider";
+import { supabase } from "../services/supabase";
+
 interface AppBootstrapProps {
   shouldHydrate: boolean;
   year: number;
@@ -48,5 +51,9 @@ export function AppBootstrap({ shouldHydrate, year, now }: AppBootstrapProps) {
     return <AppShell year={year} now={now} />;
   }
 
-  return <App />;
+  return (
+    <ServiceProvider supabaseClient={supabase}>
+      <App />
+    </ServiceProvider>
+  );
 }

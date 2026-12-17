@@ -138,13 +138,7 @@ export async function migrateLegacyData(
     const images = await source.getImages();
     for (const image of images) {
       const existing = await db.images.findOne(image.id).exec();
-      if (
-        existing &&
-        (existing.isDeleted ||
-          existing.getAttachment("blob") ||
-          existing.noteDate !== image.noteDate)
-      )
-        continue;
+      if (existing) continue;
 
       const encrypted = await source.getImageData(image.id);
       let blob: Blob | null = null;
@@ -169,20 +163,18 @@ export async function migrateLegacyData(
         continue;
       }
 
-      const doc =
-        existing ??
-        (await db.images.insert({
-          id: image.id,
-          noteDate: image.noteDate,
-          type: image.type,
-          filename: image.filename,
-          mimeType: image.mimeType,
-          width: image.width,
-          height: image.height,
-          size: image.size,
-          createdAt: image.createdAt,
-          isDeleted: false,
-        }));
+      const doc = await db.images.insert({
+        id: image.id,
+        noteDate: image.noteDate,
+        type: image.type,
+        filename: image.filename,
+        mimeType: image.mimeType,
+        width: image.width,
+        height: image.height,
+        size: image.size,
+        createdAt: image.createdAt,
+        isDeleted: false,
+      });
 
       await doc.putAttachment({
         id: "blob",
@@ -191,11 +183,11 @@ export async function migrateLegacyData(
       });
       result.migratedImages++;
     }
+
+    await source.destroy();
   } catch (error) {
     reportError("legacyMigration.migrateLegacyData", error);
     throw error;
-  } finally {
-    await source.destroy();
   }
 
   return result;

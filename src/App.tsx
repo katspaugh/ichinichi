@@ -4,22 +4,33 @@ import { Calendar } from "./components/Calendar";
 import { DayView } from "./components/Calendar/DayView";
 import { AppLayout } from "./components/AppLayout";
 import { Header } from "./components/Header";
-import { SyncEndedModal } from "./components/AppModals/SyncEndedModal";
-import { IntroModal } from "./components/AppModals/IntroModal";
+import { AppModals } from "./components/AppModals";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { UpdatePrompt } from "./components/UpdatePrompt";
 import { SettingsSidebar } from "./components/SettingsSidebar";
 import { SearchOverlay } from "./components/Search";
-import { exportNotesAsZip, downloadBlob } from "./services/exportNotes";
+import { collectLegacyMarkdown, exportNotesAsZip, downloadBlob } from "./services/exportNotes";
+import { openLegacyIDBSource } from "./storage/legacyIDBSource";
+import { useServiceContext } from "./contexts/serviceContext";
 import { AboutModal } from "./components/AppModals/AboutModal";
 import { PrivacyPolicyModal } from "./components/AppModals/PrivacyPolicyModal";
+import { ResetPasswordModal } from "./components/AppModals/ResetPasswordModal";
+import { AuthErrorModal } from "./components/AppModals/AuthErrorModal";
+import { AuthState } from "./hooks/useAuth";
+import { supabase } from "./services/supabase";
+import { rewrapCloudKeyring } from "./services/vaultService";
+import { storeDeviceEncryptedPassword } from "./storage/vault";
+import { AppMode } from "./hooks/useAppMode";
 import { usePWA } from "./hooks/usePWA";
 import { useAppController } from "./controllers/useAppController";
+import { AppModeProvider } from "./contexts/AppModeProvider";
+import { ActiveVaultProvider } from "./contexts/ActiveVaultProvider";
 import { NoteRepositoryProvider } from "./contexts/NoteRepositoryProvider";
 import { RoutingProvider } from "./contexts/RoutingProvider";
 import { WeatherProvider } from "./contexts/WeatherProvider";
 import { getTodayString, parseDate } from "./utils/date";
 import { useDebugMode } from "./hooks/useDebugMode";
+import { useDebugKeyring } from "./hooks/useDebugKeyring";
 import { usePinnedHabits } from "./hooks/usePinnedHabits";
 import { habitMarksOn } from "./utils/habits";
 import calendarStyles from "./components/Calendar/Calendar.module.css";
@@ -33,11 +44,7 @@ function getLatestNoteInMonth(
 
   for (const dateStr of noteDates) {
     const parsed = parseDate(dateStr);
-    if (
-      parsed &&
-      parsed.getFullYear() === year &&
-      parsed.getMonth() === month
-    ) {
+    if (parsed && parsed.getFullYear() === year && parsed.getMonth() === month) {
       notesInMonth.push(dateStr);
     }
   }
@@ -53,18 +60,11 @@ function getLatestNoteInMonth(
 }
 
 function App() {
-  const {
-    routing,
-    notes,
-    vault,
-    journal,
-    switchJournal,
-    showSyncNotice,
-    dismissSyncNotice,
-  } = useAppController();
+  const { routing, auth, appMode, activeVault, notes } = useAppController();
   const { needRefresh, updateServiceWorker, dismissUpdate } = usePWA();
   const [isDebug, setDebug] = useDebugMode();
-  const [settingsOpen, setSettingsOpen] = useState<boolean | "backup">(false);
+  const debugKeyring = useDebugKeyring(activeVault.keyring, activeVault.activeKeyId, auth.user?.id ?? null, isDebug && auth.authState === AuthState.SignedIn);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchTag, setSearchTag] = useState<string | null>(null);
   const [aboutOpen, setAboutOpen] = useState(false);
@@ -74,6 +74,7 @@ function App() {
   const { date, year, navigateToDate, navigateToYear, navigateToCalendar } =
     routing;
 
+  const canSync = notes.capabilities.canSync;
   const isDayView = date !== null;
   const commitHash = __COMMIT_HASH__;
 
@@ -157,14 +158,81 @@ function App() {
     setWeekStartVersion((value) => value + 1);
   }, []);
 
+  const { e2eeFactory } = useServiceContext();
   const handleExport = useCallback(async () => {
     if (!notes.repository) return;
 
-    const blob = await exportNotesAsZip(notes.repository);
+    // Best-effort: also pull decryptable notes from the legacy
+    // `dailynotes-unified` IDB so users who predate PR #68 don't lose data
+    // just because their data hasn't been migrated into RxDB yet.
+    let legacyExtras: Record<string, string> | undefined;
+    if (activeVault.activeKeyId && activeVault.keyring.size > 0) {
+      const source = await openLegacyIDBSource();
+      if (source) {
+        try {
+          const e2ee = e2eeFactory.create({
+            activeKeyId: activeVault.activeKeyId,
+            getKey: (keyId) => activeVault.keyring.get(keyId) ?? null,
+          });
+          legacyExtras = await collectLegacyMarkdown(source, e2ee);
+        } finally {
+          await source.destroy();
+        }
+      }
+    }
+
+    const blob = await exportNotesAsZip(notes.repository, undefined, legacyExtras);
     if (!blob) return;
     const today = new Date().toISOString().slice(0, 10);
     downloadBlob(blob, `ichinichi-export-${today}.zip`);
-  }, [notes.repository]);
+  }, [notes.repository, activeVault.activeKeyId, activeVault.keyring, e2eeFactory]);
+
+  const signInHandler =
+    appMode.mode !== AppMode.Cloud && auth.authState !== AuthState.SignedIn
+      ? appMode.switchToCloud
+      : undefined;
+
+  const handleSyncClick = useCallback(() => {
+    notes.triggerSync({ immediate: true });
+  }, [notes]);
+
+  const signOutHandler =
+    appMode.mode === AppMode.Cloud && auth.authState === AuthState.SignedIn
+      ? activeVault.handleSignOut
+      : undefined;
+
+  const handleUpdatePassword = useCallback(
+    async (password: string) => {
+      const result = await auth.updatePassword(password);
+      if (result.success && auth.user && activeVault.keyring.size) {
+        // Use the full merged keyring (minus synthetic "legacy" alias)
+        const keysToSync = new Map<string, CryptoKey>();
+        for (const [keyId, key] of activeVault.keyring.entries()) {
+          if (keyId !== "legacy") {
+            keysToSync.set(keyId, key);
+          }
+        }
+        if (keysToSync.size) {
+          await rewrapCloudKeyring({
+            supabase,
+            userId: auth.user.id,
+            newPassword: password,
+            keyring: keysToSync,
+            primaryKeyId: activeVault.activeKeyId,
+          });
+        }
+        // Store new password for session-restore re-wrapping
+        void storeDeviceEncryptedPassword(password);
+      }
+      return result;
+    },
+    [auth, activeVault.keyring, activeVault.activeKeyId],
+  );
+
+  const resetPasswordHandler =
+    auth.authState === AuthState.SignedIn && auth.user?.email
+      ? () => auth.resetPassword(auth.user!.email!)
+      : undefined;
 
   // ⌘K / Ctrl+K global shortcut to open search
   useEffect(() => {
@@ -187,9 +255,16 @@ function App() {
   useEffect(() => {
     if (typeof document === "undefined") return;
     const root = document.documentElement;
-    root.dataset.vaultUnlocked = String(!!notes.db);
-    root.dataset.vaultReady = String(!!notes.db);
-  }, [notes.db]);
+    root.dataset.vaultUnlocked = String(activeVault.isVaultUnlocked);
+    root.dataset.vaultLocked = String(activeVault.isVaultLocked);
+    root.dataset.vaultReady = String(activeVault.isVaultReady);
+    root.dataset.vaultHasPassword = String(!!activeVault.authPassword);
+  }, [
+    activeVault.isVaultUnlocked,
+    activeVault.isVaultLocked,
+    activeVault.isVaultReady,
+    activeVault.authPassword,
+  ]);
 
   const headerNav = isDayView ? null : (
     <>
@@ -213,128 +288,126 @@ function App() {
 
   return (
     <RoutingProvider value={routing}>
-      <NoteRepositoryProvider value={notes}>
-        <WeatherProvider>
-          <ErrorBoundary
-            fullScreen
-            title="Ichinichi ran into a problem"
-            description="Refresh the app to continue, or try again to recover."
-            resetLabel="Reload app"
-            onReset={() => window.location.reload()}
-          >
-            <AppLayout
-              header={
-                <Header
-                  onLogoClick={isDayView ? handleReturnToYear : undefined}
-                  isSaving={notes.isSaving}
-                  onMenuClick={handleMenuClick}
-                  onSearchClick={handleSearchClick}
+      <AppModeProvider value={appMode}>
+        <ActiveVaultProvider value={activeVault}>
+          <NoteRepositoryProvider value={notes}>
+            <WeatherProvider>
+              <ErrorBoundary
+                fullScreen
+                title="Ichinichi ran into a problem"
+                description="Refresh the app to continue, or try again to recover."
+                resetLabel="Reload app"
+                onReset={() => window.location.reload()}
+              >
+                <AppLayout
+                  header={
+                    <Header
+                      onLogoClick={isDayView ? handleReturnToYear : undefined}
+                      syncStatus={canSync ? notes.syncStatus : undefined}
+                      syncError={canSync ? notes.syncError : undefined}
+                      pendingOps={canSync ? notes.pendingOps : undefined}
+                      isSaving={notes.isSaving}
+                      onMenuClick={handleMenuClick}
+                      onSearchClick={handleSearchClick}
+                      onSignIn={signInHandler}
+                      onSyncClick={canSync ? handleSyncClick : undefined}
+                    >
+                      {headerNav}
+                    </Header>
+                  }
                 >
-                  {headerNav}
-                </Header>
-              }
-            >
-              {isDayView && date ? (
-                <DayView
-                  weekStartVersion={weekStartVersion}
-                  date={date}
+                  {isDayView && date ? (
+                    <DayView
+                      weekStartVersion={weekStartVersion}
+                      date={date}
+                      noteDates={notes.noteDates}
+                      hasNote={notes.hasNote}
+                      habitsFor={habitsFor}
+                      onDayClick={navigateToDate}
+                      onMonthChange={handleDayViewMonthChange}
+                      onReturnToYear={handleReturnToYear}
+                      content={notes.content}
+                      onChange={notes.setContent}
+                      hasEdits={notes.hasEdits}
+                      isSaving={notes.isSaving}
+                      isDecrypting={notes.isDecrypting}
+                      isContentReady={notes.isContentReady}
+                      isOfflineStub={notes.isOfflineStub}
+                      isSoftDeleted={notes.isSoftDeleted}
+                      onRestore={notes.restoreNote}
+                      noteError={notes.noteError}
+                    />
+                  ) : (
+                    <Calendar
+                      weekStartVersion={weekStartVersion}
+                      year={year}
+                      hasNote={notes.hasNote}
+                      habitsFor={habitsFor}
+                      onDayClick={navigateToDate}
+                      onMonthClick={handleCalendarMonthClick}
+                    />
+                  )}
+                </AppLayout>
+
+                {searchOpen && <SearchOverlay
+                  key={searchTag ?? "text-search"}
+                  open={searchOpen}
+                  onClose={handleSearchClose}
+                  onSelectDate={navigateToDate}
+                  repository={notes.repository}
                   noteDates={notes.noteDates}
-                  hasNote={notes.hasNote}
-                  habitsFor={habitsFor}
-                  onDayClick={navigateToDate}
-                  onMonthChange={handleDayViewMonthChange}
-                  onReturnToYear={handleReturnToYear}
-                  content={notes.content}
-                  onChange={notes.setContent}
-                  hasEdits={notes.hasEdits}
-                  isSaving={notes.isSaving}
-                  isDecrypting={notes.isDecrypting}
-                  isContentReady={notes.isContentReady}
-                  isOfflineStub={notes.isOfflineStub}
-                  isSoftDeleted={notes.isSoftDeleted}
-                  onRestore={notes.restoreNote}
-                  noteError={notes.noteError}
+                  noteSections={notes.noteSections}
+                  tagFilter={searchTag}
+                />}
+
+                <SettingsSidebar
+                  open={settingsOpen}
+                  onOpenChange={setSettingsOpen}
+                  onSelectTag={handleTagClick}
+                  userEmail={auth.user?.email}
+                  isSignedIn={auth.authState === AuthState.SignedIn}
+                  onSignIn={signInHandler}
+                  onSignOut={signOutHandler}
+                  onResetPassword={resetPasswordHandler}
+                  commitHash={commitHash}
+                  onOpenAbout={handleOpenAbout}
+                  onOpenPrivacy={handleOpenPrivacy}
+                  onWeekStartChange={handleWeekStartChange}
+                  onExport={notes.repository ? handleExport : undefined}
+                  isDebug={isDebug}
+                  onDebugChange={setDebug}
+                  debugKeyring={isDebug ? debugKeyring : undefined}
                 />
-              ) : (
-                <Calendar
-                  weekStartVersion={weekStartVersion}
-                  year={year}
-                  hasNote={notes.hasNote}
-                  habitsFor={habitsFor}
-                  onDayClick={navigateToDate}
-                  onMonthClick={handleCalendarMonthClick}
+
+                <AppModals />
+                <AboutModal isOpen={aboutOpen} onClose={() => setAboutOpen(false)} />
+                <PrivacyPolicyModal
+                  isOpen={privacyOpen}
+                  onClose={() => setPrivacyOpen(false)}
                 />
-              )}
-            </AppLayout>
+                <ResetPasswordModal
+                  isOpen={auth.isPasswordRecovery}
+                  error={auth.error}
+                  onSubmit={handleUpdatePassword}
+                  onDismiss={auth.clearPasswordRecovery}
+                />
+                <AuthErrorModal
+                  isOpen={!!auth.hashError}
+                  error={auth.hashError}
+                  onClose={auth.clearHashError}
+                />
 
-            {searchOpen && (
-              <SearchOverlay
-                key={searchTag ?? "text-search"}
-                open={searchOpen}
-                onClose={handleSearchClose}
-                onSelectDate={navigateToDate}
-                repository={notes.repository}
-                noteDates={notes.noteDates}
-                noteSections={notes.noteSections}
-                tagFilter={searchTag}
-              />
-            )}
-
-            <SettingsSidebar
-              open={!!settingsOpen}
-              focusBackup={settingsOpen === "backup"}
-              onOpenChange={setSettingsOpen}
-              onSelectTag={handleTagClick}
-              commitHash={commitHash}
-              onOpenAbout={handleOpenAbout}
-              onOpenPrivacy={handleOpenPrivacy}
-              onWeekStartChange={handleWeekStartChange}
-              onExport={notes.repository ? handleExport : undefined}
-              isDebug={isDebug}
-              onDebugChange={setDebug}
-              journal={journal}
-              onSwitchJournal={switchJournal}
-              warning={
-                notes.recoveryWarning ||
-                (vault.hasVault && vault.requiresPassword)
-              }
-              onUnlockLegacy={
-                vault.hasVault && vault.requiresPassword
-                  ? vault.unlock
-                  : undefined
-              }
-            />
-
-            {showSyncNotice && (
-              <SyncEndedModal
-                onDismiss={dismissSyncNotice}
-                onBackup={() => {
-                  dismissSyncNotice();
-                  setSettingsOpen("backup");
-                }}
-              />
-            )}
-            <IntroModal
-              isOpen={routing.showIntro}
-              onDismiss={routing.dismissIntro}
-            />
-            <AboutModal
-              isOpen={aboutOpen}
-              onClose={() => setAboutOpen(false)}
-            />
-            <PrivacyPolicyModal
-              isOpen={privacyOpen}
-              onClose={() => setPrivacyOpen(false)}
-            />
-            {needRefresh && !showSyncNotice && (
-              <UpdatePrompt
-                onUpdate={updateServiceWorker}
-                onDismiss={dismissUpdate}
-              />
-            )}
-          </ErrorBoundary>
-        </WeatherProvider>
-      </NoteRepositoryProvider>
+                {needRefresh && (
+                  <UpdatePrompt
+                    onUpdate={updateServiceWorker}
+                    onDismiss={dismissUpdate}
+                  />
+                )}
+              </ErrorBoundary>
+            </WeatherProvider>
+          </NoteRepositoryProvider>
+        </ActiveVaultProvider>
+      </AppModeProvider>
     </RoutingProvider>
   );
 }

@@ -100,7 +100,7 @@ export function NoteLogView({
 
   // Header: date, weather, debug key
   const formattedDate = formatDateDisplay(date);
-  const debugKeyId = useDebugNoteKeyId();
+  const debugKeyId = useDebugNoteKeyId(date, isContentReady);
   const { navigateToDate } = useRoutingContext();
   const handleJumpToToday = useCallback(() => {
     navigateToDate(getTodayString());

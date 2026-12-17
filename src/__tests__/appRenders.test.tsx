@@ -1,15 +1,76 @@
 // @vitest-environment jsdom
-import { Blob as NodeBlob } from "node:buffer";
-import * as downloads from "../services/exportNotes";
-import {
-  act,
-  render,
-  screen,
-  waitFor,
-  fireEvent,
-} from "@testing-library/react";
+import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import App from "../App";
-import { createAppDatabase } from "../storage/rxdb/database";
+import { ServiceProvider } from "../contexts/ServiceProvider";
+import { supabase } from "../services/supabase";
+
+// Mock Supabase client
+vi.mock("../services/supabase", () => ({
+  supabase: {
+    auth: {
+      getSession: vi.fn(async () => ({
+        data: { session: null },
+        error: null,
+      })),
+      getUser: vi.fn(async () => ({
+        data: { user: null },
+        error: null,
+      })),
+      onAuthStateChange: vi.fn(() => ({
+        data: {
+          subscription: {
+            unsubscribe: vi.fn(),
+          },
+        },
+      })),
+      signInWithPassword: vi.fn(),
+      signUp: vi.fn(),
+      signOut: vi.fn(),
+    },
+    from: vi.fn(() => ({
+      select: vi.fn(() => ({
+        eq: vi.fn(() => ({
+          single: vi.fn(async () => ({ data: null, error: null })),
+          order: vi.fn(() => ({
+            limit: vi.fn(async () => ({ data: [], error: null })),
+          })),
+        })),
+        order: vi.fn(() => ({
+          limit: vi.fn(async () => ({ data: [], error: null })),
+        })),
+      })),
+      insert: vi.fn(async () => ({ data: null, error: null })),
+      upsert: vi.fn(async () => ({ data: null, error: null })),
+      update: vi.fn(() => ({
+        eq: vi.fn(async () => ({ data: null, error: null })),
+      })),
+      delete: vi.fn(() => ({
+        eq: vi.fn(async () => ({ data: null, error: null })),
+      })),
+    })),
+    storage: {
+      from: vi.fn(() => ({
+        upload: vi.fn(async () => ({ data: null, error: null })),
+        download: vi.fn(async () => ({ data: null, error: null })),
+        remove: vi.fn(async () => ({ data: null, error: null })),
+        list: vi.fn(async () => ({ data: [], error: null })),
+      })),
+    },
+  },
+}));
+
+// Mock connectivity
+vi.mock("../hooks/useConnectivity", () => ({
+  useConnectivity: vi.fn(() => true),
+}));
+
+// Mock connectivity service
+vi.mock("../services/connectivity", () => ({
+  connectivity: {
+    getOnline: vi.fn(() => true),
+    subscribe: vi.fn(() => () => {}),
+  },
+}));
 
 // Mock PWA hook
 vi.mock("../hooks/usePWA", () => ({
@@ -49,17 +110,24 @@ describe("App initial render", () => {
   });
 
   it("renders without crashing", async () => {
-    const { container } = render(<App />);
+    const { container } = render(
+      <ServiceProvider supabaseClient={supabase}>
+        <App />
+      </ServiceProvider>,
+    );
 
-    expect(screen.queryByText(/sign in/i)).toBeNull();
+    await waitFor(() => expect(supabase.auth.getSession).toHaveBeenCalled());
 
     // App should render something
-    expect(screen.queryByText("A note about sync")).toBeNull();
     expect(container.firstChild).not.toBeNull();
   });
 
   it("renders the current year", async () => {
-    render(<App />);
+    render(
+      <ServiceProvider supabaseClient={supabase}>
+        <App />
+      </ServiceProvider>,
+    );
 
     const currentYear = new Date().getFullYear().toString();
 
@@ -72,7 +140,11 @@ describe("App initial render", () => {
   });
 
   it("renders month names in the calendar", async () => {
-    render(<App />);
+    render(
+      <ServiceProvider supabaseClient={supabase}>
+        <App />
+      </ServiceProvider>,
+    );
 
     await waitFor(
       () => {
@@ -105,16 +177,20 @@ describe("App initial render", () => {
   });
 
   it("clicking on today's cell opens an editable editor", async () => {
-    render(<App />);
+    render(
+      <ServiceProvider supabaseClient={supabase}>
+        <App />
+      </ServiceProvider>,
+    );
 
-    // First, dismiss the intro modal by clicking "Open calendar"
+    // First, dismiss the intro modal by clicking "Maybe later"
     await waitFor(
       () => {
-        expect(screen.getByText("Open calendar")).toBeTruthy();
+        expect(screen.getByText("Maybe later")).toBeTruthy();
       },
       { timeout: 3000 },
     );
-    fireEvent.click(screen.getByText("Open calendar"));
+    fireEvent.click(screen.getByText("Maybe later"));
 
     // Wait for vault to be unlocked (needed to click on day cells)
     await waitFor(
@@ -172,87 +248,5 @@ describe("App initial render", () => {
       (el) => el.getAttribute("contenteditable") === "true",
     )!;
     expect(editor.getAttribute("contenteditable")).toBe("true");
-  });
-
-  it("notifies former cloud users once even after sign-out", () => {
-    window.history.replaceState({}, "", "/");
-    localStorage.setItem("dailynote_has_logged_in_v1", "1");
-    const app = render(<App />);
-    expect(screen.getByText("A note about sync")).toBeTruthy();
-    expect(screen.queryByText("Welcome to Ichinichi")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Got it" }));
-    app.unmount();
-    render(<App />);
-    expect(screen.queryByText("A note about sync")).toBeNull();
-  });
-
-  it("opens a cached journal without a network or a valid token", async () => {
-    const id = "12345678-1234-1234-1234-123456789abc";
-    const db = await createAppDatabase(id);
-    await db.notes.insert({
-      date: "01-01-2024",
-      content: "Offline journal entry",
-      updatedAt: new Date().toISOString(),
-      isDeleted: false,
-    });
-    localStorage.setItem(
-      "sb-qwoliodtvhxxyrhqysnd-auth-token",
-      JSON.stringify({ user: { id }, expires_at: 1 }),
-    );
-    window.history.replaceState({}, "", "?date=01-01-2024");
-    render(<App />);
-    await waitFor(() =>
-      expect(document.body.textContent).toContain("Offline journal entry"),
-    );
-    expect(
-      screen.getByRole("dialog", { name: "A note about sync" }),
-    ).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Backup settings" }));
-    expect(screen.queryByText("A note about sync")).toBeNull();
-    expect(screen.getByRole("button", { name: "Save backup" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Restore backup" })).toBeTruthy();
-    expect(screen.queryByText(/sign in/i)).toBeNull();
-  });
-
-  it("downloads and restores through Settings with confirmation", async () => {
-    vi.stubGlobal("Blob", NodeBlob);
-    const download = vi
-      .spyOn(downloads, "downloadBlob")
-      .mockImplementation(() => {});
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-    try {
-      const db = await createAppDatabase("local");
-      const date = "03-01-2024";
-      await db.notes.insert({
-        date,
-        content: "Round trip",
-        updatedAt: new Date().toISOString(),
-        isDeleted: false,
-      });
-      window.history.replaceState({}, "", "?year=2024");
-      render(<App />);
-      fireEvent.click(screen.getByRole("button", { name: "Open settings" }));
-      const save = await screen.findByRole("button", { name: "Save backup" });
-      await waitFor(() => expect(save.hasAttribute("disabled")).toBe(false));
-      fireEvent.click(save);
-      await waitFor(() => expect(download).toHaveBeenCalledOnce());
-      const [file, name] = download.mock.calls[0];
-      expect(name).toMatch(/\.ichinichi$/);
-      await act(async () => {
-        await (await db.notes.findOne(date).exec())?.remove();
-      });
-      const input = screen.getByLabelText("Backup file");
-      fireEvent.change(input, { target: { files: [file] } });
-      await screen.findByText("Restore cancelled.");
-      expect(await db.notes.findOne(date).exec()).toBeNull();
-      confirm.mockReturnValue(true);
-      fireEvent.change(input, { target: { files: [file] } });
-      await screen.findByText(/Added 1 note/);
-      expect((await db.notes.findOne(date).exec())?.content).toBe("Round trip");
-    } finally {
-      download.mockRestore();
-      confirm.mockRestore();
-      vi.unstubAllGlobals();
-    }
   });
 });

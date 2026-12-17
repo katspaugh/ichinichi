@@ -62,9 +62,19 @@ export interface TestHelpers {
   waitForSave: () => Promise<void>;
 
   /**
+   * Sign in with cloud credentials
+   */
+  signIn: (email: string, password: string) => Promise<void>;
+
+  /**
    * Wait until the vault is unlocked in the app shell
    */
   waitForVaultUnlocked: () => Promise<void>;
+
+  /**
+   * Sign out from cloud
+   */
+  signOut: () => Promise<void>;
 
   /**
    * Navigate to a specific year in the calendar
@@ -82,7 +92,7 @@ export const test = base.extend<{ helpers: TestHelpers }>({
   helpers: async ({ page }, use) => {
     const helpers: TestHelpers = {
       clearStorageAndReload: async () => {
-        // Clear cookies first
+        // Clear cookies first (including Supabase auth cookies)
         await page.context().clearCookies();
 
         // Navigate to app first to have access to storage APIs
@@ -173,9 +183,9 @@ export const test = base.extend<{ helpers: TestHelpers }>({
       },
 
       dismissIntroModal: async () => {
-        const openCalendarButton = page.getByRole('button', { name: 'Open calendar' });
-        if (await openCalendarButton.isVisible({ timeout: 3000 }).catch(() => false)) {
-          await openCalendarButton.click();
+        const maybeLaterButton = page.getByRole('button', { name: 'Maybe later' });
+        if (await maybeLaterButton.isVisible({ timeout: 3000 }).catch(() => false)) {
+          await maybeLaterButton.click();
         }
       },
 
@@ -281,6 +291,27 @@ export const test = base.extend<{ helpers: TestHelpers }>({
         }
       },
 
+      signIn: async (email: string, password: string) => {
+        // Click sign in button if visible
+        const signInButton = page.getByRole('button', { name: /Sign in/i });
+        if (await signInButton.isVisible({ timeout: 2000 }).catch(() => false)) {
+          await signInButton.click();
+        }
+
+        // Fill in credentials
+        await page.locator('#auth-email').fill(email);
+        await page.locator('#auth-password').fill(password);
+        await page.getByRole('button', { name: /Sign in/i }).click();
+
+        // Wait for auth to complete
+        await page.waitForFunction(
+          () => {
+            return !document.body.textContent?.includes('Signing in');
+          },
+          { timeout: 30000 }
+        );
+      },
+
       waitForVaultUnlocked: async () => {
         await expect.poll(async () => {
           return page.evaluate(
@@ -289,6 +320,13 @@ export const test = base.extend<{ helpers: TestHelpers }>({
         }, {
           timeout: 90000,
         }).toBe("true");
+      },
+
+      signOut: async () => {
+        const signOutButton = page.getByRole('button', { name: /Sign out/i });
+        if (await signOutButton.isVisible({ timeout: 2000 }).catch(() => false)) {
+          await signOutButton.click();
+        }
       },
 
       navigateToYear: async (year: number) => {
