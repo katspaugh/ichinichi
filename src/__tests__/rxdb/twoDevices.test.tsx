@@ -149,17 +149,19 @@ describe("two devices editing the same day", () => {
       ...noteRow(1, "other", entry("08", "<div>one</div><div>two</div>")),
       updated_at: updatedAt,
     });
-    await phone.write(entry("09", "<div>three</div><div>four</div>"));
+    await phone.write(entry("09", "<div>three</div><div>four</div>") + entry("10", "untouched"));
     await phone.sync();
     expect(createUnsentNotes(phone.id).has(day)).toBe(true);
 
-    // Editing after that must not make the untouched line look deleted
-    await phone.write(entry("09", "<div>three</div><div>four!</div>"));
+    // Text that was not touched since then must not look deleted
+    await phone.write(entry("09", "<div>three</div><div>four!</div>") + entry("10", "untouched"));
     await phone.sync(cryptoWith("known", "other"));
 
     expect(createUnsentNotes(phone.id).has(day)).toBe(false);
     await expectSettledOn(
-      entry("08", "<div>one</div><div>two</div>") + entry("09", "<div>three</div><div>four!</div>"),
+      entry("08", "<div>one</div><div>two</div>") +
+        entry("09", "<div>three</div><div>four!</div>") +
+        entry("10", "untouched"),
     );
   });
 

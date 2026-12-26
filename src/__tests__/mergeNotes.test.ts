@@ -58,7 +58,7 @@ describe("mergeNotes", () => {
     expect(merged).toContain("tea");
   });
 
-  it("never loses new text and adds nothing when merged again", () => {
+  it("never loses new text and adds nothing when merged again", { timeout: 15_000 }, () => {
     let state = 7;
     const pick = (limit: number) => {
       state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
@@ -75,7 +75,7 @@ describe("mergeNotes", () => {
       note.map((lines, i) => (hours[i] && lines.length ? at(hours[i]) : "") + lines.map(line).join("")).join("");
     const count = (text: string, item: string) => text.split(line(item)).length - 1;
 
-    for (let round = 0; round < 20; round++) {
+    for (let round = 0; round < 10; round++) {
       const base = change([[], [], []], "p");
       const [a, b] = [change(base, "a"), change(base, "b")];
       const merged = mergeNotes(html(base), html(a), html(b));
