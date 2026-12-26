@@ -2097,6 +2097,7 @@ __metadata:
     "@vitejs/plugin-react": "npm:^6.0.1"
     dompurify: "npm:^3.4.2"
     effect: "npm:4.2.2"
+    fake-indexeddb: "npm:^6.2.3"
     jsdom: "npm:^28.1.0"
     lucide-react: "npm:^0.563.0"
     react: "npm:^19.2.0"
