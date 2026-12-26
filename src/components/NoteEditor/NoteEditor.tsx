@@ -13,7 +13,6 @@ import { useShareTarget } from "../../hooks/useShareTarget";
 import { useWeatherContext } from "../../contexts/weatherContext";
 import { useNoteRepositoryContext } from "../../contexts/noteRepositoryContext";
 import type { DailyWeatherData } from "../../domain/weather/WeatherRepository";
-import { useDebugNoteKeyId } from "../../hooks/useDebugNoteKeyId";
 
 interface NoteEditorProps {
   date: string;
@@ -24,7 +23,6 @@ interface NoteEditorProps {
   isSaving: boolean;
   isDecrypting?: boolean;
   isContentReady: boolean;
-  isOfflineStub?: boolean;
   isSoftDeleted?: boolean;
   onRestore?: () => void;
   error?: { type: string; message: string } | null;
@@ -36,7 +34,6 @@ export function NoteEditor({
   onChange,
   isDecrypting = false,
   isContentReady,
-  isOfflineStub = false,
   isSoftDeleted = false,
   onRestore,
   error,
@@ -64,12 +61,9 @@ export function NoteEditor({
   const placeholderText = getPlaceholderText({
     isContentReady,
     isDecrypting,
-    isOfflineStub,
     isEditable,
     date,
   });
-
-  const debugKeyId = useDebugNoteKeyId(date, isContentReady);
 
   const { navigateToDate } = useRoutingContext();
   const handleJumpToToday = useCallback(() => {
@@ -178,7 +172,6 @@ export function NoteEditor({
       dropIndicatorPosition={indicatorPosition}
       footer={null}
       weatherLabel={weatherLabel}
-      debugKeyId={debugKeyId}
     />
   );
 }

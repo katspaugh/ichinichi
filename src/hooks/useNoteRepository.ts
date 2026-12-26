@@ -34,13 +34,11 @@ interface UseNoteRepositoryProps {
 export interface UseNoteRepositoryReturn {
   repository: NoteRepository | null;
   imageRepository: ImageRepository | null;
-  syncedRepo: null;
   syncStatus: SyncStatus;
   syncError: string | null;
-  triggerSync: (options?: { immediate?: boolean }) => void;
-  queueIdleSync: (options?: { delayMs?: number }) => void;
+  triggerSync: () => void;
   pendingOps: { notes: number; images: number; total: number };
-  capabilities: { canSync: boolean; canUploadImages: boolean };
+  canSync: boolean;
   content: string;
   setContent: (content: string) => void;
   hasEdits: boolean;
@@ -51,17 +49,13 @@ export interface UseNoteRepositoryReturn {
   noteSections: NoteSections;
   autoTagStatus: AutoTagStatus;
   retryAutoTags: () => void;
-  refreshNoteDates: (options?: { immediate?: boolean }) => void;
   isDecrypting: boolean;
   isContentReady: boolean;
-  isOfflineStub: boolean;
   isSoftDeleted: boolean;
   /** Date whose note had no content when first loaded (backfill latch). */
   emptyNoteDate: string | null;
   restoreNote: () => void;
   noteError: RepositoryError | null;
-  repositoryVersion: number;
-  invalidateRepository: () => void;
   weather: SavedWeather | null;
   setWeather: (weather: SavedWeather | null) => void;
 }
@@ -112,8 +106,6 @@ export interface NoteRepoState {
   noteSections: NoteSections;
   // Soft delete
   isSoftDeleted: boolean;
-  // Version
-  repositoryVersion: number;
 }
 
 export type NoteRepoAction =
@@ -129,9 +121,7 @@ export type NoteRepoAction =
   | { type: "CONTENT_EDITED"; content: string }
   | { type: "SAVE_STARTED" }
   | { type: "SAVE_COMPLETED"; error?: RepositoryError | null }
-  | { type: "DATE_CHANGED_FLUSH" }
-  | { type: "WEATHER_CHANGED"; weather: SavedWeather | null }
-  | { type: "INVALIDATE_REPOSITORY" };
+  | { type: "WEATHER_CHANGED"; weather: SavedWeather | null };
 
 const initialState: NoteRepoState = {
   phase: "opening",
@@ -159,7 +149,6 @@ const initialState: NoteRepoState = {
   noteDates: new Set(),
   noteSections: new Map(),
   isSoftDeleted: false,
-  repositoryVersion: 0,
 };
 
 function shouldReplicate(s: NoteRepoState): boolean {
@@ -312,14 +301,8 @@ export function noteRepoReducer(
         noteError: action.error ?? null,
       };
 
-    case "DATE_CHANGED_FLUSH":
-      return { ...state, hasEdits: false };
-
     case "WEATHER_CHANGED":
       return { ...state, weather: action.weather };
-
-    case "INVALIDATE_REPOSITORY":
-      return { ...state, repositoryVersion: state.repositoryVersion + 1 };
   }
 }
 
@@ -729,17 +712,9 @@ export function useNoteRepository({
     void repository.restoreNote?.(date);
   }, [date, repository]);
 
-  // --- Capabilities ---
-  const isCloud = mode === AppMode.Cloud && !!userId && !!vaultKey;
-  const capabilities = useMemo(
-    () => ({
-      canSync: isCloud,
-      canUploadImages: !!imageRepository,
-    }),
-    [isCloud, imageRepository],
-  );
+  const canSync = mode === AppMode.Cloud && !!userId && !!vaultKey;
 
-  // --- Trigger sync / idle sync ---
+  // --- Trigger sync ---
   const triggerSync = useCallback(
     () => {
       if (state.replication) {
@@ -749,28 +724,10 @@ export function useNoteRepository({
     [state.replication],
   );
 
-  const queueIdleSync = useCallback(
-    () => {
-      if (state.replication) {
-        void state.replication.notes.reSync();
-      }
-    },
-    [state.replication],
-  );
-
-  const invalidateRepository = useCallback(() => {
-    dispatch({ type: "INVALIDATE_REPOSITORY" });
-  }, []);
-
   const hasNote = useCallback(
     (checkDate: string): boolean => state.noteDates.has(checkDate),
     [state.noteDates],
   );
-
-  const refreshNoteDates = useCallback(() => {
-    // With RxDB reactive subscriptions, dates auto-update.
-    // This is a no-op kept for interface compatibility.
-  }, []);
 
   // --- Derived state ---
   // Decouple from state.db to prevent isEditable toggling during DB transitions.
@@ -778,18 +735,15 @@ export function useNoteRepository({
   // hasAutoFocusedRef and triggering placeCaretAtEnd + innerHTML reset on re-open.
   const isDecrypting = state.noteLoading;
   const isContentReady = !state.noteLoading;
-  const isOfflineStub = false;
 
   return {
     repository,
     imageRepository,
-    syncedRepo: null,
     syncStatus: state.syncStatus,
     syncError: state.syncError,
     triggerSync,
-    queueIdleSync,
     pendingOps: { notes: 0, images: 0, total: 0 },
-    capabilities,
+    canSync,
     content: state.localContent,
     setContent,
     hasEdits: state.hasEdits,
@@ -799,16 +753,12 @@ export function useNoteRepository({
     noteSections: autoTags.sections,
     autoTagStatus: autoTags.status,
     retryAutoTags: autoTags.retry,
-    refreshNoteDates,
     isDecrypting,
     isContentReady,
-    isOfflineStub,
     isSoftDeleted: state.isSoftDeleted,
     emptyNoteDate: state.emptyNoteDate,
     restoreNote,
     noteError: state.noteError,
-    repositoryVersion: state.repositoryVersion,
-    invalidateRepository,
     weather: state.weather,
     setWeather,
   };

@@ -13,7 +13,6 @@ import {
   useInlineImageUrls,
 } from "../NoteEditor/useInlineImages";
 import { NoteEditorHeader } from "../NoteEditor/NoteEditorHeader";
-import { useDebugNoteKeyId } from "../../hooks/useDebugNoteKeyId";
 import { useShareTarget } from "../../hooks/useShareTarget";
 import { useHabits } from "../../hooks/useHabits";
 import { applySectionColors } from "../../services/sectionColors";
@@ -98,9 +97,8 @@ export function NoteLogView({
   const previewUrlsRef = useRef<Set<string>>(new Set());
   const [justSavedId, setJustSavedId] = useState<string | null>(null);
 
-  // Header: date, weather, debug key
+  // Header: date, weather
   const formattedDate = formatDateDisplay(date);
-  const debugKeyId = useDebugNoteKeyId(date, isContentReady);
   const { navigateToDate } = useRoutingContext();
   const handleJumpToToday = useCallback(() => {
     navigateToDate(getTodayString());
@@ -458,7 +456,6 @@ export function NoteLogView({
         onJumpToToday={readOnly ? handleJumpToToday : undefined}
         statusText={isDecrypting ? "Decrypting..." : null}
         weatherLabel={weatherLabel}
-        debugKeyId={debugKeyId}
         streaks={showHabits ? habits : undefined}
       />
 

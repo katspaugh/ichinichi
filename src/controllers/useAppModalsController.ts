@@ -91,7 +91,7 @@ export function useAppModalsController() {
 
     if (wasInDayView && !isDayView) {
       if (mode === AppMode.Cloud) {
-        triggerSync({ immediate: true });
+        triggerSync();
       }
       const hasLocalNote = noteDates.size > 0;
       if (supabase && !auth.journalId && mode === AppMode.Local && hasLocalNote) {
@@ -106,7 +106,7 @@ export function useAppModalsController() {
     }
 
     const handlePageExit = () => {
-      triggerSync({ immediate: true });
+      triggerSync();
     };
 
     window.addEventListener("pagehide", handlePageExit);
