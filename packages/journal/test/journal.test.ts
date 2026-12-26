@@ -244,21 +244,26 @@ it("reports a merge that was left over from the last run", () =>
   ));
 
 describe("a faulty or hostile server", () => {
-  test("cannot replace local text with something unreadable", Effect.fnUntraced(function* ({ phone }) {
-    yield* phone.type("mine");
-    const { recordId, local } = yield* phone.record;
-    if (!local) throw new Error("no local version");
-    const foreign = { ...local, keyId: KeyId.make("other") };
-    yield* phone.store.receive([{ recordId, seq: 1, envelope: foreign }]);
-    yield* phone.journal.absorb;
-    expect(yield* phone.blocks).toEqual(["mine"]);
-    expect((yield* phone.record).incoming?.seq).toBe(1);
-    yield* Effect.sleep("10 millis");
-    expect(phone.events).toContainEqual({
-      _tag: "Problem",
-      error: expect.objectContaining({ _tag: "UnknownKey" }),
-    });
-  }));
+  for (const [title, change, error] of [
+    ["sealed with an unknown key", { keyId: KeyId.make("other") }, "UnknownKey"],
+    ["written by a newer app", { v: 2 }, "NewerEnvelope"],
+    ["damaged", { ciphertext: Uint8Array.of(1) }, "Tampered"],
+  ] as const) {
+    test(`keeps local text when the server version is ${title}`, Effect.fnUntraced(function* ({ phone }) {
+      yield* phone.type("mine");
+      const { recordId, local } = yield* phone.record;
+      if (!local) throw new Error("no local version");
+      yield* phone.store.receive([{ recordId, seq: 1, envelope: { ...local, ...change } }]);
+      yield* phone.journal.absorb;
+      expect(yield* phone.blocks).toEqual(["mine"]);
+      expect((yield* phone.record).incoming?.seq).toBe(1);
+      yield* Effect.sleep("10 millis");
+      expect(phone.events).toContainEqual({
+        _tag: "Problem",
+        error: expect.objectContaining({ _tag: error }),
+      });
+    }));
+  }
 
   test("cannot replay an old version as new", Effect.fnUntraced(function* ({ phone, settle }) {
     yield* phone.type("old");
