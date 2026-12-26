@@ -1,0 +1,49 @@
+.card {
+  position: relative;
+  border-top: 1px solid var(--color-border);
+  padding: var(--spacing-lg) 0;
+}
+
+.timestamp {
+  position: absolute;
+  top: -10px;
+  right: 0;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.cardContent {
+  cursor: text;
+  min-height: 1.5em;
+}
+
+.cardContent:focus {
+  outline: none;
+}
+
+.card[data-just-saved] {
+  animation: card-blink 0.6s ease;
+}
+
+@keyframes card-blink {
+  0% {
+    background-color: transparent;
+  }
+  30% {
+    background-color: var(--color-surface-hover, rgba(0, 0, 0, 0.04));
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+.cardContent[data-readonly] {
+  cursor: default;
+  user-select: text;
+}

@@ -14,6 +14,12 @@ export function envelope(label = ""): Envelope {
   };
 }
 
-/** Runs a test effect with its own scope. Any failure fails the test. */
-export const runTest = <A, E>(effect: Effect.Effect<A, E, Scope.Scope>): Promise<A> =>
-  Effect.runPromise(Effect.scoped(effect).pipe(Effect.timeout("4 seconds")));
+/**
+ * Runs a test effect with its own scope. Any failure fails the test. Vitest gives up
+ * after five seconds, so a longer limit has to be set there too.
+ */
+export const runTest = <A, E>(
+  effect: Effect.Effect<A, E, Scope.Scope>,
+  { seconds = 4 } = {},
+): Promise<A> =>
+  Effect.runPromise(Effect.scoped(effect).pipe(Effect.timeout(seconds * 1000)));

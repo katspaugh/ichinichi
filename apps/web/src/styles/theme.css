@@ -1,0 +1,212 @@
+:root {
+  /* Color primitives - Light palette (warm natural tones) */
+  --palette-light-bg: #F7F8F9;
+  --palette-light-surface: #FFFBF6;
+  --palette-light-surface-hover: #F7F2EC;
+  --palette-light-text: rgb(29, 45, 53);
+  --palette-light-text-muted: #999590;
+  --palette-light-border: #DDD8D0;
+  --palette-light-primary: #007AFF;
+  --palette-light-primary-hover: #0066DD;
+  --palette-light-today: #FFF6DC;
+  --palette-light-today-hover: #FFEED0;
+  --palette-light-today-border: #E0BE68;
+  --palette-light-note-indicator: #C89A60;
+  --palette-light-link: #007AFF;
+  --palette-light-sync-success: #34C759;
+  --palette-light-sync-error: #FF3B30;
+  --palette-light-sync-offline: #FF9500;
+  --palette-light-sync-pending: #007AFF;
+  --palette-light-control: #F8F6F2;
+  --palette-light-nav-arrow-bg: transparent;
+  --palette-light-nav-arrow-bg-hover: rgba(0, 0, 0, 0.05);
+  --palette-light-nav-arrow-text: #999590;
+  --palette-light-timestamp-bg: #FEF0E4;
+  --palette-light-overlay-bg: rgba(247, 248, 249, 0.75);
+
+  /* Color primitives - Dark palette */
+  --palette-dark-bg: #0a0a0a;
+  --palette-dark-surface: #1a1a1a;
+  --palette-dark-surface-hover: #252525;
+  --palette-dark-text: #f5f5f5;
+  --palette-dark-text-muted: #a0a0a0;
+  --palette-dark-border: #333333;
+  --palette-dark-primary: #2563eb;
+  --palette-dark-primary-hover: #1d4ed8;
+  --palette-dark-today: #1a2530;
+  --palette-dark-today-hover: #243344;
+  --palette-dark-today-border: #5a7a94;
+  --palette-dark-note-indicator: #6a8aa4;
+  --palette-dark-link: #aacce5;
+  --palette-dark-sync-success: #6dbb8b;
+  --palette-dark-sync-error: #e07b7b;
+  --palette-dark-sync-offline: #d9a461;
+  --palette-dark-sync-pending: #8db0e6;
+  --palette-dark-control: #111111;
+  --palette-dark-nav-arrow-bg: rgba(255, 255, 255, 0.06);
+  --palette-dark-nav-arrow-bg-hover: rgba(255, 255, 255, 0.12);
+  --palette-dark-nav-arrow-text: rgba(255, 255, 255, 0.5);
+  --palette-dark-timestamp-bg: #2a1f18;
+  --palette-dark-overlay-bg: rgba(0, 0, 0, 0.7);
+
+  /* Semantic colors - default to light */
+  --color-bg: var(--palette-light-bg);
+  --color-surface: var(--palette-light-surface);
+  --color-surface-hover: var(--palette-light-surface-hover);
+  --color-text: var(--palette-light-text);
+  --color-text-muted: var(--palette-light-text-muted);
+  --color-border: var(--palette-light-border);
+  --color-primary: var(--palette-light-primary);
+  --color-primary-hover: var(--palette-light-primary-hover);
+  --color-today: var(--palette-light-today);
+  --color-today-hover: var(--palette-light-today-hover);
+  --color-today-border: var(--palette-light-today-border);
+  --color-note-indicator: var(--palette-light-note-indicator);
+  --color-link: var(--palette-light-link);
+  --color-sync-success: var(--palette-light-sync-success);
+  --color-sync-error: var(--palette-light-sync-error);
+  --color-sync-offline: var(--palette-light-sync-offline);
+  --color-sync-pending: var(--palette-light-sync-pending);
+  --color-control: var(--palette-light-control);
+  --color-nav-arrow-bg: var(--palette-light-nav-arrow-bg);
+  --color-nav-arrow-bg-hover: var(--palette-light-nav-arrow-bg-hover);
+  --color-nav-arrow-text: var(--palette-light-nav-arrow-text);
+  --color-timestamp-bg: var(--palette-light-timestamp-bg);
+  --overlay-bg: var(--palette-light-overlay-bg);
+
+  /* Typography */
+  --font-family:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial,
+    sans-serif;
+  --font-family-mono:
+    ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  --font-size-xs: 0.75rem;
+  --font-size-sm: 0.875rem;
+  --font-size-base: 1rem;
+  --font-size-lg: 1.25rem;
+  --font-size-xl: 1.5rem;
+  --font-size-2xl: 2rem;
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --line-height-tight: 1.25;
+  --line-height-normal: 1.5;
+  --line-height-relaxed: 1.75;
+
+  /* Spacing */
+  --spacing-xs: 0.25rem;
+  --spacing-sm: 0.5rem;
+  --spacing-md: 1rem;
+  --spacing-lg: 1.5rem;
+  --spacing-xl: 2rem;
+  --spacing-2xl: 3rem;
+
+  /* Effects */
+  --backdrop-blur: blur(12px);
+  --modal-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+  --radius-sm: 4px;
+  --radius: 8px;
+  --radius-lg: 12px;
+
+  /* Glass — light */
+  --glass-bg: rgba(255, 251, 246, 0.6);
+  --modal-glass-bg: rgba(255, 251, 246, 0.85);
+  --glass-border: rgba(255, 255, 250, 0.65);
+  --glass-blur: blur(16px) saturate(180%);
+  --glass-shadow: 0 1px 8px rgba(0, 0, 0, 0.03);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.5);
+
+  /* Transitions */
+  --transition-fast: 150ms ease;
+  --transition-normal: 200ms ease;
+}
+
+/* Smooth color transitions when switching themes */
+html {
+  transition: background-color var(--transition-fast);
+}
+
+body,
+body * {
+  transition:
+    background-color var(--transition-fast),
+    border-color var(--transition-fast),
+    color var(--transition-fast),
+    fill var(--transition-fast),
+    stroke var(--transition-fast);
+}
+
+/* Disable theme transition on page load to prevent flash */
+html.no-transition,
+html.no-transition body,
+html.no-transition body * {
+  transition: none !important;
+}
+
+/* Explicit dark mode - overrides system preference */
+:root[data-theme="dark"] {
+  --glass-bg: rgba(26, 26, 26, 0.55);
+  --modal-glass-bg: rgba(26, 26, 26, 0.82);
+  --glass-border: rgba(255, 255, 255, 0.08);
+  --glass-blur: blur(16px) saturate(180%);
+  --glass-shadow: 0 2px 16px rgba(0, 0, 0, 0.25);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --color-bg: var(--palette-dark-bg);
+  --color-surface: var(--palette-dark-surface);
+  --color-surface-hover: var(--palette-dark-surface-hover);
+  --color-text: var(--palette-dark-text);
+  --color-text-muted: var(--palette-dark-text-muted);
+  --color-border: var(--palette-dark-border);
+  --color-primary: var(--palette-dark-primary);
+  --color-primary-hover: var(--palette-dark-primary-hover);
+  --color-today: var(--palette-dark-today);
+  --color-today-hover: var(--palette-dark-today-hover);
+  --color-today-border: var(--palette-dark-today-border);
+  --color-note-indicator: var(--palette-dark-note-indicator);
+  --color-link: var(--palette-dark-link);
+  --color-sync-success: var(--palette-dark-sync-success);
+  --color-sync-error: var(--palette-dark-sync-error);
+  --color-sync-offline: var(--palette-dark-sync-offline);
+  --color-sync-pending: var(--palette-dark-sync-pending);
+  --color-control: var(--palette-dark-control);
+  --color-nav-arrow-bg: var(--palette-dark-nav-arrow-bg);
+  --color-nav-arrow-bg-hover: var(--palette-dark-nav-arrow-bg-hover);
+  --color-nav-arrow-text: var(--palette-dark-nav-arrow-text);
+  --color-timestamp-bg: var(--palette-dark-timestamp-bg);
+  --overlay-bg: var(--palette-dark-overlay-bg);
+}
+
+/* System preference fallback when no explicit theme is set */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --glass-bg: rgba(26, 26, 26, 0.55);
+    --modal-glass-bg: rgba(26, 26, 26, 0.82);
+    --glass-border: rgba(255, 255, 255, 0.08);
+    --glass-blur: blur(16px) saturate(180%);
+    --glass-shadow: 0 2px 16px rgba(0, 0, 0, 0.25);
+    --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    --color-bg: var(--palette-dark-bg);
+    --color-surface: var(--palette-dark-surface);
+    --color-surface-hover: var(--palette-dark-surface-hover);
+    --color-text: var(--palette-dark-text);
+    --color-text-muted: var(--palette-dark-text-muted);
+    --color-border: var(--palette-dark-border);
+    --color-primary: var(--palette-dark-primary);
+    --color-primary-hover: var(--palette-dark-primary-hover);
+    --color-today: var(--palette-dark-today);
+    --color-today-hover: var(--palette-dark-today-hover);
+    --color-today-border: var(--palette-dark-today-border);
+    --color-note-indicator: var(--palette-dark-note-indicator);
+    --color-link: var(--palette-dark-link);
+    --color-sync-success: var(--palette-dark-sync-success);
+    --color-sync-error: var(--palette-dark-sync-error);
+    --color-sync-offline: var(--palette-dark-sync-offline);
+    --color-sync-pending: var(--palette-dark-sync-pending);
+    --color-control: var(--palette-dark-control);
+    --color-nav-arrow-bg: var(--palette-dark-nav-arrow-bg);
+    --color-nav-arrow-bg-hover: var(--palette-dark-nav-arrow-bg-hover);
+    --color-nav-arrow-text: var(--palette-dark-nav-arrow-text);
+    --color-timestamp-bg: var(--palette-dark-timestamp-bg);
+    --overlay-bg: var(--palette-dark-overlay-bg);
+  }
+}

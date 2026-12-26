@@ -1,0 +1,123 @@
+import { JournalCrypto, RecordStore } from "@ichinichi/contracts";
+import { dayFromDate } from "@ichinichi/core";
+import { Journal, layer as journalLayer } from "@ichinichi/journal";
+import { FakeCrypto, MemoryRecordStore, runTest } from "@ichinichi/testing";
+import { Context, Effect, Layer, SubscriptionRef } from "effect";
+import { beforeEach, expect, it, vi } from "vitest";
+import { LastWords } from "../../src/features/editor/lastWords";
+import { Notices } from "../../src/features/notices";
+
+const day = dayFromDate(new Date());
+const p = (text: string) => `<div>${text}</div>`;
+let kept: Map<string, string>;
+const items = () => [...kept.keys()];
+beforeEach(() => {
+  kept = new Map();
+  vi.stubGlobal("localStorage", {
+    get length() {
+      return kept.size;
+    },
+    key: (index: number) => items()[index] ?? null,
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => void kept.set(key, value),
+    removeItem: (key: string) => void kept.delete(key),
+  });
+  return () => vi.unstubAllGlobals();
+});
+
+/** The device's storage, which outlives a page. */
+const device = Effect.map(
+  Layer.build(Layer.mergeAll(MemoryRecordStore.layer, FakeCrypto.layer())),
+  (context) => ({
+    store: Context.get(context, RecordStore),
+    crypto: Context.get(context, JournalCrypto),
+  }),
+);
+/** One run of the app on that storage. */
+const page = ({ store, crypto }: Effect.Success<typeof device>) =>
+  Effect.map(
+    Layer.build(
+      LastWords.layer.pipe(
+        Layer.provideMerge(Notices.layer),
+        Layer.provideMerge(journalLayer),
+        Layer.provide(
+          Layer.mergeAll(Layer.succeed(RecordStore, store), Layer.succeed(JournalCrypto, crypto)),
+        ),
+      ),
+    ),
+    (context) => ({
+      journal: Context.get(context, Journal),
+      lastWords: Context.get(context, LastWords),
+      notices: Context.get(context, Notices),
+    }),
+  );
+const untilRestored = Effect.gen(function* () {
+  while (items().length > 0) yield* Effect.sleep(5);
+});
+
+it("stores the last words of a closed page with the next start", () =>
+  runTest(
+    Effect.gen(function* () {
+      const disk = yield* device;
+      const { lastWords } = yield* page(disk);
+      expect(lastWords.keep([{ day, blocks: [p("precious")], base: null, sent: null }])).toBe(true);
+      expect(kept.get(items()[0])).not.toContain("precious");
+      const { journal } = yield* page(disk);
+      yield* untilRestored;
+      expect((yield* journal.read(day))?.blocks).toEqual([p("precious")]);
+    }),
+  ));
+
+it("does not repeat words whose save was finished while the page closed", () =>
+  runTest(
+    Effect.gen(function* () {
+      const disk = yield* device;
+      const { journal, lastWords } = yield* page(disk);
+      const base = yield* journal.write(day, { blocks: [p("a")] }, null);
+      lastWords.keep([{ day, blocks: [p("abc")], base, sent: [p("ab")] }]);
+      yield* journal.write(day, { blocks: [p("ab")] }, base);
+      const next = yield* page(disk);
+      yield* untilRestored;
+      expect((yield* next.journal.read(day))?.blocks).toEqual([p("abc")]);
+    }),
+  ));
+
+it("keeps what another tab wrote meanwhile", () =>
+  runTest(
+    Effect.gen(function* () {
+      const disk = yield* device;
+      const { journal, lastWords } = yield* page(disk);
+      const base = yield* journal.write(day, { blocks: [p("a"), p("z")] }, null);
+      lastWords.keep([{ day, blocks: [p("a, mine"), p("z")], base, sent: null }]);
+      yield* journal.write(day, { blocks: [p("a"), p("z, theirs")] }, base);
+      const next = yield* page(disk);
+      yield* untilRestored;
+      expect((yield* next.journal.read(day))?.blocks).toEqual([p("a, mine"), p("z, theirs")]);
+    }),
+  ));
+
+it("forgets words that were saved after all", () =>
+  runTest(
+    Effect.gen(function* () {
+      const { lastWords } = yield* page(yield* device);
+      lastWords.keep([{ day, blocks: [p("a")], base: null, sent: null }]);
+      lastWords.keep([]);
+      expect(items()).toEqual([]);
+    }),
+  ));
+
+it("says so when it cannot read them, and does not delete them", () =>
+  runTest(
+    Effect.gen(function* () {
+      const disk = yield* device;
+      const { lastWords } = yield* page(disk);
+      lastWords.keep([{ day, blocks: [p("a")], base: null, sent: null }]);
+      const [item] = items();
+      const text = JSON.parse(kept.get(item) as string);
+      kept.set(item, JSON.stringify({ ...text, nonce: text.ciphertext.slice(0, 32) }));
+      const { notices } = yield* page(disk);
+      while (!(yield* SubscriptionRef.get(notices.state)).problem) yield* Effect.sleep(5);
+      expect((yield* SubscriptionRef.get(notices.state)).problem?._tag).toBe("Tampered");
+      expect(items()).toEqual([item]);
+    }),
+  ));

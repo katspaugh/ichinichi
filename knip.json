@@ -18,6 +18,15 @@
         "{src,test}/**/*.ts"
       ]
     },
+    "apps/web": {
+      "entry": [
+        "test/harness/main.tsx",
+        "test/**/*.test.{ts,tsx}"
+      ],
+      "project": [
+        "{src,test}/**/*.{ts,tsx}"
+      ]
+    },
     "packages/store": {
       "entry": [
         "test/**/*.test.ts",
