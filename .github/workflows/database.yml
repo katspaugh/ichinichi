@@ -29,6 +29,9 @@ jobs:
 
       - name: Start a local Supabase
         run: packages/remote-supabase/scripts/local-supabase.sh start >> "$GITHUB_ENV"
+        env:
+          # The default registry limits downloads by address, and runners share theirs.
+          SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
 
       - name: Database tests
         run: yarn vitest run packages/remote-supabase
