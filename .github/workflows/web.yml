@@ -1,0 +1,54 @@
+name: web
+
+# No branch filter: pull requests between branches of the rewrite count too.
+on:
+  pull_request:
+
+jobs:
+  browser:
+    runs-on: ubuntu-24.04 # Playwright 1.57 does not support newer images
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Enable Yarn via Corepack
+        run: corepack enable && corepack prepare yarn@4.12.0 --activate
+
+      - name: Cache Yarn artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            .yarn-cache
+            .yarn/install-state.gz
+          key: yarn-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
+          restore-keys: |
+            yarn-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: yarn install --immutable
+
+      - name: Build
+        run: yarn workspace @ichinichi/web build
+
+      - name: The build contains no fake encryption and no test harness
+        run: "! grep -rlE 'test-key|writeElsewhere' apps/web/dist"
+
+      - name: Install the browser
+        run: yarn workspace @ichinichi/web playwright install --with-deps chromium
+
+      - name: Browser tests
+        run: yarn workspace @ichinichi/web test:e2e
+
+      - name: Keep traces of failed tests
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-browser-tests
+          path: |
+            apps/web/test-results
+            apps/web/playwright-report

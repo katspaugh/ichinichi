@@ -28,7 +28,9 @@
     "prepare": "husky install",
     "deploy": "yarn build && wrangler pages deploy",
     "tauri:dev": "tauri dev",
-    "tauri:build": "tauri build"
+    "tauri:build": "tauri build",
+    "tauri:rewrite:dev": "tauri dev --config src-tauri/tauri.rewrite.conf.json",
+    "tauri:rewrite:build": "tauri build --config src-tauri/tauri.rewrite.conf.json"
   },
   "dependencies": {
     "@huggingface/transformers": "3.8.1",

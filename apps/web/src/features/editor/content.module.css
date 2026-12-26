@@ -1,0 +1,132 @@
+.content {
+  width: 100%;
+  border: none;
+  background-color: transparent;
+  color: var(--color-text);
+  line-height: var(--line-height-relaxed);
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  outline: none;
+  position: relative;
+}
+
+.content > :first-child {
+  margin-top: 0;
+}
+
+.content b,
+.content strong {
+  font-weight: var(--font-weight-semibold);
+}
+
+.content i,
+.content em {
+  font-style: italic;
+}
+
+.content u {
+  text-decoration: underline;
+}
+
+.content s,
+.content strike,
+.content del {
+  text-decoration: line-through;
+}
+
+.content h1,
+.content h2,
+.content h3,
+.content h4,
+.content h5,
+.content h6 {
+  margin: 0 0 var(--spacing-sm);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-tight);
+}
+
+.content h1 {
+  font-size: 1.75rem;
+}
+.content h2 {
+  font-size: 1.5rem;
+}
+.content h3 {
+  font-size: 1.25rem;
+}
+.content h4 {
+  font-size: 1.1rem;
+}
+.content h5 {
+  font-size: 1rem;
+}
+.content h6 {
+  font-size: 0.95rem;
+}
+
+.content code {
+  font-family: var(
+    --font-family-mono,
+    ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Monaco,
+    Consolas,
+    "Liberation Mono",
+    "Courier New",
+    monospace
+  );
+  font-size: 0.9em;
+  background-color: rgba(37, 99, 235, 0.08);
+  padding: 0 0.25em;
+  border-radius: 4px;
+}
+
+.content blockquote {
+  border-left: 3px solid var(--color-border);
+  margin: 0.5em 0;
+  padding: 0.25em 0 0.25em 1em;
+}
+
+.content a {
+  color: var(--color-link);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.content p {
+  margin: 0;
+  margin-bottom: var(--spacing-sm);
+}
+
+.content p:last-child {
+  margin-bottom: 0;
+}
+
+.content hr {
+  position: relative;
+  border: none;
+  border-top: 1px solid var(--color-border);
+  height: 1px;
+  background: var(--color-border);
+  overflow: visible;
+  margin: var(--spacing-lg) 0;
+}
+
+.content hr[data-timestamp][data-label]::before {
+  content: attr(data-label);
+  position: absolute;
+  right: 0;
+  top: -14px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+  font-weight: 500;
+  max-width: calc(100% - 16px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

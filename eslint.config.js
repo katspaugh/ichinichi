@@ -114,6 +114,10 @@ export default defineConfig([
               importNames: ["useState", "useReducer", "useEffect", "useLayoutEffect"],
               message: "Model this as a state machine (@ichinichi/machine).",
             },
+            ...["effect/reactivity", "@effect/atom-react"].map((name) => ({
+              name,
+              message: "Use the adapters in src/platform/.",
+            })),
           ],
         },
       ],
