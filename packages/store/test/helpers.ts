@@ -1,6 +1,7 @@
 import { Context, Effect, Layer } from "effect";
 import { BlobStore, RecordId, RecordStore } from "@ichinichi/contracts";
 import { envelope } from "@ichinichi/testing";
+import { fullName } from "../src/database";
 import { KeyStore, layer } from "../src/index";
 
 export const freshName = () => `test-${crypto.randomUUID()}`;
@@ -31,7 +32,7 @@ export const answer = <A>(request: IDBRequest<A>): Promise<A> =>
 /** Opens a database without the store, as another app version would. */
 export const openRaw = (name: string, version?: number) =>
   Effect.acquireRelease(
-    Effect.promise(() => answer(indexedDB.open(name, version))),
+    Effect.promise(() => answer(indexedDB.open(fullName(name), version))),
     (db) => Effect.sync(() => db.close()),
   );
 

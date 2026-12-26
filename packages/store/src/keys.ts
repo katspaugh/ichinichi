@@ -48,13 +48,18 @@ export const layer = Layer.effect(
   Effect.map(Database, (database) =>
     KeyStore.of({
       load: database.read(["values"], read),
-      saveFirst: (keys) =>
-        isDeviceKeys(keys)
-          ? database.change(["values"], async (transaction) => {
-              const stored = await read(transaction);
-              return { result: stored ?? keys, writes: stored ? [] : [save(keys)] };
-            })
-          : Effect.die(new Error("Not device keys, or the device key can be exported")),
+      saveFirst: (given) =>
+        Effect.suspend(() => {
+          // A copy, so that what is checked is also what is stored.
+          const keys = { ...given };
+          if (!isDeviceKeys(keys)) {
+            return Effect.die(new Error("Not device keys, or the device key can be exported"));
+          }
+          return database.change(["values"], async (transaction) => {
+            const stored = await read(transaction);
+            return { result: stored ?? keys, writes: stored ? [] : [save(keys)] };
+          });
+        }),
       saveReceipt: (receipt) =>
         database
           .change(["values"], async (transaction) => {

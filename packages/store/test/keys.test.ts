@@ -86,6 +86,16 @@ describe("KeyStore", () => {
       expect(yield* keys.load).toBeNull();
     })));
 
+  it("checks the keys it is about to store, not those it was first given", () =>
+    runTest(Effect.gen(function* () {
+      const { keys } = yield* openTab(freshName());
+      const mine = yield* makeKeys("mine");
+      const save = keys.saveFirst(mine);
+      mine.deviceKey = yield* makeKey(true);
+      expect((yield* Effect.exit(save))._tag).toBe("Failure");
+      expect(yield* keys.load).toBeNull();
+    })));
+
   it("reports damaged keys and does not replace them", () =>
     runTest(Effect.gen(function* () {
       const name = freshName();

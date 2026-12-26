@@ -2091,6 +2091,8 @@ __metadata:
     "@ichinichi/testing": "workspace:*"
     "@vitest/browser-playwright": "npm:4.1.0"
     effect: "npm:4.2.2"
+    playwright: "npm:1.57.0"
+    vitest: "npm:^4.1.0"
   languageName: unknown
   linkType: soft
 

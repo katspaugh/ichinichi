@@ -7,6 +7,7 @@ import {
   ServerRecord,
   StaleRecord,
   StoreDamaged,
+  StoreUnavailable,
   type LocalRecord,
 } from "@ichinichi/contracts";
 import { answer, Database, decoder, type Write } from "./database";
@@ -20,9 +21,7 @@ const Row = Schema.Struct({
   inFlight: Schema.NullOr(Envelope),
 });
 const decodeRow = decoder(Row);
-const decodeIds = decoder(Schema.Array(RecordId));
-const decodeKeys = decoder(Schema.Array(Schema.String));
-const decodeRows = decoder(Schema.Array(Schema.Unknown));
+const decodeList = decoder(Schema.Array(Schema.Unknown));
 const decodeCursor = decoder(Schema.String);
 const decodeMessage = Schema.decodeUnknownOption(Schema.Array(RecordId));
 
@@ -84,7 +83,10 @@ const make = Effect.gen(function* () {
   const database = yield* Database;
   const bus = yield* PubSub.unbounded<RecordId>();
   const channel = yield* Effect.acquireRelease(
-    Effect.sync(() => new BroadcastChannel(database.name)),
+    Effect.try({
+      try: () => new BroadcastChannel(database.name),
+      catch: (cause) => new StoreUnavailable({ cause }),
+    }),
     (channel) => Effect.sync(() => channel.close()),
   );
   channel.onmessage = ({ data }: MessageEvent<unknown>) => {
@@ -121,32 +123,59 @@ const make = Effect.gen(function* () {
       })
       .pipe(Effect.flatMap((next) => (next ? Effect.succeed(next) : new StaleRecord())));
 
-  const readAll = database.read(["records"], async (transaction) => {
-    const records = transaction.objectStore("records");
-    const [keys, rows] = await Promise.all([
-      answer(records.getAllKeys()),
-      answer(records.getAll()),
-    ]);
-    const ids = decodeKeys("records", keys) ?? [];
-    return (decodeRows("records", rows) ?? []).map((row, index) =>
-      Result.try({
-        try: () => decodeRow(ids[index], row) ?? blank(RecordId.make(ids[index])),
-        catch: () => new StoreDamaged({ id: ids[index] }),
-      }),
+  /** Reads every row for itself, so that a damaged one does not hide the others. */
+  const readRows = (
+    pick: (records: IDBObjectStore) => Pick<IDBIndex, "getAll" | "getAllKeys">,
+    query?: IDBValidKey,
+  ) => {
+    const source = (transaction: IDBTransaction) => pick(transaction.objectStore("records"));
+    const readKeys = async (transaction: IDBTransaction) =>
+      decodeList("records", await answer(source(transaction).getAllKeys(query))) ?? [];
+    const decodeOne = (key: unknown, row: unknown) => {
+      // Healthy keys are strings. Any other has to be named as well.
+      const id = String(key);
+      return Result.try({
+        try: () => decodeRow(id, row) ?? blank(RecordId.make(id)),
+        catch: () => new StoreDamaged({ id }),
+      });
+    };
+
+    const together = database.read(["records"], async (transaction) => {
+      const keys = await readKeys(transaction);
+      const rows = decodeList("records", await answer(source(transaction).getAll(query))) ?? [];
+      return rows.map((row, index) => decodeOne(keys[index], row));
+    });
+    // The browser itself may fail on a row, and then gives none of them. Each needs a
+    // transaction of its own, because that failure ends the transaction.
+    const oneByOne = Effect.flatMap(database.read(["records"], readKeys), (keys) =>
+      Effect.forEach(keys, (key) =>
+        database
+          .read(["records"], async (transaction) =>
+            decodeOne(key, await answer(transaction.objectStore("records").get(key as IDBValidKey))),
+          )
+          .pipe(
+            Effect.catchTag("StoreUnavailable", () =>
+              Effect.succeed(Result.fail(new StoreDamaged({ id: String(key) }))),
+            ),
+          ),
+      ),
     );
-  });
+    return Effect.catchTag(together, "StoreUnavailable", () => oneByOne);
+  };
+  type Rows = ReadonlyArray<Result.Result<LocalRecord, StoreDamaged>>;
+  const healthy = (rows: Rows) => rows.filter(Result.isSuccess).map((row) => row.success);
+  const damagedIds = (rows: Rows) => rows.filter(Result.isFailure).map((row) => row.failure.id);
+  const readAll = readRows((records) => records);
 
   return RecordStore.of({
     get: (recordId) =>
       database.read(["records"], (transaction) => load(transaction, recordId)),
-    list: Effect.map(readAll, (rows) => rows.filter(Result.isSuccess).map((row) => row.success)),
-    damaged: Effect.map(readAll, (rows) =>
-      rows.filter(Result.isFailure).map((row) => row.failure.id),
+    list: Effect.map(readAll, healthy),
+    damaged: Effect.map(readAll, damagedIds),
+    listPending: Effect.map(
+      readRows((records) => records.index("pending"), 1),
+      (rows) => healthy(rows).map((record) => record.recordId),
     ),
-    listPending: database.read(["records"], async (transaction) => {
-      const pending = transaction.objectStore("records").index("pending");
-      return decodeIds("records", await answer(pending.getAllKeys(1))) ?? [];
-    }),
 
     writeLocal: (recordId, local, expected) => changeIfFresh(recordId, expected, () => ({ local })),
     absorbIncoming: (recordId, local, expected) =>

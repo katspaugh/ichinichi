@@ -2,6 +2,7 @@ import { Effect, Fiber, Result, Stream } from "effect";
 import { RecordId, type RecordStore } from "@ichinichi/contracts";
 import { envelope, runTest } from "@ichinichi/testing";
 import { describe, expect, it } from "vitest";
+import { fullName } from "../src/database";
 import { freshName, openTab, serverRecord } from "./helpers";
 
 const id = RecordId.make("r1");
@@ -74,7 +75,7 @@ describe("two tabs", () => {
     runTest(Effect.gen(function* () {
       const [a, b, name] = yield* twoTabs;
       const heard = yield* listen(a.records, 1);
-      const channel = new BroadcastChannel(name);
+      const channel = new BroadcastChannel(fullName(name));
       for (const message of [null, "r9", { ids: ["r9"] }, [1], [""]]) channel.postMessage(message);
       channel.close();
       yield* Effect.sleep("50 millis");

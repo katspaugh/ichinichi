@@ -27,6 +27,20 @@ describe(`real storage in ${server.browser}`, () => {
     },
   );
 
+  it.each([0, 30])(
+    "keeps every stored page whole when the browser is killed after %i ms",
+    { timeout: 60_000 },
+    async (delay) => {
+      const { lastStored, cursor, pages } = await commands.killBrowser(
+        script("./writer.ts"),
+        script("./reader.ts"),
+        delay,
+      );
+      expect(cursor).toBeGreaterThanOrEqual(lastStored);
+      expect(pages).toEqual(Array(20).fill(cursor));
+    },
+  );
+
   // WebKit offers no way to lower its limit, which is a share of the whole disk.
   it.skipIf(server.browser === "webkit")("says so when the disk is full, and loses nothing", async () => {
     const { stored, ...rest } = await commands.fillDisk(script("./filler.ts"));

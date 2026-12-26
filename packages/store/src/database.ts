@@ -11,11 +11,22 @@ import {
 /** Raise it for every change to what is stored, so older tabs step aside. */
 const VERSION = 1;
 
-/** How long an older tab may take to finish a save and make way. */
-const PATIENCE_MS = 1_000;
+/** How long to wait before giving up with `StoreBlocked`, in milliseconds. */
+const PATIENCE = {
+  /** An older tab is open. It may still be finishing a save. */
+  whenBlocked: 1_000,
+  /**
+   * The browser says nothing at all. That happens while an earlier request, even one
+   * that was given up, still waits for an older tab. A slow disk needs time as well.
+   */
+  whenSilent: 10_000,
+};
 
-/** Databases of the app this one replaces. They hold the user's only copy. */
-const RESERVED = /^(ichinichi|dailynotes?|rxdb-dexie)-/i;
+/**
+ * The current app has databases of its own, which hold the user's only copy. None
+ * starts like this, so no name can ever open one of them.
+ */
+export const fullName = (name: string) => `sealed-journal/${name}`;
 
 export type StoreName = "records" | "damagedRecords" | "blobs" | "blobsToUpload" | "values";
 
@@ -83,31 +94,43 @@ function createStores(db: IDBDatabase): void {
   db.createObjectStore("values");
 }
 
-export const openDatabase = (name: string, version = VERSION) =>
+export const openDatabase = (name: string, version = VERSION, patience = PATIENCE) =>
   Effect.callback<IDBDatabase, StoreError>((resume) => {
     let givenUp = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const giveUpAfter = (delay: number) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        givenUp = true;
+        resume(Effect.fail(new StoreBlocked()));
+      }, delay);
+    };
     try {
-      const request = indexedDB.open(name, version);
-      request.onupgradeneeded = () => {
+      const request = indexedDB.open(fullName(name), version);
+      giveUpAfter(patience.whenSilent);
+      request.onblocked = () => {
+        if (!givenUp) giveUpAfter(patience.whenBlocked);
+      };
+      request.onupgradeneeded = (event) => {
+        clearTimeout(timer);
         if (givenUp) request.transaction?.abort();
-        else createStores(request.result);
+        // A later version adds its own step here, for databases older than itself.
+        else if (event.oldVersion < 1) createStores(request.result);
       };
       request.onsuccess = () => {
+        clearTimeout(timer);
         if (givenUp) request.result.close();
         else resume(Effect.succeed(request.result));
       };
-      request.onerror = () => resume(Effect.fail(toStoreError(request.error)));
-      request.onblocked = () => {
-        setTimeout(() => {
-          if (request.readyState === "done") return;
-          givenUp = true;
-          resume(Effect.fail(new StoreBlocked()));
-        }, PATIENCE_MS);
+      request.onerror = () => {
+        clearTimeout(timer);
+        resume(Effect.fail(toStoreError(request.error)));
       };
     } catch (cause) {
       resume(Effect.fail(toStoreError(cause)));
     }
     return Effect.sync(() => {
+      clearTimeout(timer);
       givenUp = true;
     });
   });
@@ -147,9 +170,6 @@ export const layer = (name: string) =>
   Layer.effect(
     Database,
     Effect.gen(function* () {
-      if (RESERVED.test(name)) {
-        return yield* Effect.die(new Error(`"${name}" may be a database of the current app`));
-      }
       const db = yield* Effect.acquireRelease(openDatabase(name), (db) =>
         Effect.sync(() => db.close()),
       );
@@ -173,7 +193,7 @@ export const layer = (name: string) =>
         });
 
       return Database.of({
-        name,
+        name: fullName(name),
         read: (stores, body) => transact("readonly", stores, body),
         change: (stores, plan) =>
           transact("readwrite", stores, async (transaction) => {

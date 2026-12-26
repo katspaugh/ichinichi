@@ -1,6 +1,6 @@
 import { playwright } from "@vitest/browser-playwright";
 import { defineConfig } from "vitest/config";
-import { fillDisk, killWriter } from "./commands";
+import { fillDisk, killBrowser, killWriter } from "./commands";
 
 /** The same tests as in Node, and a few more, against each browser's own IndexedDB. */
 export default defineConfig({
@@ -15,7 +15,7 @@ export default defineConfig({
       enabled: true,
       headless: true,
       screenshotFailures: false,
-      commands: { fillDisk, killWriter },
+      commands: { fillDisk, killBrowser, killWriter },
       instances: [
         { browser: "chromium", provider: playwright() },
         {

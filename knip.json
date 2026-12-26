@@ -21,7 +21,7 @@
     "packages/store": {
       "entry": [
         "test/**/*.test.ts",
-        "test/browser/{vitest.config,writer,filler,*.browser}.ts"
+        "test/browser/{vitest.config,writer,reader,filler,*.browser}.ts"
       ],
       "project": [
         "{src,test}/**/*.ts"
