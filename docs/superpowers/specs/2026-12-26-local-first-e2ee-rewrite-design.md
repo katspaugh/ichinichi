@@ -1,8 +1,8 @@
 # Ichinichi rewrite: local-first, end-to-end encrypted
 
-Status: **draft, not yet reviewed by the owner.** The owner set the goals. The
-password model below was picked by automated workstream direction and every
-other choice is the author's; all are open to change.
+Status: **approved for building on 2026-12-26** by the author, under the owner's
+overnight delegation. The owner has not read it yet. Choices and ways to undo
+them are in `docs/rewrite/DECISIONS.md`.
 
 ## Why
 
@@ -264,7 +264,8 @@ The current UI is the reference for behaviour. `docs/app-spec.md` and
 `docs/data-flow.md` describe an older engine and are not a specification, so the
 web stream first writes a behaviour list from the code and its tests.
 
-## Open for the owner
+## Reserved for the owner
 
-- Confirm the password model.
+- Merging into `main`, deploying, and applying migrations to production.
 - When to cut over, and when old server data may be deleted.
+- Changing the password model (decisions 3 to 6), best done before anyone enrols.

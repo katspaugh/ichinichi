@@ -182,9 +182,6 @@ const make = Effect.gen(function* () {
     Stream.runForEach(onChange),
     Effect.forkScoped({ startImmediately: true }),
   );
-  // Whatever arrived before this app start.
-  yield* absorb;
-
   return Journal.of({
     read,
     write: (day, change, basedOn) => retryStale(writeOnce(day, change, basedOn)),
