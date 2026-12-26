@@ -1,6 +1,6 @@
 # Ichinichi
 
-A minimalist daily notes application designed to help you build and maintain a consistent writing habit. With end-to-end encryption and a focus on great UX, it's the perfect tool for personal reflection and daily journaling.
+A minimalist daily notes application designed to help you build and maintain a consistent writing habit. With end-to-end encrypted sync and a focus on great UX, it's the perfect tool for personal reflection and daily journaling.
 
 <img width="1406" height="1061" alt="Image" src="https://github.com/user-attachments/assets/2be66a84-b428-4a0f-b4f0-436893a0a33d" />
 <img width="1491" height="1061" alt="Image" src="https://github.com/user-attachments/assets/5a884db8-5ebc-4ce6-b335-9dae7904fb35" />
@@ -16,7 +16,7 @@ A minimalist daily notes application designed to help you build and maintain a c
 - **Future Dates Disabled**: Focus on today, not tomorrow
 - **Empty Note Auto-Delete**: If you write nothing, nothing is saved—keeping your calendar clean
 
-### 🔐 **True End-to-End Encryption**
+### 🔐 **End-to-End Encrypted Sync**
 
 - **Client-Side Encryption**: Your notes are encrypted before they leave your device
 - **Zero-Knowledge Architecture**: We can't read your notes, even if we wanted to
@@ -220,9 +220,10 @@ See `docs/architecture.md` for how the layers fit together.
 
 ### End-to-End Encryption (E2EE)
 
-Your notes are encrypted with **AES-GCM** before they ever leave your device. This means:
+Your notes are encrypted with **AES-GCM** before they ever leave your device. On the device itself they are stored without encryption, so anyone with access to your browser profile can read them. For synced notes this means:
 
 - **Zero-Knowledge**: We can't read your notes, even if we wanted to
+- **Visible Metadata**: Note dates, timestamps and photo details, such as file names and sizes, are not encrypted
 - **Client-Side Only**: Encryption happens in your browser, not on our servers
 - **Industry Standard**: Using the same cryptographic primitives as major messaging apps
 
@@ -240,14 +241,14 @@ For the data flow across local storage and cloud sync, see `docs/data-flow.md`.
 #### Local mode (default)
 
 - A device-bound vault key is created on first load without prompting.
-- Notes are encrypted with AES-GCM and stored in IndexedDB.
+- Notes and images are stored in IndexedDB without encryption. The vault key does not protect them on the device.
 - The vault can auto-unlock using a non-exportable device key stored in IndexedDB.
 
 #### Cloud mode (optional)
 
 - When you sign in, a password-derived key wraps the same vault key.
 - Notes are encrypted client-side before syncing to Supabase.
-- A local encrypted cache is kept for offline use and conflict resolution.
+- An unencrypted local copy is kept for offline use.
 
 #### Data durability
 
@@ -282,7 +283,7 @@ npm run lint
 ### Architecture Principles
 
 - **Minimalism**: Only essential features, no bloat—designed for daily use
-- **Privacy First**: End-to-end encryption by default, not an afterthought
+- **Privacy First**: Note text and photos are end-to-end encrypted before they leave the device
 - **Local-First**: All data stays in your browser until you choose otherwise
 - **Type Safety**: Full TypeScript coverage for reliability
 - **Responsive**: Mobile-first design approach

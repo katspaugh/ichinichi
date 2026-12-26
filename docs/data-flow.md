@@ -46,7 +46,12 @@ for a sync.
 Realtime events deliver single rows in between.
 
 **Unreadable notes.** A row that cannot be decrypted is skipped and the local note
-stays as it is.
+stays as it is. The app tries it again on later pulls, because its key may arrive.
+Once per session it also compares dates with the server and fetches notes that
+are missing or outdated on the device.
+
+Known problem: if the server's note for a day is unreadable, a local note for that
+day is not uploaded, but the app still shows "Synced".
 
 **Images.** Encrypted files go to the `note-images` bucket and metadata to
 `note_images`. An image that is missing locally is downloaded when it is shown.
