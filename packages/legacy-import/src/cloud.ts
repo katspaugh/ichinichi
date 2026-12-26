@@ -4,7 +4,7 @@ import { Base64 } from "effect/encoding";
 import { Offline, Rejected, Unauthorized, type RemoteError } from "@ichinichi/contracts";
 import { sha256 } from "./hash";
 import { keysOf, openSealed, openText, unwrapWithPassword, type OldKeys } from "./keys";
-import { CannotRead, toTime, type OldImage, type OldJournal } from "./oldJournal";
+import { CannotRead, damagedImage, toTime, type OldImage, type OldJournal } from "./oldJournal";
 import { decodeWith, openNotes } from "./sealedNotes";
 
 /** The Supabase project of the old app. */
@@ -117,6 +117,8 @@ const ImageRow = Schema.Struct({
   sha256: optionalText,
   ciphertext_path: optionalText,
   storage_path: optionalText,
+  _deleted: optionalFlag,
+  deleted: optionalFlag,
 });
 type ImageRow = typeof ImageRow.Type;
 const decodeImageRow = Schema.decodeUnknownOption(ImageRow);
@@ -221,21 +223,19 @@ export const readCloud = Effect.fn("readCloud")(function* (
       isDeleted: row._deleted ?? row.deleted ?? false,
     })),
   );
-  const images = (yield* readRows(client, "note_images", userId, "id")).flatMap(
-    (row): OldImage[] => {
-      const stored = Option.getOrNull(decodeImageRow(row));
-      if (!stored) return [];
-      return [
-        {
-          id: stored.id,
-          name: stored.filename,
-          type: stored.mime_type,
-          width: stored.width ?? 0,
-          height: stored.height ?? 0,
-          bytes: readImage(client, userId, keys, stored),
-        },
-      ];
-    },
-  );
+  const images = (yield* readRows(client, "note_images", userId, "id")).map((row): OldImage => {
+    const stored = Option.getOrNull(decodeImageRow(row));
+    if (!stored) return damagedImage(row);
+    return {
+      id: stored.id,
+      name: stored.filename,
+      type: stored.mime_type,
+      width: stored.width ?? 0,
+      height: stored.height ?? 0,
+      date: stored.note_date,
+      isDeleted: stored._deleted ?? stored.deleted ?? false,
+      bytes: readImage(client, userId, keys, stored),
+    };
+  });
   return { id: userId, notes, images, unreadNotes, unreadDatabases: [] };
 });

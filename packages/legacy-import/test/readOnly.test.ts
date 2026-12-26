@@ -1,4 +1,3 @@
-import { runTest } from "@ichinichi/testing";
 import { Effect, Layer, Redacted } from "effect";
 import { beforeEach, describe, expect, it } from "vitest";
 import { importJournals, readCloud, readDevice } from "../src/index";
@@ -7,11 +6,13 @@ import {
   EMAIL,
   forbidWrites,
   golden,
+  IMPORT_TIMEOUT,
   installDevice,
   installServer,
   LOCAL_PASSWORD,
   newJournal,
   rowsOf,
+  runImport,
   SERVER,
   snapshot,
 } from "./oldApp";
@@ -32,31 +33,35 @@ it.each([
       old.cloud.files = {};
     },
   ],
-])("an import changes nothing in the old app when %s", async (_name, change) => {
-  const old = golden();
-  change(old);
-  await installDevice(old);
-  const cloudBefore = structuredClone(old.cloud);
-  const { refused } = installServer(old.cloud);
-  const before = await snapshot();
-  const attempts = forbidWrites();
+])(
+  "an import changes nothing in the old app when %s",
+  async (_name, change) => {
+    const old = golden();
+    change(old);
+    await installDevice(old);
+    const cloudBefore = structuredClone(old.cloud);
+    const { refused } = installServer(old.cloud);
+    const before = await snapshot();
+    const attempts = forbidWrites();
 
-  await runTest(
-    Effect.gen(function* () {
-      const device = yield* readDevice(Redacted.make(LOCAL_PASSWORD));
-      const cloud = yield* readCloud(SERVER, EMAIL, Redacted.make(CLOUD_PASSWORD), device.keys);
-      const services = yield* Layer.build(newJournal());
-      for (let run = 0; run < 2; run++) {
-        yield* Effect.provide(importJournals([...device.journals, cloud]), services);
-      }
-    }),
-  );
+    await runImport(
+      Effect.gen(function* () {
+        const device = yield* readDevice(Redacted.make(LOCAL_PASSWORD));
+        const cloud = yield* readCloud(SERVER, EMAIL, Redacted.make(CLOUD_PASSWORD), device.keys);
+        const services = yield* Layer.build(newJournal());
+        for (let run = 0; run < 2; run++) {
+          yield* Effect.provide(importJournals([...device.journals, cloud]), services);
+        }
+      }),
+    );
 
-  expect(attempts).toEqual([]);
-  expect(refused).toEqual([]);
-  expect(old.cloud).toEqual(cloudBefore);
-  expect(await snapshot()).toEqual(before);
-});
+    expect(attempts).toEqual([]);
+    expect(refused).toEqual([]);
+    expect(old.cloud).toEqual(cloudBefore);
+    expect(await snapshot()).toEqual(before);
+  },
+  IMPORT_TIMEOUT,
+);
 
 const openDatabase = (name: string) =>
   new Promise<IDBDatabase>((resolve, reject) => {

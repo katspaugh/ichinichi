@@ -11,6 +11,7 @@ import {
   CLOUD_PASSWORD,
   EMAIL,
   golden,
+  IMPORT_TIMEOUT,
   installDevice,
   installServer,
   memoryBlobs,
@@ -18,6 +19,7 @@ import {
   oldImage,
   oldJournal,
   oldNote,
+  runImport,
   SERVER,
 } from "./oldApp";
 
@@ -51,88 +53,97 @@ const simple = oldJournal({
 const tags = (problems: ReadonlyArray<Problem>) => problems.map(({ _tag }) => _tag);
 
 describe("a first run", () => {
-  it("brings over a whole device and account, sealed with the real crypto", async () => {
-    await installDevice(golden());
-    const server = installServer(golden().cloud);
-    const { blobs, service } = memoryBlobs();
-    await runTest(
-      Effect.gen(function* () {
-        const key = yield* createJournalKey;
-        const services = yield* Layer.build(
-          newJournal(service, realCrypto(JournalId.make("j"), key)),
-        );
-        yield* Effect.gen(function* () {
-          const device = yield* readDevice();
-          const cloud = yield* readCloud(SERVER, EMAIL, Redacted.make(CLOUD_PASSWORD), device.keys);
-          const report = yield* importJournals([...device.journals, cloud]);
-          expect(report).toMatchObject({
-            alreadyImported: [],
-            keptBoth: ["24-03-2026"],
-            newImages: 4,
-            problems: [
-              // The old app called the local note synced, but the row is another device's.
-              {
-                _tag: "NoteNotRead",
-                date: "23-03-2026",
-                reason: "NoKey",
-                place: "cloud",
-                hasOtherCopy: true,
-              },
-              {
-                _tag: "NoteNotRead",
-                date: "25-03-2026",
-                reason: "NoKey",
-                place: "cloud",
-                hasOtherCopy: false,
-              },
-            ],
-          });
-          expect(yield* blocksOf(day("23-03-2026"))).toEqual(["<p>never uploaded</p>"]);
-          expect([...((yield* blocksOf(day("24-03-2026"))) ?? [])].sort()).toEqual([
-            "<p>only in the cloud</p>",
-            "<p>only on this device</p>",
-            "<p>the same everywhere</p>",
-          ]);
-          expect([...report.imported].sort()).toEqual([
-            "01-03-2026",
-            "02-03-2026",
-            "04-03-2026",
-            "05-03-2026",
-            "10-03-2026",
-            "20-03-2026",
-            "21-03-2026",
-            "23-03-2026",
-            "24-03-2026",
-          ]);
-          expect([...report.deleted].sort()).toEqual(["03-03-2026", "11-03-2026", "22-03-2026"]);
+  it(
+    "brings over a whole device and account, sealed with the real crypto",
+    async () => {
+      await installDevice(golden());
+      const server = installServer(golden().cloud);
+      const { blobs, service } = memoryBlobs();
+      await runImport(
+        Effect.gen(function* () {
+          const key = yield* createJournalKey;
+          const services = yield* Layer.build(
+            newJournal(service, realCrypto(JournalId.make("j"), key)),
+          );
+          yield* Effect.gen(function* () {
+            const device = yield* readDevice();
+            const cloud = yield* readCloud(
+              SERVER,
+              EMAIL,
+              Redacted.make(CLOUD_PASSWORD),
+              device.keys,
+            );
+            const report = yield* importJournals([...device.journals, cloud]);
+            expect(report).toMatchObject({
+              alreadyImported: [],
+              keptBoth: ["24-03-2026"],
+              newImages: 4,
+              problems: [
+                // The old app called the local note synced, but the row is another device's.
+                {
+                  _tag: "NoteNotRead",
+                  date: "23-03-2026",
+                  reason: "NoKey",
+                  place: "cloud",
+                  hasOtherCopy: true,
+                },
+                {
+                  _tag: "NoteNotRead",
+                  date: "25-03-2026",
+                  reason: "NoKey",
+                  place: "cloud",
+                  hasOtherCopy: false,
+                },
+              ],
+            });
+            expect(yield* blocksOf(day("23-03-2026"))).toEqual(["<p>never uploaded</p>"]);
+            expect([...((yield* blocksOf(day("24-03-2026"))) ?? [])].sort()).toEqual([
+              "<p>only in the cloud</p>",
+              "<p>only on this device</p>",
+              "<p>the same everywhere</p>",
+            ]);
+            expect([...report.imported].sort()).toEqual([
+              "01-03-2026",
+              "02-03-2026",
+              "04-03-2026",
+              "05-03-2026",
+              "10-03-2026",
+              "20-03-2026",
+              "21-03-2026",
+              "23-03-2026",
+              "24-03-2026",
+            ]);
+            expect([...report.deleted].sort()).toEqual(["03-03-2026", "11-03-2026", "22-03-2026"]);
 
-          const entry = yield* read(day("10-03-2026"));
-          expect(entry?.weather?.city).toBe("Köln");
-          expect(entry?.blocks.slice(0, 4)).toEqual([
-            "<div>loose &amp; <b>bold</b> text</div>",
-            '<hr data-timestamp="2026-03-10T09:00:00.000Z" data-label="9:00 AM" contenteditable="false">',
-            '<div data-section-type="run">+run</div>',
-            "<div>5 km</div>",
-          ]);
-          const journal = yield* Journal;
-          expect(yield* journal.removed(day("22-03-2026"))).toEqual([
-            "<p>deleted in the cloud</p>",
-          ]);
+            const entry = yield* read(day("10-03-2026"));
+            expect(entry?.weather?.city).toBe("Köln");
+            expect(entry?.blocks.slice(0, 4)).toEqual([
+              "<div>loose &amp; <b>bold</b> text</div>",
+              '<hr data-timestamp="2026-03-10T09:00:00.000Z" data-label="9:00 AM" contenteditable="false">',
+              '<div data-section-type="run">+run</div>',
+              "<div>5 km</div>",
+            ]);
+            const journal = yield* Journal;
+            expect(yield* journal.removed(day("22-03-2026"))).toEqual([
+              "<p>deleted in the cloud</p>",
+            ]);
 
-          // Every image that a note shows can be opened.
-          const crypto = yield* JournalCrypto;
-          const text = (yield* journal.notes).flatMap(({ blocks }) => blocks).join("");
-          const ids = [...text.matchAll(/data-image-id="([^"]+)"/g)].map(([, id]) => id);
-          expect(ids.sort()).toEqual([...blobs.keys()].sort());
-          for (const [id, envelope] of blobs) {
-            expect((yield* crypto.openBlob(id, envelope)).length).toBeGreaterThan(60);
-          }
-          expect(text).not.toMatch(/aaaaaaaa-0000|cccccccc-0000|dddddddd-0000/);
-        }).pipe(Effect.provide(services));
-      }),
-    );
-    expect(server.refused).toEqual([]);
-  });
+            // Every image that a note shows can be opened.
+            const crypto = yield* JournalCrypto;
+            const text = (yield* journal.notes).flatMap(({ blocks }) => blocks).join("");
+            const ids = [...text.matchAll(/data-image-id="([^"]+)"/g)].map(([, id]) => id);
+            expect(ids.sort()).toEqual([...blobs.keys()].sort());
+            for (const [id, envelope] of blobs) {
+              expect((yield* crypto.openBlob(id, envelope)).length).toBeGreaterThan(60);
+            }
+            expect(text).not.toMatch(/aaaaaaaa-0000|cccccccc-0000|dddddddd-0000/);
+          }).pipe(Effect.provide(services));
+        }),
+      );
+      expect(server.refused).toEqual([]);
+    },
+    IMPORT_TIMEOUT,
+  );
 
   it("reports how far it is", () =>
     withJournal(
@@ -390,6 +401,17 @@ describe("copies of one day", () => {
     });
   });
 
+  it("takes time rules of the same time for the same, whatever their label", async () => {
+    const rule = (label: string) =>
+      `<hr data-timestamp="2026-03-01T09:00:00.000Z" data-label="${label}">`;
+    const mine = `${rule("9:00 AM")}<p>a</p>`;
+    const same = await outcome(device(mine, 1), cloud(`${rule("09:00")}<p>a</p>`, 2));
+    expect(same).toMatchObject({ problems: [], keptBoth: [] });
+    const other = await outcome(device(mine, 1), cloud(`${rule("09:00")}<p>b</p>`, 2));
+    expect(other).toMatchObject({ problems: [], keptBoth: [FIRST] });
+    expect(other.blocks).toHaveLength(3);
+  });
+
   it("keeps both when they come from different journals", async () => {
     const { blocks, problems } = await outcome(device("<p>mine</p>", 2), {
       ...cloud("<p>theirs</p>", 1),
@@ -506,6 +528,18 @@ describe("what goes wrong is listed, and the rest arrives", () => {
       importJournals([picture([oldImage("i", bad), oldImage("i", good)])]),
     );
     expect(report).toMatchObject({ newImages: 1, problems: [] });
+  });
+
+  it("an image that no note shows, once, and not if it was deleted", async () => {
+    const shown = picture([oldImage("i", good), oldImage("lost", good)]);
+    const inCloud = { ...oldImage("gone", good), isDeleted: true };
+    const report = await withJournal(
+      importJournals([shown, oldJournal({ images: [oldImage("lost", good), inCloud] })]),
+    );
+    expect(report).toMatchObject({ imported: [FIRST], newImages: 1 });
+    expect(report.problems).toEqual([
+      { _tag: "ImageNotUsed", date: FIRST, id: "lost", name: "lost.png" },
+    ]);
   });
 
   it("a database that could not be opened", async () => {

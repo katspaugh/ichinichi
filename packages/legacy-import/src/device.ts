@@ -3,6 +3,7 @@ import { listDatabases, readAll, readOne, type OldDataUnavailable } from "./data
 import { openDeviceKeys, openText, setting, type OldKeys } from "./keys";
 import {
   CannotRead,
+  damagedImage,
   makeNote,
   toTime,
   unreadNote,
@@ -35,6 +36,10 @@ const ImageDetails = Schema.Struct({
   mimeType: Schema.String,
   width: Schema.Finite,
   height: Schema.Finite,
+  noteDate: Schema.String,
+  isDeleted: Schema.optional(Schema.Boolean),
+  /** As for notes below. */
+  _deleted: Schema.optional(Schema.Unknown),
 });
 const decodeDetails = Schema.decodeUnknownOption(ImageDetails);
 
@@ -82,11 +87,12 @@ function makeImages(
   rows: ReadonlyArray<unknown>,
   bytes: (id: string) => OldImage["bytes"],
 ): OldImage[] {
-  return rows.flatMap((row) => {
+  return rows.map((row) => {
     const details = Option.getOrNull(decodeDetails(row));
-    if (!details) return [];
-    const { id, filename, mimeType, width, height } = details;
-    return [{ id, name: filename, type: mimeType, width, height, bytes: bytes(id) }];
+    if (!details) return damagedImage(row);
+    const { id, filename: name, mimeType: type, width, height, noteDate: date } = details;
+    const isDeleted = details.isDeleted === true || details._deleted === "1";
+    return { id, name, type, width, height, date, isDeleted, bytes: bytes(id) };
   });
 }
 

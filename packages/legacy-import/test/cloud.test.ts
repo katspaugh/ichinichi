@@ -149,7 +149,12 @@ describe("failures", () => {
     );
     const { notes, unreadNotes, images } = await runTest(read());
     expect(unreadNotes).toContainEqual({ date: "21-03-2026", reason: "Damaged", place: "cloud" });
-    expect([notes.length, images.length]).toEqual([2, 1]);
+    expect(notes).toHaveLength(2);
+    const reasons = images.map(({ bytes }) => runTest(Effect.result(bytes)));
+    expect(await Promise.all(reasons)).toMatchObject([
+      { failure: { reason: "Damaged" } },
+      { _tag: "Success" },
+    ]);
   });
 
   it("a wrong password", async () => {

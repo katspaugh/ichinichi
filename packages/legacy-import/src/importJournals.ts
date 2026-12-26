@@ -11,7 +11,7 @@ export interface Report {
   readonly imported: ReadonlyArray<Day>;
   /** Days that an earlier run had brought over. They may have been edited since. */
   readonly alreadyImported: ReadonlyArray<Day>;
-  /** Days whose text differed between device and cloud. Both texts were kept. */
+  /** Days with two different texts, mostly from device and cloud. Both were kept. */
   readonly keptBoth: ReadonlyArray<Day>;
   /** Notes deleted in the old app. They stay deleted here and can be restored. */
   readonly deleted: ReadonlyArray<Day>;
@@ -39,11 +39,18 @@ const newestOf = (copies: ReadonlyArray<OldNote>): OldNote =>
       : best,
   );
 
+/**
+ * What makes a block the same as another. Time rules are the same if their time is,
+ * even if their label is not: a merge keeps only one of them.
+ */
+const identity = (block: string) =>
+  /^<hr\b[^>]*\bdata-timestamp="([^"]*)"/i.exec(block)?.[1] ?? block;
+
 /** Whether `others` have everything that `note` has. */
 const isCovered = (note: OldNote, ...others: ReadonlyArray<OldNote>) => {
-  const known = new Set(others.flatMap(({ blocks }) => blocks));
+  const known = new Set(others.flatMap(({ blocks }) => blocks.map(identity)));
   return (
-    note.blocks.every((block) => isBlank([block]) || known.has(block)) &&
+    note.blocks.every((block) => isBlank([block]) || known.has(identity(block))) &&
     (!note.weather || others.some(({ weather }) => weather))
   );
 };
@@ -94,7 +101,20 @@ function choose(places: ReadonlyArray<OldJournal>) {
   for (const { date, reason, place } of unread) {
     // The note itself was found in the cloud, or is listed as unreadable there.
     if (reason === "OnlyInCloud" && inCloud.has(date)) continue;
-    problems.push({ _tag: "NoteNotRead", date, reason, place, hasOtherCopy: date in copies });
+    problems.push({
+      _tag: "NoteNotRead",
+      date,
+      reason,
+      place,
+      hasOtherCopy: Object.hasOwn(copies, date),
+    });
+  }
+
+  // Deleted in one place only means that nobody knows. So it is listed.
+  const shown = new Set(chosen.flatMap(({ note }) => imageIds(note.blocks)));
+  const unused = images.filter(({ id, isDeleted }) => !isDeleted && !shown.has(id));
+  for (const { date, id, name } of new Map(unused.map((image) => [image.id, image])).values()) {
+    problems.push({ _tag: "ImageNotUsed", date, id, name });
   }
   return { chosen, problems };
 }
@@ -108,8 +128,9 @@ const sameWeather = Schema.toEquivalence(Schema.NullOr(Weather));
 function arrived(old: Note, stored: Note | null, isMerged: boolean): boolean {
   if (!stored) return false;
   if (isMerged) {
+    const known = new Set(stored.blocks.map(identity));
     return (
-      old.blocks.every((block) => isBlank([block]) || stored.blocks.includes(block)) &&
+      old.blocks.every((block) => isBlank([block]) || known.has(identity(block))) &&
       (!old.weather || stored.weather !== null)
     );
   }
@@ -148,7 +169,7 @@ const make = Effect.gen(function* () {
   ) {
     // The same on every device and in every run, and it tells the server nothing.
     const blobId = BlobId.make(yield* sealer.recordIdFor(`old-image:${id}`));
-    const details = copies.at(0) ?? null;
+    const details = copies.find(({ type }) => type) ?? null;
     const image: NewImage = { id: blobId, details };
     const about = { day, id, name: details?.name ?? "" };
     const done = (problem: Problem | null, isNew = false) => ({ image, isNew, problem });
@@ -182,8 +203,10 @@ const make = Effect.gen(function* () {
    * journal then sees by itself, on any device and after any edit, that it has this
    * text already.
    */
-  const asWriter = Effect.fnUntraced(function* ({ blocks, weather }: OldNote) {
-    const content = new TextEncoder().encode(JSON.stringify([blocks, weather]));
+  // `isDeleted` is part of the name, or a copied note would look like a deletion that
+  // was interrupted halfway, once only the deleted copy is found.
+  const asWriter = Effect.fnUntraced(function* ({ blocks, weather, isDeleted }: OldNote) {
+    const content = new TextEncoder().encode(JSON.stringify([blocks, weather, isDeleted]));
     return { [`old-app:${yield* sha256(content)}`]: 1 };
   });
 

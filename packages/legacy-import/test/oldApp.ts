@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { BlobStore, JournalCrypto, type BlobId, type Envelope } from "@ichinichi/contracts";
 import { layer as journalLayer } from "@ichinichi/journal";
 import { FakeCrypto, MemoryRecordStore } from "@ichinichi/testing";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, type Scope } from "effect";
 import { IDBCursor, IDBDatabase, IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import { JSDOM } from "jsdom";
 import { afterEach, vi } from "vitest";
@@ -280,6 +280,11 @@ export function memoryBlobs() {
   return { blobs, puts, service };
 }
 
+/** Like `runTest`, for a whole import, which takes too long for it on a busy computer. */
+export const runImport = <A, E>(effect: Effect.Effect<A, E, Scope.Scope>): Promise<A> =>
+  Effect.runPromise(Effect.scoped(effect));
+export const IMPORT_TIMEOUT = 30_000;
+
 /** A new journal in memory. */
 export const newJournal = (
   blobs: BlobStore["Service"] = memoryBlobs().service,
@@ -304,6 +309,8 @@ export const oldImage = (id: string, bytes: OldImage["bytes"]): OldImage => ({
   type: "image/png",
   width: 4,
   height: 3,
+  date: "01-03-2026",
+  isDeleted: false,
   bytes,
 });
 

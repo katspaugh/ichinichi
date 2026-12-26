@@ -1,7 +1,7 @@
 import type { JournalError } from "@ichinichi/journal";
 import type { StoreError } from "@ichinichi/contracts";
 import { parseDay, Weather, type Day } from "@ichinichi/core";
-import { Option, Schema, type Effect } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { toBlocks } from "./html";
 
 /** Where an old note or image was found. */
@@ -43,6 +43,9 @@ export interface OldImage {
   readonly type: string;
   readonly width: number;
   readonly height: number;
+  /** The day it was added to, as stored. */
+  readonly date: string;
+  readonly isDeleted: boolean;
   /** Read only when needed, because all images together may not fit in memory. */
   readonly bytes: Effect.Effect<Uint8Array, CannotRead>;
 }
@@ -107,6 +110,13 @@ export type Problem =
       readonly day: Day;
       readonly id: string;
       readonly name: string;
+    }
+  /** Not deleted, but no imported note shows it, so there is no place for it. */
+  | {
+      readonly _tag: "ImageNotUsed";
+      readonly date: string;
+      readonly id: string;
+      readonly name: string;
     };
 
 const decodeWeather = Schema.decodeUnknownOption(Weather);
@@ -137,6 +147,20 @@ export function makeNote(
 
 export const toTime = (text: unknown): number =>
   typeof text === "string" ? Date.parse(text) || 0 : 0;
+
+const decodeId = Schema.decodeUnknownOption(Schema.Struct({ id: Schema.String }));
+
+/** Stands for a row that does not describe an image, so that the image is not forgotten. */
+export const damagedImage = (row: unknown): OldImage => ({
+  id: Option.match(decodeId(row), { onNone: () => "?", onSome: ({ id }) => id }),
+  name: "",
+  type: "",
+  width: 0,
+  height: 0,
+  date: "?",
+  isDeleted: false,
+  bytes: Effect.fail(new CannotRead({ reason: "Damaged" })),
+});
 
 const decodeDate = Schema.decodeUnknownOption(Schema.Struct({ date: Schema.String }));
 
