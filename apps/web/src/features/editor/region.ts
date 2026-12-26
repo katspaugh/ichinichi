@@ -23,8 +23,14 @@ export interface Region {
 /** The stored form of a block on the page, valid while the page still shows `html`. */
 const origins = new WeakMap<Node, { readonly html: string; readonly block: string }>();
 let edits = 0;
-/** What is being dragged comes from this page. */
-let isOwnDrag = false;
+/** Marks what is dragged from this page. Another page cannot know the current value. */
+const OWN_DRAG = "application/x-ichinichi-drag";
+let ownDrag = "";
+
+function markOwnDrag(event: DragEvent) {
+  ownDrag = crypto.randomUUID();
+  event.dataTransfer?.setData(OWN_DRAG, ownDrag);
+}
 
 /** The place in the text at a point of the window. Safari has only the older function. */
 function placeAt(x: number, y: number): readonly [Node, number] | null {
@@ -236,8 +242,10 @@ export function connectRegion(element: HTMLElement, onEdit: (edit: RegionEdit) =
   };
   const drop = (event: DragEvent) => {
     // The browser moves text within the page itself. It was cleaned before.
-    if (isOwnDrag && !event.dataTransfer?.files.length) return;
-    const insert = insertClean(event, event.dataTransfer);
+    const { dataTransfer } = event;
+    const isOwn = ownDrag !== "" && dataTransfer?.getData(OWN_DRAG) === ownDrag;
+    if (isOwn && !dataTransfer.files.length) return;
+    const insert = insertClean(event, dataTransfer);
     if (!insert) return;
     element.focus();
     const at = placeAt(event.clientX, event.clientY);
@@ -249,8 +257,7 @@ export function connectRegion(element: HTMLElement, onEdit: (edit: RegionEdit) =
   element.addEventListener("input", edited, { signal });
   element.addEventListener("paste", paste, { signal });
   element.addEventListener("drop", drop, { signal });
-  document.addEventListener("dragstart", () => void (isOwnDrag = true), { signal });
-  document.addEventListener("dragend", () => void (isOwnDrag = false), { signal });
+  document.addEventListener("dragstart", markOwnDrag, { signal });
   element.addEventListener("compositionstart", () => void (isComposing = true), { signal });
   element.addEventListener(
     "compositionend",

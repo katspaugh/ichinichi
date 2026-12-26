@@ -1,4 +1,4 @@
-import { test as base, type Page } from "@playwright/test";
+import { expect, test as base, type Page } from "@playwright/test";
 
 /** Noon on a Saturday, so that no test runs over midnight by accident. */
 export const NOW = new Date("2026-12-26T12:00:00+01:00");
@@ -15,10 +15,10 @@ export async function open(page: Page, address = "/") {
 
 /** Waits until a day's stored text contains `text`. */
 export const stored = (page: Page, day: string, text: string) =>
-  page.waitForFunction(
-    async ([on, part]) => (await window.harness.read(on))?.blocks.join("").includes(part),
-    [day, text] as const,
-  );
+  // Not `waitForFunction`: it takes the promise of an async function for a success.
+  expect
+    .poll(() => page.evaluate(async (on) => (await window.harness.read(on))?.blocks.join(""), day))
+    .toContain(text);
 
 /** A page whose clock runs from NOW, where the introduction was already seen. */
 export const test = base.extend({
@@ -31,4 +31,4 @@ export const test = base.extend({
     if (errors.length) throw new Error(`Errors on the page:\n${errors.join("\n")}`);
   },
 });
-export { expect } from "@playwright/test";
+export { expect };

@@ -272,7 +272,8 @@ describe("a change from elsewhere", () => {
     dirty.type([p("a")], [p("a"), p("mine")]);
     dirty.send({ _tag: "SaveFailed", error: new StoreFull() });
     dirty.send({ _tag: "Read", note: null, epoch: 0 });
-    expect(dirty.open().text).toEqual([p("mine")]);
+    // The whole entry comes back, so that the new text keeps its place.
+    expect(dirty.open().text).toEqual([p("a"), p("mine")]);
   });
 
   it("stays on screen when reading it again fails", () => {
@@ -281,6 +282,19 @@ describe("a change from elsewhere", () => {
     const before = e.state();
     e.send({ _tag: "ReadFailed", error: new StoreFull() });
     expect(e.state()).toBe(before);
+  });
+
+  it("keeps an entry whole when it is removed elsewhere while it is being changed", () => {
+    const e = run();
+    e.load(note([rule, p("a"), later, p("b")], 1));
+    const region = { _tag: "Entry", id: `${later}#0` } as const;
+    e.send({ _tag: "Edited", region, before: [p("b")], after: [p("bx")], seq: 1 });
+    e.send({ _tag: "Saved", note: note([rule, p("a"), later, p("bx")], 3) });
+    e.send({ _tag: "Edited", region, before: [p("bx")], after: [p("bxy")], seq: 2 });
+    e.send({ _tag: "SaveFailed", error: new StoreFull() });
+    e.send({ _tag: "Read", note: note([rule, p("a")], 4), epoch: 1 });
+    e.send({ _tag: "Edited", region, before: [p("bxy")], after: [p("bxyz")], seq: 3 });
+    expect(e.open().text).toEqual([rule, p("a"), later, p("bxyz")]);
   });
 
   it("does not undo a keystroke that was made before it reached the screen", () => {

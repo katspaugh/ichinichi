@@ -250,7 +250,7 @@ test("keys: n goes to the box, Shift+Enter breaks a line, Escape leaves an entry
   await page.keyboard.press("ControlOrMeta+i");
   await page.keyboard.press("ControlOrMeta+u");
   await page.keyboard.type("lined");
-  await stored(page, TODAY, "<div>one<br>two <b>bold</b><i>slanted</i><u>lined</u></div>");
+  await stored(page, TODAY, "<div>one\ntwo <b>bold</b><i>slanted</i><u>lined</u></div>");
   await page.keyboard.press("ControlOrMeta+Enter");
   await entries(page).click();
   await expect(entries(page)).toBeFocused();
@@ -313,6 +313,12 @@ test("HTML dragged in from another page is cleaned before it is shown", async ({
     </script>`;
     document.body.append(other);
   });
+  // An earlier drag within the page whose end was never reported, as when its source is gone.
+  await page.evaluate(() =>
+    document.body.dispatchEvent(
+      new DragEvent("dragstart", { bubbles: true, dataTransfer: new DataTransfer() }),
+    ),
+  );
   const text = page.getByRole("textbox", { name: "Note" });
   await page.frameLocator("iframe").locator("#source").dragTo(text);
   await expect(text.locator("b")).toHaveText("dragged");
@@ -320,4 +326,26 @@ test("HTML dragged in from another page is cleaned before it is shown", async ({
   await stored(page, YESTERDAY, "<b>dragged</b>");
   expect(await page.evaluate(() => "hacked" in window)).toBe(false);
   expect(requests.filter((url) => url.includes("evil.example"))).toEqual([]);
+});
+
+test("a word dragged within a note moves", async ({ page }) => {
+  await open(page, `/?date=${YESTERDAY}`);
+  const text = page.getByRole("textbox", { name: "Note" });
+  await text.pressSequentially("moved stays");
+  const place = (at: number) =>
+    text.evaluate((element, offset) => {
+      const range = document.createRange();
+      const words = document.createTreeWalker(element, NodeFilter.SHOW_TEXT).nextNode() as Text;
+      range.setStart(words, offset);
+      const { x, y, height } = range.getBoundingClientRect();
+      return { x, y: y + height / 2 };
+    }, at);
+  const [from, to] = [await place(2), await place(11)];
+  await page.mouse.dblclick(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x - 20, to.y, { steps: 5 });
+  await page.mouse.move(to.x + 1, to.y, { steps: 5 });
+  await page.mouse.up();
+  await expect(text).toHaveText(/^\s*stays\s*moved\s*$/);
+  await stored(page, YESTERDAY, "stays");
 });

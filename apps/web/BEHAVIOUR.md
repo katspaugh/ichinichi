@@ -3,7 +3,8 @@
 Taken from the current app's code and tests (`src/`, `tests/`) at `3504b01`, not
 from `docs/app-spec.md`. This is the checklist for the rewrite.
 
-- `[x]` works in the new app and is covered by its tests
+- `[x]` works in the new app. Tests cover it, except how it looks: scrolling and
+  snapping on phones, and the blink of a finished entry, were only looked at
 - `[ ]` not there yet; the brackets name the task of the rewrite plan that adds it.
   "4b" is the second part of Task 4, which comes in its own pull request
 - **Differs** marks a deliberate change, with the reason
@@ -84,8 +85,9 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
       it only in the page until the entry is finished, so a crash loses it. An
       entry's time is therefore when writing began, and hiding the page no longer
       needs to empty the box.
-- [x] **Differs:** if midnight passes during an entry, today's layout stays until that
-      entry is finished. Then the day becomes free-form, like any yesterday.
+- [x] **Differs:** if midnight passes while something is being written, the layout stays
+      until that entry is finished, the caret leaves the text, or ten minutes pass
+      without a key. Then the day becomes free-form, like any yesterday.
 - [x] **Differs:** Escape leaves an entry and keeps its text. Today it leaves the text
       on screen but does not save it.
 - [ ] Deleted notes with a Restore button. [Task 4b, with `Journal.removed`]
@@ -134,7 +136,10 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
 - [x] Editing text keeps the day's weather. *(Listed as a bug by the revamp stream.)*
 - [x] A note that cannot be read says so, cannot be overwritten, and is tried again when
       it changes. *(Rows that cannot be decrypted are skipped for good today.)*
-- [x] **Differs:** a save that fails says so, keeps the text on screen and is retried. Today the failure is not shown on today's page.
+- [x] **Differs:** a save that fails says so on every screen, keeps the text and is
+      retried. The current app does not show the failure on today's page.
+- [x] A day is read again when the page is seen again, because a tab that slept may
+      have missed changes.
 - [x] **Differs:** if two devices changed the same place, both versions stay and the app
       says so.
 
