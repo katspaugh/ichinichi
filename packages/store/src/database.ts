@@ -11,6 +11,9 @@ import {
 /** Raise it for every change to what is stored, so older tabs step aside. */
 const VERSION = 1;
 
+/** How long an older tab may take to finish a save and make way. */
+const PATIENCE_MS = 1_000;
+
 /** Databases of the app this one replaces. They hold the user's only copy. */
 const RESERVED = /^(ichinichi|dailynotes?|rxdb-dexie)-/i;
 
@@ -31,7 +34,8 @@ export class Database extends Context.Service<
     /**
      * Stores all writes that `plan` returns, or none, and durably once it succeeds.
      * `plan` only reads, under the same rule as `read`. The writes then follow
-     * without a pause: if a tab is closed between two, Firefox keeps the first.
+     * without a pause: Firefox 144 was seen to keep only the first few when a tab
+     * was closed while it alternated between reading and writing.
      */
     change<A>(
       stores: ReadonlyArray<StoreName>,
@@ -92,8 +96,11 @@ export const openDatabase = (name: string, version = VERSION) =>
       };
       request.onerror = () => resume(Effect.fail(toStoreError(request.error)));
       request.onblocked = () => {
-        givenUp = true;
-        resume(Effect.fail(new StoreBlocked()));
+        setTimeout(() => {
+          if (request.readyState === "done") return;
+          givenUp = true;
+          resume(Effect.fail(new StoreBlocked()));
+        }, PATIENCE_MS);
       };
     } catch (cause) {
       resume(Effect.fail(toStoreError(cause)));

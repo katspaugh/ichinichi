@@ -33,7 +33,7 @@ describe("storage", () => {
       expect(yield* blobs.listPending).toEqual([blobId]);
     })));
 
-  // A tab closed between two writes would leave a page half stored in Firefox.
+  // Firefox was seen to store half a page when a tab was closed between two writes.
   it("finishes reading before it writes a page", () =>
     runTest(Effect.gen(function* () {
       const { records } = yield* openTab(freshName());
@@ -162,6 +162,17 @@ describe("app versions", () => {
         _tag: "StoreOutdated",
       });
       expect(yield* getRaw(name, "records", id)).toMatchObject({ local });
+    })));
+
+  it("waits for an older tab that is just finishing", () =>
+    runTest(Effect.gen(function* () {
+      const name = freshName();
+      const older = yield* openRaw(name, 1);
+      older.onversionchange = () => setTimeout(() => older.close(), 100);
+      const db = yield* Effect.acquireRelease(openDatabase(name, 2), (db) =>
+        Effect.sync(() => db.close()),
+      );
+      expect(db.version).toBe(2);
     })));
 
   it("says so when an older tab is in the way, and gives up the upgrade", () =>
