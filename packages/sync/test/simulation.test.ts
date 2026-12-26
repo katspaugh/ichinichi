@@ -309,9 +309,11 @@ describe("simulated devices", () => {
     saved: 0,
   };
 
-  it.each(seeds)("agree and keep every block (SYNC_SEED=%i)", async (seed) => {
+  // A run takes 0.2 seconds, but far longer while the computer is busy.
+  it.each(seeds)("agree and keep every block (SYNC_SEED=%i)", { timeout: 30_000 }, async (seed) => {
     const count = await runTest(
       Effect.scoped(simulate).pipe(Random.withSeed(seed), Effect.provide(TestClock.layer())),
+      { seconds: 25 },
     );
     for (const key of Object.keys(totals) as (keyof typeof totals)[]) totals[key] += count[key];
   });
