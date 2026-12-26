@@ -1,0 +1,20 @@
+{
+  "name": "@ichinichi/crypto",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@ichinichi/contracts": "workspace:*",
+    "@zxcvbn-ts/core": "4.3.0",
+    "@zxcvbn-ts/language-common": "4.2.0",
+    "@zxcvbn-ts/language-en": "4.1.2",
+    "effect": "4.2.2",
+    "hash-wasm": "4.13.0"
+  },
+  "devDependencies": {
+    "@ichinichi/testing": "workspace:*"
+  }
+}

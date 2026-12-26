@@ -20,8 +20,8 @@ export function AboutModal({ isOpen, onClose }: AboutModalProps) {
         </p>
         <IntroPreview className={styles.preview} />
         <ul className={styles.list}>
-          <li>Your notes are encrypted on this device before storage.</li>
-          <li>Sync is optional and keeps encrypted backups in the cloud.</li>
+          <li>Your notes are stored on this device, without encryption.</li>
+          <li>Sync is optional. Notes are encrypted before they are uploaded.</li>
         </ul>
         <a
           className={styles.builder}

@@ -457,11 +457,49 @@ function createSupabaseBucket(supabase: SupabaseClient): StorageBucket {
 // which assumes schema field names match Supabase column names (broken by E2EE).
 // ---------------------------------------------------------------------------
 
+// Supabase returns at most 1000 rows per request by default.
+const DATE_PAGE_SIZE = 1000;
+const FETCH_CHUNK_SIZE = 100;
+
+/**
+ * Pulls notes changed since the checkpoint, then once per session looks for
+ * notes the checkpoint has already passed but this device does not have.
+ *
+ * A row that cannot be decrypted (its key is not in this device's keyring yet)
+ * is skipped, so it neither stalls the batch nor overwrites the local doc. The
+ * checkpoint still moves past it, and RxDB would never ask for it again.
+ */
 export function createNotesPullHandler(
   supabase: SupabaseClient,
   pullMod: (row: SupabaseNoteRow) => Promise<NoteDocType>,
+  /** updatedAt of every local note, by date. */
+  getLocalNotes: () => Promise<Map<string, string>>,
 ) {
-  return async (checkpoint: ReplicationCheckpoint | undefined, batchSize: number) => {
+  const seen = new Set<string>();
+  // Dates still to fetch. A key can arrive while replication is running, so
+  // rows that fail to decrypt stay here and are tried again on the next pull.
+  const skipped = new Set<string>();
+  let comparedWithServer = false;
+
+  async function decryptRows(rows: Record<string, unknown>[]): Promise<WithDeleted<NoteDocType>[]> {
+    const documents: WithDeleted<NoteDocType>[] = [];
+    for (const r of rows) {
+      const date = r.date as string;
+      const isRetry = skipped.has(date);
+      seen.add(date);
+      try {
+        const doc = await pullMod(r as unknown as SupabaseNoteRow);
+        documents.push({ ...doc, _deleted: doc.isDeleted });
+        skipped.delete(date);
+      } catch (err) {
+        skipped.add(date);
+        if (!isRetry) reportError("replication.pull", err);
+      }
+    }
+    return documents;
+  }
+
+  async function fetchPage(checkpoint: ReplicationCheckpoint | undefined, batchSize: number) {
     let query = supabase.from("notes").select("*");
     if (checkpoint) {
       query = query.or(
@@ -469,31 +507,82 @@ export function createNotesPullHandler(
       );
     }
     query = query.order("_modified", { ascending: true }).order("date", { ascending: true }).limit(batchSize);
-
     const { data, error } = await query;
     if (error) throw error;
-    const rows = data ?? [];
-    const last = rows.length > 0 ? rows[rows.length - 1] : undefined;
+    return (data ?? []) as Record<string, unknown>[];
+  }
 
-    // Per-row try/catch: a single undecryptable row (e.g. encrypted with a
-    // key that's not in this device's keyring) must not stall the whole
-    // batch nor overwrite the local doc with fake empty content. We skip
-    // bad rows but advance the checkpoint normally so newer rows still
-    // sync. The skipped row is logged and remains in Supabase intact.
+  async function outdatedCheck() {
+    const local = await getLocalNotes();
+    return (date: string, serverTime: string) => {
+      const localTime = local.get(date);
+      return localTime === undefined || Date.parse(localTime) < Date.parse(serverTime);
+    };
+  }
+
+  /** Finds notes on the server that are missing or outdated on this device. */
+  async function findSkipped(): Promise<string[]> {
+    const isOutdated = await outdatedCheck();
+    const dates: string[] = [];
+    for (let from = 0; ; from += DATE_PAGE_SIZE) {
+      const { data, error } = await supabase
+        .from("notes")
+        .select("date, updated_at")
+        .eq("_deleted", false)
+        .order("date", { ascending: true })
+        .range(from, from + DATE_PAGE_SIZE - 1);
+      if (error) throw error;
+      const rows = data ?? [];
+      for (const { date, updated_at } of rows) {
+        if (isOutdated(date, updated_at) && !seen.has(date)) dates.push(date);
+      }
+      if (rows.length < DATE_PAGE_SIZE) return dates;
+    }
+  }
+
+  /** Adds to `documents` chunk by chunk, so a failed request loses nothing. */
+  async function fetchDates(dates: string[], documents: WithDeleted<NoteDocType>[]) {
+    for (let i = 0; i < dates.length; i += FETCH_CHUNK_SIZE) {
+      const { data, error } = await supabase
+        .from("notes")
+        .select("*")
+        .in("date", dates.slice(i, i + FETCH_CHUNK_SIZE));
+      if (error) throw error;
+      const fetched = await decryptRows(data ?? []);
+      // The user may have written a note here while the server's was unreadable
+      const isOutdated = await outdatedCheck();
+      documents.push(...fetched.filter((doc) => isOutdated(doc.date, doc.updatedAt)));
+    }
+  }
+
+  return async (checkpoint: ReplicationCheckpoint | undefined, batchSize: number) => {
     const documents: WithDeleted<NoteDocType>[] = [];
-    for (const r of rows as Record<string, unknown>[]) {
+    const toRetry = [...skipped];
+    let reachedEnd = false;
+    // RxDB stops pulling when it gets fewer documents than it asked for, so
+    // keep reading until skipped rows are made up for or nothing is left.
+    while (!reachedEnd && documents.length < batchSize) {
+      const rows = await fetchPage(checkpoint, batchSize);
+      const last = rows.at(-1);
+      if (last) checkpoint = { id: last.date as string, modified: last._modified as string };
+      documents.push(...(await decryptRows(rows)));
+      reachedEnd = rows.length < batchSize;
+    }
+
+    if (reachedEnd) {
       try {
-        const doc = await pullMod(r as unknown as SupabaseNoteRow);
-        documents.push({ ...doc, _deleted: doc.isDeleted });
+        if (!comparedWithServer) toRetry.push(...(await findSkipped()));
+        // The pages above may have delivered some of them already
+        const delivered = new Set(documents.map((doc) => doc.date));
+        await fetchDates(toRetry.filter((date) => !delivered.has(date)), documents);
+        comparedWithServer = true;
       } catch (err) {
-        reportError("replication.pull", err);
+        // Regular sync must not fail with this step
+        reportError("replication.pullSkipped", err);
       }
     }
 
-    return {
-      documents,
-      checkpoint: last ? { id: last.date as string, modified: last._modified as string } : undefined,
-    };
+    return { documents, checkpoint };
   };
 }
 
@@ -695,7 +784,10 @@ export function startReplication(
     replicationIdentifier: `notes-supabase-${userId}`,
     collection: db.notes,
     pull: {
-      handler: createNotesPullHandler(supabase, pullMod),
+      handler: createNotesPullHandler(supabase, pullMod, async () => {
+        const docs = await db.notes.find().exec();
+        return new Map(docs.map((doc) => [doc.date, doc.updatedAt]));
+      }),
       stream$: new Subject<
         { checkpoint: ReplicationCheckpoint; documents: WithDeleted<NoteDocType>[] } | "RESYNC"
       >().asObservable(),
