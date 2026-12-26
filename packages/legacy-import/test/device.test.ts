@@ -249,6 +249,15 @@ describe("damaged rows are listed, and hide nothing else", () => {
     expect(journals.flatMap(({ notes }) => notes)).toHaveLength(5);
   });
 
+  it("a database that is gone since it was listed, and does not create it", async () => {
+    await installDevice(golden());
+    const listed = await indexedDB.databases();
+    vi.spyOn(indexedDB, "databases").mockResolvedValueOnce([...listed, { name: "dailynote-7" }]);
+    const { journals } = await runTest(readDevice());
+    expect(journals.flatMap(({ unreadDatabases }) => unreadDatabases)).toEqual(["dailynote-7"]);
+    expect(await indexedDB.databases()).toEqual(listed);
+  });
+
   it("says so if the browser cannot list its databases", async () => {
     await installDevice(golden());
     vi.spyOn(indexedDB, "databases").mockRejectedValue(new Error("no"));

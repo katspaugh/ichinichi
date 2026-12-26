@@ -159,6 +159,18 @@ describe("a first run", () => {
       }),
     ));
 
+  it("brings a note that is nothing but an image", () =>
+    withJournal(
+      Effect.gen(function* () {
+        const old = oldJournal({
+          notes: [oldNote(FIRST, '<div><img data-image-id="i"></div>')],
+          images: [oldImage("i", Effect.succeed(Uint8Array.of(1)))],
+        });
+        expect(yield* importJournals([old])).toMatchObject({ imported: [FIRST], newImages: 1 });
+        expect((yield* blocksOf(FIRST))?.[0]).toContain("data-image-type");
+      }),
+    ));
+
   it("skips notes without text", () =>
     withJournal(
       Effect.gen(function* () {
@@ -222,6 +234,17 @@ describe("a second run", () => {
         yield* write(FIRST, "<p>gone</p>");
         yield* importJournals([old]);
         expect(yield* blocksOf(FIRST)).toEqual(["<p>gone</p>"]);
+      }),
+    ));
+
+  it("does not delete a note because a later run finds only the device's deleted copy", () =>
+    withJournal(
+      Effect.gen(function* () {
+        const deleted = oldJournal({ notes: [oldNote(FIRST, "<p>a</p>", { isDeleted: true })] });
+        const live = oldJournal({ notes: [oldNote(FIRST, "<p>a</p>", { place: "cloud" })] });
+        yield* importJournals([deleted, live]);
+        yield* importJournals([deleted]);
+        expect(yield* blocksOf(FIRST)).toEqual(["<p>a</p>"]);
       }),
     ));
 
