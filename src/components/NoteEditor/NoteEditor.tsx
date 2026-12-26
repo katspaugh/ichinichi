@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import type { DragEvent } from "react";
 import { formatDateDisplay, getTodayString, isToday } from "../../utils/date";
 import { canEditNote } from "../../utils/noteRules";
@@ -12,7 +12,6 @@ import { useDropIndicator } from "./useDropIndicator";
 import { useShareTarget } from "../../hooks/useShareTarget";
 import { useWeatherContext } from "../../contexts/weatherContext";
 import { useNoteRepositoryContext } from "../../contexts/noteRepositoryContext";
-import type { SavedWeather } from "../../types";
 import type { DailyWeatherData } from "../../domain/weather/WeatherRepository";
 import { useDebugNoteKeyId } from "../../hooks/useDebugNoteKeyId";
 
@@ -45,7 +44,6 @@ export function NoteEditor({
   // Stored weather + backfill latch from note document via RxDB
   const {
     weather: storedWeather,
-    setWeather: setNoteWeather,
     emptyNoteDate,
   } = useNoteRepositoryContext();
 
@@ -82,19 +80,7 @@ export function NoteEditor({
   const weather = useWeatherContext();
   const { state: weatherState } = weather;
 
-  // Push live weather into note for today's notes so it gets persisted
   const liveWeather = weatherState.dailyWeather;
-  useEffect(() => {
-    if (!isToday(date) || !weatherState.showWeather || !liveWeather) return;
-    const saved: SavedWeather = {
-      icon: liveWeather.icon,
-      temperatureHigh: liveWeather.temperatureHigh,
-      temperatureLow: liveWeather.temperatureLow,
-      unit: liveWeather.unit,
-      city: liveWeather.city,
-    };
-    setNoteWeather(saved);
-  }, [date, liveWeather, weatherState.showWeather, setNoteWeather]);
 
   // Display: live weather for today, stored weather for past notes
   const displayWeather: DailyWeatherData | null = useMemo(() => {

@@ -7,6 +7,20 @@ import { ok, err } from "../../domain/result";
 import { reportError } from "../../utils/errorReporter";
 import { extractSectionTypes } from "../../utils/sectionTypes";
 
+function isSameWeather(
+  a: SavedWeather | null | undefined,
+  b: SavedWeather | null | undefined,
+): boolean {
+  if (!a || !b) return !a && !b;
+  return (
+    a.icon === b.icon &&
+    a.temperatureHigh === b.temperatureHigh &&
+    a.temperatureLow === b.temperatureLow &&
+    a.unit === b.unit &&
+    a.city === b.city
+  );
+}
+
 export class RxDBNoteRepository implements NoteRepository {
   readonly db: AppDatabase;
   constructor(db: AppDatabase) {
@@ -30,14 +44,19 @@ export class RxDBNoteRepository implements NoteRepository {
     weather?: SavedWeather | null,
   ): Promise<Result<void, RepositoryError>> {
     try {
-      await this.db.notes.upsert({
-        date,
+      const fields = {
         content,
         sectionTypes: extractSectionTypes(content),
         updatedAt: new Date().toISOString(),
         isDeleted: false,
-        weather: weather ?? null,
-      });
+        ...(weather !== undefined && { weather }),
+      };
+      const doc = await this.db.notes.findOne(date).exec();
+      if (doc) {
+        await doc.incrementalPatch(fields);
+      } else {
+        await this.db.notes.upsert({ date, weather: null, ...fields });
+      }
       return ok(undefined);
     } catch (error) {
       reportError("rxNoteRepository.save", error);
@@ -51,8 +70,8 @@ export class RxDBNoteRepository implements NoteRepository {
   ): Promise<Result<void, RepositoryError>> {
     try {
       const doc = await this.db.notes.findOne(date).exec();
-      if (doc) {
-        await doc.patch({ weather, updatedAt: new Date().toISOString() });
+      if (doc && !isSameWeather(doc.weather, weather)) {
+        await doc.incrementalPatch({ weather, updatedAt: new Date().toISOString() });
       }
       // If no doc exists yet, skip — weather will be included in the next content save
       return ok(undefined);
