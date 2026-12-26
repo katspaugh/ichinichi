@@ -28,6 +28,24 @@ const type = (node: Text, text: string) => {
 };
 const textOf = (index: number) => element.children[index].firstChild as Text;
 
+describe("adding text", () => {
+  it("puts it at the end as if the user had written it, with the caret in it", () => {
+    region.show({ blocks: [p("a")], seen: 0 });
+    region.append([p("+run"), p("<br>")]);
+    expect(edits).toEqual([
+      { before: [p("a")], after: [p("a"), p("+run"), p("<br>")], seq: expect.any(Number) },
+    ]);
+    expect(caretAt()).toEqual([element.children[2], 0]);
+  });
+
+  it("takes the place of an empty line, and is cleaned", () => {
+    element.innerHTML = "<br>";
+    region.append([`<div onclick="x()">b</div>`]);
+    expect(edits[0].after).toEqual([p("b")]);
+    expect(caretAt()).toEqual([textOf(0), 1]);
+  });
+});
+
 describe("showing a note", () => {
   it("puts its blocks on the page, sanitised", () => {
     region.show({ blocks: [p("a"), `<div onclick="x()">b</div>`, "<script>x()</script>"], seen: 0 });

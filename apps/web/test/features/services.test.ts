@@ -126,3 +126,62 @@ it("keeps the text and tries again when the device is full", () => {
     }),
   );
 });
+
+it("stores everything before the app closes its journal", () =>
+  runTest(
+    Effect.gen(function* () {
+      const disk = Context.make(RecordStore, yield* Effect.map(device, ({ store }) => store));
+      const run = Effect.gen(function* () {
+        const context = yield* Layer.build(
+          Editors.layer.pipe(
+            Layer.provideMerge(Layer.mergeAll(Notices.layer, Today.layer)),
+            Layer.provideMerge(journalLayer),
+            Layer.provide(Layer.mergeAll(Layer.succeedContext(disk), FakeCrypto.layer())),
+          ),
+        );
+        return { editors: Context.get(context, Editors), journal: Context.get(context, Journal) };
+      });
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const editor = (yield* run).editors.open(today);
+          yield* until(editor.state, (state) => state._tag === "Open");
+          yield* editor.send(edit([], [p("a")]));
+          yield* editor.send(edit([p("a")], [p("ab")], 2));
+        }),
+      );
+      expect((yield* (yield* run).journal.read(today))?.blocks).toEqual([p("ab")]);
+    }),
+  ));
+
+it("can be asked to store everything now, and names the days it could not store", () => {
+  let isFull = true;
+  const flaky = Layer.effect(
+    RecordStore,
+    Effect.map(RecordStore, (store) => ({
+      ...store,
+      writeLocal: (...args: Parameters<typeof store.writeLocal>) =>
+        Effect.suspend(() => (isFull ? Effect.fail(new StoreFull()) : store.writeLocal(...args))),
+    })),
+  ).pipe(Layer.provide(MemoryRecordStore.layer));
+  return runTest(
+    Effect.gen(function* () {
+      const context = yield* Layer.build(
+        Editors.layer.pipe(
+          Layer.provideMerge(Layer.mergeAll(Notices.layer, Today.layer)),
+          Layer.provideMerge(journalLayer),
+          Layer.provide(Layer.mergeAll(flaky, FakeCrypto.layer())),
+        ),
+      );
+      const editors = Context.get(context, Editors);
+      const editor = editors.open(today);
+      editors.open(previousDay(today) as Day);
+      yield* until(editor.state, (state) => state._tag === "Open");
+      yield* editor.send(edit([], [p("a")]));
+      expect(yield* editors.storeAll).toEqual([today]);
+      isFull = false;
+      yield* editor.send(edit([p("a")], [p("ab")], 2));
+      expect(yield* editors.storeAll).toEqual([]);
+      expect((yield* Context.get(context, Journal).read(today))?.blocks).toEqual([p("ab")]);
+    }),
+  );
+});

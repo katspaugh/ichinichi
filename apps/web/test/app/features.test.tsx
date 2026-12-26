@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { RecordStore, StoreFull } from "@ichinichi/contracts";
+import { dayFromDate, sectionTypes } from "@ichinichi/core";
 import { Journal } from "@ichinichi/journal";
 import { FakeCrypto, MemoryBlobStore, MemoryRecordStore } from "@ichinichi/testing";
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
@@ -9,6 +10,7 @@ import { features as shipped } from "../../src/app/features";
 import { start } from "../../src/app/start";
 import { useService } from "../../src/platform/runtime";
 import type { Feature } from "../../src/ui/feature";
+import { newSection } from "../../src/ui/sections";
 
 class Greeting extends Context.Service<Greeting, string>()("test/Greeting") {}
 
@@ -164,4 +166,29 @@ it("does not blame a feature's dots for a page that crashes, and lets the user t
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   await waitFor(() => screen.getByText("Nothing written on this day."));
   expect(screen.getAllByLabelText(/, fine$/).length).toBeGreaterThan(0);
+});
+
+it("lets a feature begin a section in the box for a new entry, on today only", async () => {
+  const chips: Feature = {
+    name: "chips",
+    DayExtra: ({ addToNewEntry }) => (
+      <button disabled={!addToNewEntry} onClick={() => addToNewEntry?.(newSection("run"))}>
+        run
+      </button>
+    ),
+  };
+  const today = dayFromDate(new Date());
+  const app = await run(`/?date=${today}`, [chips]);
+  fireEvent.click(await waitFor(() => screen.getByRole("button", { name: "run" })));
+  const box = screen.getByRole("textbox", { name: "New entry" });
+  expect(box.innerHTML).toBe(`<div data-section-type="run">+run</div><div><br></div>`);
+  expect(document.activeElement).toBe(box);
+  await waitFor(async () => {
+    const note = await app.runPromise(Effect.flatMap(Journal, (journal) => journal.read(today)));
+    expect(sectionTypes(note?.blocks ?? [])).toEqual(["run"]);
+  });
+  cleanup();
+  await run("/?date=01-01-2020", [chips]);
+  const button = await waitFor(() => screen.getByRole("button", { name: "run" }));
+  expect(button.hasAttribute("disabled")).toBe(true);
 });

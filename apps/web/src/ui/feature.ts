@@ -3,6 +3,7 @@ import type { Day, Note } from "@ichinichi/core";
 import type { Journal } from "@ichinichi/journal";
 import type { Layer } from "effect";
 import type { ComponentType } from "react";
+import type { Editors } from "../features/editor";
 import type { Navigation } from "../features/navigation";
 import type { Notices } from "../features/notices";
 import type { RemoteImages } from "../platform/remoteImages";
@@ -19,10 +20,21 @@ export interface DayMark {
 /** `sectionTypes` is empty for a day without a note. */
 export type MarksFor = (day: Day, sectionTypes: ReadonlyArray<string>) => ReadonlyArray<DayMark>;
 
+/**
+ * Puts HTML blocks at the end of the box for a new entry, with the caret after them,
+ * as if the user had written them. See `newSection` for one that starts a section.
+ */
+export type AddToNewEntry = (blocks: ReadonlyArray<string>) => void;
+
 export interface DayExtraProps {
   readonly day: Day;
   /** The stored note, or null if the day has none. Not drawn before that is known. */
   readonly note: Note | null;
+}
+
+export interface DayExtraBelowProps extends DayExtraProps {
+  /** Null on days without a box for a new entry, which are all except today. */
+  readonly addToNewEntry: AddToNewEntry | null;
 }
 
 /** Services that the app provides to a feature's layer. */
@@ -31,6 +43,7 @@ export type AppServices =
   | RecordStore
   | BlobStore
   | JournalCrypto
+  | Editors
   | RemoteImages
   | Today
   | Navigation
@@ -54,8 +67,8 @@ export interface Feature {
   readonly useMarks?: () => MarksFor;
   /** Beside the date of the open day. */
   readonly DayHeader?: ComponentType<DayExtraProps>;
-  /** Under the box for a new entry, or under the text of an older day. */
-  readonly DayExtra?: ComponentType<DayExtraProps>;
+  /** In the card with the box for a new entry, or under the text of an older day. */
+  readonly DayExtra?: ComponentType<DayExtraBelowProps>;
   /** Dialogs and messages above everything else. Always drawn, so it can be opened. */
   readonly Overlay?: ComponentType;
 }

@@ -1,10 +1,11 @@
 import type { Day, Note } from "@ichinichi/core";
 import { Check } from "lucide-react";
-import { useMemo, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useMemo, type KeyboardEvent, type ReactNode } from "react";
 import { useConnection, useOnShow, useVisit, useWindowEvent } from "../../platform/hooks";
 import { useActor, useService } from "../../platform/runtime";
 import { Button } from "../../ui/Button";
 import { dateOf, dayName } from "../../ui/dates";
+import type { AddToNewEntry } from "../../ui/feature";
 import { explain } from "../../ui/problems";
 import { Navigation } from "../navigation";
 import content from "./content.module.css";
@@ -23,8 +24,8 @@ type Send = (event: EditorEvent) => void;
 /** An element whose text the user edits. `region` says which part of the note it is. */
 function useText(blocks: Blocks, seen: number, region: () => Region, send: Send) {
   const value = useMemo(() => ({ blocks, seen }), [blocks, seen]);
-  return useConnection<HTMLDivElement, typeof value>(
-    (element) =>
+  return useConnection(
+    (element: HTMLDivElement) =>
       connectRegion(element, (edit) => send({ _tag: "Edited", region: region(), ...edit })),
     value,
   );
@@ -46,14 +47,15 @@ function placeCaretAtEnd(element: HTMLElement) {
   selection?.collapseToEnd();
 }
 
-function Composer({ state, send }: { readonly state: Open; readonly send: Send }) {
-  const blocks = state.composer === null ? [] : blocksOf(state.text, state.composer);
-  const connect = useText(
-    blocks,
-    state.seen,
-    () => ({ _tag: "Composer", rule: ruleFor(new Date()) }),
-    send,
-  );
+function Composer({
+  connect,
+  send,
+  children,
+}: {
+  readonly connect: (element: HTMLDivElement) => () => void;
+  readonly children: ReactNode;
+  readonly send: Send;
+}) {
   const box = useOnShow<HTMLDivElement>((element) =>
     element.querySelector<HTMLElement>("[contenteditable]")?.focus(),
   );
@@ -86,6 +88,7 @@ function Composer({ state, send }: { readonly state: Open; readonly send: Send }
       <button type="button" className={list.saveButton} onClick={finish} aria-label="Save entry">
         <Check size={18} />
       </button>
+      {children}
     </div>
   );
 }
@@ -104,7 +107,7 @@ function EntryCard({
   readonly send: Send;
 }) {
   const { id, label, blocks } = entry;
-  const connect = useText(blocks, seen, () => ({ _tag: "Entry", id }), send);
+  const [connect] = useText(blocks, seen, () => ({ _tag: "Entry", id }), send);
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const element = event.currentTarget;
     if (isSubmit(event) || event.key === "Escape") {
@@ -141,13 +144,24 @@ function Entries({
 }: {
   readonly state: Open;
   readonly send: Send;
-  readonly extras: ReactNode;
+  readonly extras: (addToNewEntry: AddToNewEntry) => ReactNode;
 }) {
+  const [connect, box] = useText(
+    useMemo(
+      () => (state.composer === null ? [] : blocksOf(state.text, state.composer)),
+      [state.text, state.composer],
+    ),
+    state.seen,
+    () => ({ _tag: "Composer", rule: ruleFor(new Date()) }),
+    send,
+  );
+  const addToNewEntry = useCallback<AddToNewEntry>((blocks) => box.current?.append(blocks), [box]);
   const entries = entriesOf(state.text).filter(({ id }) => id !== state.composer);
   return (
     <>
-      <Composer state={state} send={send} />
-      {extras}
+      <Composer connect={connect} send={send}>
+        {extras(addToNewEntry)}
+      </Composer>
       <div className={list.stack}>
         {entries.reverse().map((entry) => (
           <EntryCard
@@ -167,8 +181,8 @@ function Entries({
 /** Text that is only shown. Goes through the same cleaning as text that is edited. */
 function ReadOnlyText({ blocks }: { readonly blocks: Blocks }) {
   const value = useMemo(() => ({ blocks, seen: 0 }), [blocks]);
-  const connect = useConnection<HTMLDivElement, typeof value>(
-    (element) => connectRegion(element, () => undefined),
+  const [connect] = useConnection(
+    (element: HTMLDivElement) => connectRegion(element, () => undefined),
     value,
   );
   return (
@@ -192,7 +206,7 @@ function ClosedDay({ text }: { readonly text: Blocks }) {
 }
 
 function Page({ state, send }: { readonly state: Open; readonly send: Send }) {
-  const connect = useText(state.text, state.seen, () => ({ _tag: "Note" }), send);
+  const [connect] = useText(state.text, state.seen, () => ({ _tag: "Note" }), send);
   return (
     <div className={styles.body}>
       <div
@@ -220,7 +234,7 @@ export interface DayParts {
   /** Beside the date. */
   readonly header: (note: Note | null) => ReactNode;
   /** Under the box for a new entry, or under the text of an older day. */
-  readonly extras: (note: Note | null) => ReactNode;
+  readonly extras: (note: Note | null, addToNewEntry: AddToNewEntry | null) => ReactNode;
 }
 
 export function DayEditor({ day, header, extras }: DayParts & { readonly day: Day }) {
@@ -272,18 +286,18 @@ export function DayEditor({ day, header, extras }: DayParts & { readonly day: Da
         </div>
       )}
       {state._tag === "Open" && mode === "entries" && (
-        <Entries state={state} send={send} extras={extras(state.base)} />
+        <Entries state={state} send={send} extras={(add) => extras(state.base, add)} />
       )}
       {state._tag === "Open" && mode === "page" && (
         <>
           <Page state={state} send={send} />
-          {extras(state.base)}
+          {extras(state.base, null)}
         </>
       )}
       {state._tag === "Open" && mode === "closed" && (
         <>
           <ClosedDay text={state.text} />
-          {extras(state.base)}
+          {extras(state.base, null)}
         </>
       )}
     </div>

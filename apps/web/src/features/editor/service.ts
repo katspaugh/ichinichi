@@ -1,13 +1,14 @@
 import type { Day } from "@ichinichi/core";
 import { Journal } from "@ichinichi/journal";
 import { spawn, type Actor } from "@ichinichi/machine";
-import { Context, Effect, Layer, Stream, SubscriptionRef, type Scope } from "effect";
+import { Context, Effect, Exit, Layer, Stream, SubscriptionRef, Scope } from "effect";
 import { crashed } from "../../platform/crashed";
 import { Today } from "../../platform/today";
 import { wakes } from "../../platform/wake";
 import { Notices } from "../notices";
 import { LastWords } from "./lastWords";
 import {
+  isUnsaved,
   machine,
   unsavedOf,
   type EditorCommand,
@@ -16,6 +17,9 @@ import {
 } from "./machine";
 
 type Editor = Actor<EditorState, EditorEvent>;
+
+/** How long closing the app waits for storage that does not answer, in milliseconds. */
+const PATIENCE = 5_000;
 
 /** The editor of each day that was opened since the app started. */
 export class Editors extends Context.Service<
@@ -26,6 +30,11 @@ export class Editors extends Context.Service<
      * leaving a day never interrupts a save.
      */
     readonly open: (day: Day) => Editor;
+    /**
+     * Stores everything that was written, and waits for it. Returns the days whose
+     * text could not be stored. Closing the app's runtime waits too, for a while.
+     */
+    readonly storeAll: Effect.Effect<ReadonlyArray<Day>>;
   }
 >()("@ichinichi/web/Editors") {
   static readonly layer = Layer.effect(
@@ -35,7 +44,9 @@ export class Editors extends Context.Service<
       const notices = yield* Notices;
       const today = yield* Today;
       const lastWords = yield* LastWords;
-      const context = yield* Effect.context<Scope.Scope>();
+      // The editors must outlive the listeners below, so that saves can finish.
+      const scope = yield* Scope.make();
+      const context = Context.make(Scope.Scope, scope);
       const editors = new Map<Day, Editor>();
 
       const run = (day: Day) => (command: EditorCommand): Effect.Effect<EditorEvent | void> => {
@@ -54,6 +65,8 @@ export class Editors extends Context.Service<
             return Effect.as(Effect.sleep(command.seconds * 1000), { _tag: "RetryDue" });
           case "FinishLater":
             return Effect.as(Effect.sleep(command.seconds * 1000), { _tag: "EntryFinished" });
+          case "Answer":
+            return Effect.sync(command.answer);
           case "TellKeptBoth":
             return notices.send({ _tag: "KeptBoth", day });
           case "TellSave":
@@ -121,7 +134,32 @@ export class Editors extends Context.Service<
         yield* Effect.addFinalizer(() => Effect.sync(() => listeners.abort()));
       }
 
+      const store = Effect.fnUntraced(function* (editor: Editor) {
+        yield* Effect.callback<void>((resume) => {
+          const answer = () => resume(Effect.void);
+          Effect.runSync(editor.send({ _tag: "StoreNow", answer }));
+        });
+        const isOver = (state: EditorState) => !isUnsaved(state) || state.save._tag === "Failed";
+        yield* SubscriptionRef.changes(editor.state).pipe(Stream.filter(isOver), Stream.runHead);
+        return isUnsaved(yield* SubscriptionRef.get(editor.state));
+      });
+      const storeAll = Effect.suspend(() =>
+        Effect.forEach(
+          [...editors],
+          ([day, editor]) => Effect.map(store(editor), (isLeft) => (isLeft ? [day] : [])),
+          { concurrency: "unbounded" },
+        ),
+      ).pipe(Effect.map((days) => days.flat()));
+      yield* Effect.addFinalizer(() =>
+        storeAll.pipe(
+          Effect.timeoutOption(PATIENCE),
+          Effect.andThen(Effect.sync(keepUnsaved)),
+          Effect.andThen(Scope.close(scope, Exit.void)),
+        ),
+      );
+
       return Editors.of({
+        storeAll,
         open: (day) => {
           const known = editors.get(day);
           if (known) return known;

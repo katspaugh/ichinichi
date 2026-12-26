@@ -18,6 +18,8 @@ export interface RegionValue {
 
 export interface Region {
   readonly show: (value: RegionValue) => void;
+  /** Adds to the end what the user would else have typed, and puts the caret there. */
+  readonly append: (blocks: Blocks) => void;
   readonly disconnect: () => void;
 }
 
@@ -282,6 +284,15 @@ export function connectRegion(element: HTMLElement, onEdit: (edit: RegionEdit) =
     show: (value) => {
       latest = value;
       update();
+    },
+    append: (blocks) => {
+      if (isBlank(read(element))) element.replaceChildren();
+      else wrapLooseText(element);
+      element.append(sanitize(blocks.join("")));
+      element.focus();
+      const last = element.lastChild;
+      if (last) getSelection()?.collapse(...placeAfter(last, last.textContent?.length ?? 0));
+      edited();
     },
     disconnect: () => listeners.abort(),
   };
