@@ -23,7 +23,17 @@ export interface Region {
 /** The stored form of a block on the page, valid while the page still shows `html`. */
 const origins = new WeakMap<Node, { readonly html: string; readonly block: string }>();
 let edits = 0;
-/** Marks what is dragged from this page. Another page cannot know the current value. */
+/** Not every browser does this by itself. */
+const formats: Readonly<Record<string, string>> = { b: "bold", i: "italic", u: "underline" };
+
+function format(event: KeyboardEvent) {
+  const command = formats[event.key.toLowerCase()];
+  if (!command || event.shiftKey || event.altKey || !(event.metaKey || event.ctrlKey)) return;
+  event.preventDefault();
+  document.execCommand(command);
+}
+
+/** Marks text dragged out of a note, which is clean. No other page can know the value. */
 const OWN_DRAG = "application/x-ichinichi-drag";
 let ownDrag = "";
 
@@ -241,7 +251,7 @@ export function connectRegion(element: HTMLElement, onEdit: (edit: RegionEdit) =
     if (insert) insert();
   };
   const drop = (event: DragEvent) => {
-    // The browser moves text within the page itself. It was cleaned before.
+    // The browser itself moves text from one place in the notes to another.
     const { dataTransfer } = event;
     const isOwn = ownDrag !== "" && dataTransfer?.getData(OWN_DRAG) === ownDrag;
     if (isOwn && !dataTransfer.files.length) return;
@@ -255,9 +265,10 @@ export function connectRegion(element: HTMLElement, onEdit: (edit: RegionEdit) =
 
   markEmpty();
   element.addEventListener("input", edited, { signal });
+  element.addEventListener("keydown", format, { signal });
   element.addEventListener("paste", paste, { signal });
   element.addEventListener("drop", drop, { signal });
-  document.addEventListener("dragstart", markOwnDrag, { signal });
+  element.addEventListener("dragstart", markOwnDrag, { signal });
   element.addEventListener("compositionstart", () => void (isComposing = true), { signal });
   element.addEventListener(
     "compositionend",
