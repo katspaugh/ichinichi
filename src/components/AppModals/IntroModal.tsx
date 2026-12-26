@@ -24,9 +24,9 @@ export function IntroModal({
         </p>
         <IntroPreview />
         <ul className={styles.introList}>
-          <li>Your notes are encrypted on this device before storage.</li>
+          <li>Your notes are stored on this device, without encryption.</li>
           {onSetupSync && (
-            <li>Sync is optional and keeps encrypted backups in the cloud.</li>
+            <li>Sync is optional. Notes are encrypted before they are uploaded.</li>
           )}
         </ul>
         <div className={styles.choices}>

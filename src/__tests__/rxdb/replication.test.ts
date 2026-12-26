@@ -204,7 +204,9 @@ describe("createNotesPullHandler", () => {
     const chain = {
       select: () => chain,
       or: () => chain,
+      eq: () => chain,
       order: () => chain,
+      range: () => Promise.resolve({ data: [], error: null }),
       limit: () => Promise.resolve({ data: rows, error: null }),
     };
     return { from: () => chain } as unknown as Parameters<
@@ -253,6 +255,7 @@ describe("createNotesPullHandler", () => {
     const handler = createNotesPullHandler(
       fakeSupabase(rows),
       pull as (row: SupabaseNoteRow) => Promise<NoteDocType>,
+      async () => new Map(),
     );
     const result = await handler(undefined, 100);
 
