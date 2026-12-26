@@ -1,7 +1,7 @@
 import { replicateRxCollection, RxReplicationState } from "rxdb/plugins/replication";
 import type { RxReplicationWriteToMasterRow, WithDeleted } from "rxdb";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { Subject } from "rxjs";
+import { Subject, type Observable } from "rxjs";
 import type { AppDatabase } from "./database";
 import type { NoteDocType, ImageDocType } from "./schemas";
 import type { EncryptedNote } from "../../domain/crypto/noteCrypto";
@@ -11,6 +11,7 @@ import type { Result } from "../../domain/result";
 import { reportError } from "../../utils/errorReporter";
 import { parseEncryptedBlobRecord, parseSupabaseNoteRow, parseSupabaseImageRow } from "../parsers";
 import { bytesToBase64 } from "../cryptoUtils";
+import { createUnsentNotes, type UnsentNotes } from "../unsentNotes";
 import { extractSectionTypes } from "../../utils/sectionTypes";
 
 export interface ReplicationCrypto {
@@ -390,6 +391,8 @@ export function createRemoteBlobFetcher(
 export interface ReplicationHandle {
   notes: RxReplicationState<NoteDocType, ReplicationCheckpoint>;
   images: RxReplicationState<ImageDocType, ReplicationCheckpoint> | null;
+  /** Number of notes that are only on this device, see UnsentNotes. */
+  unsentCount$: Observable<number>;
   cancel(): void;
 }
 
@@ -474,6 +477,7 @@ export function createNotesPullHandler(
   pullMod: (row: SupabaseNoteRow) => Promise<NoteDocType>,
   /** updatedAt of every local note, by date. */
   getLocalNotes: () => Promise<Map<string, string>>,
+  unsent: UnsentNotes,
 ) {
   const seen = new Set<string>();
   // Dates still to fetch. A key can arrive while replication is running, so
@@ -489,10 +493,14 @@ export function createNotesPullHandler(
       seen.add(date);
       try {
         const doc = await pullMod(r as unknown as SupabaseNoteRow);
-        documents.push({ ...doc, _deleted: doc.isDeleted });
         skipped.delete(date);
+        // RxDB would replace the local text, which exists nowhere else
+        if (!unsent.has(date)) documents.push({ ...doc, _deleted: doc.isDeleted });
       } catch (err) {
         skipped.add(date);
+        // An accepted upload would have given the server the local time
+        const localTime = (await getLocalNotes()).get(date);
+        if (localTime && Date.parse(localTime) > Date.parse(r.updated_at as string)) unsent.add(date);
         if (!isRetry) reportError("replication.pull", err);
       }
     }
@@ -586,19 +594,36 @@ export function createNotesPullHandler(
   };
 }
 
-function createNotesPushHandler(
+export function createNotesPushHandler(
   supabase: SupabaseClient,
   pushMod: (doc: NoteDocType) => Promise<SupabaseNoteRow>,
   pullMod: (row: SupabaseNoteRow) => Promise<NoteDocType>,
   userId: string,
+  unsent: UnsentNotes,
 ) {
-  async function fetchConflict(date: string): Promise<WithDeleted<NoteDocType> | null> {
+  async function insert(row: Record<string, unknown>) {
+    const { error } = await supabase.from("notes").insert(row);
+    if (error) throw error;
+  }
+
+  /** The server has another version. Returns it, or null if there is no conflict to resolve. */
+  async function fetchConflict(row: Record<string, unknown>): Promise<WithDeleted<NoteDocType> | null> {
+    const date = row.date as string;
     const { data, error } = await supabase.from("notes").select("*").eq("date", date).limit(1);
-    if (error || !data || data.length === 0) return null;
+    // RxDB takes a note without a reported conflict for uploaded, so fail instead
+    if (error) throw error;
+    if (!data || data.length === 0) {
+      await insert(row);
+      unsent.remove(date);
+      return null;
+    }
     try {
       const doc = await pullMod(data[0] as unknown as SupabaseNoteRow);
+      unsent.remove(date);
       return { ...doc, _deleted: doc.isDeleted };
     } catch (err) {
+      // Failing here would hold up every other note for as long as the key is missing
+      unsent.add(date);
       reportError("replication.push.fetchConflict", err);
       return null;
     }
@@ -614,9 +639,11 @@ function createNotesPushHandler(
         const { error } = await supabase.from("notes").insert(supaRow);
         if (error) {
           if (error.code === "23505") {
-            const c = await fetchConflict(supaRow.date as string);
+            const c = await fetchConflict(supaRow);
             if (c) conflicts.push(c);
           } else { throw error; }
+        } else {
+          unsent.remove(supaRow.date as string);
         }
       } else {
         // Optimistic concurrency: compare on updated_at (deterministic plaintext
@@ -632,8 +659,10 @@ function createNotesPushHandler(
           .select();
         if (error) throw error;
         if (!data || data.length === 0) {
-          const c = await fetchConflict(supaRow.date as string);
+          const c = await fetchConflict(supaRow);
           if (c) conflicts.push(c);
+        } else {
+          unsent.remove(supaRow.date as string);
         }
       }
     }));
@@ -732,7 +761,8 @@ function setupRealtime<DocType>(
   tableName: string,
   primaryKey: string,
   repl: RxReplicationState<DocType, ReplicationCheckpoint>,
-  toDoc: (row: Record<string, unknown>) => Promise<WithDeleted<DocType>>,
+  /** Returns null to ignore the event. */
+  toDoc: (row: Record<string, unknown>) => Promise<WithDeleted<DocType> | null>,
 ) {
   return supabase
     .channel(`realtime:${tableName}`)
@@ -741,6 +771,7 @@ function setupRealtime<DocType>(
       const row = payload.new as Record<string, unknown>;
       void toDoc(row)
         .then((doc) => {
+          if (!doc) return;
           repl.emitEvent({
             checkpoint: { id: row[primaryKey] as string, modified: row._modified as string },
             documents: [doc],
@@ -779,6 +810,7 @@ export function startReplication(
 ): ReplicationHandle {
   const pushMod = createPushModifier(crypto);
   const pullMod = createPullModifier(crypto);
+  const unsent = createUnsentNotes(userId);
 
   const notesReplication = replicateRxCollection<NoteDocType, ReplicationCheckpoint>({
     replicationIdentifier: `notes-supabase-${userId}`,
@@ -787,19 +819,19 @@ export function startReplication(
       handler: createNotesPullHandler(supabase, pullMod, async () => {
         const docs = await db.notes.find().exec();
         return new Map(docs.map((doc) => [doc.date, doc.updatedAt]));
-      }),
+      }, unsent),
       stream$: new Subject<
         { checkpoint: ReplicationCheckpoint; documents: WithDeleted<NoteDocType>[] } | "RESYNC"
       >().asObservable(),
     },
     push: {
-      handler: createNotesPushHandler(supabase, pushMod, pullMod, userId),
+      handler: createNotesPushHandler(supabase, pushMod, pullMod, userId, unsent),
     },
   });
 
   const notesSub = setupRealtime(supabase, "notes", "date", notesReplication, async (row) => {
     const doc = await pullMod(row as unknown as SupabaseNoteRow);
-    return { ...doc, _deleted: doc.isDeleted };
+    return unsent.has(doc.date) ? null : { ...doc, _deleted: doc.isDeleted };
   });
 
   // --- Image replication ---
@@ -850,6 +882,7 @@ export function startReplication(
   return {
     notes: notesReplication,
     images: imagesReplication,
+    unsentCount$: unsent.count$,
     cancel() {
       void notesReplication.cancel();
       notesSub.unsubscribe();

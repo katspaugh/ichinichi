@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
+import { combineLatest } from "rxjs";
 import type { RepositoryError } from "../domain/errors";
 import type { NoteRepository } from "../storage/noteRepository";
 import type { ImageRepository } from "../storage/imageRepository";
@@ -317,6 +318,8 @@ export function noteRepoReducer(
 // broken migration ran.
 const LEGACY_MIGRATED_KEY = "ichinichi_legacy_migrated_v2";
 const SAVE_DEBOUNCE_MS = 500;
+const UNSENT_NOTES_MESSAGE =
+  "Some notes are only on this device. The cloud has other versions of them that can't be decrypted here.";
 
 export function useNoteRepository({
   mode,
@@ -435,11 +438,16 @@ export function useNoteRepository({
     // Track last emitted status to avoid redundant dispatches that cause re-renders
     let lastStatus: SyncStatus | null = null;
 
-    subs.push(handle.notes.active$.subscribe((active) => {
-      const next = active ? SyncStatus.Syncing : SyncStatus.Synced;
+    subs.push(combineLatest([handle.notes.active$, handle.unsentCount$]).subscribe(([active, unsentCount]) => {
+      const finished = unsentCount > 0 ? SyncStatus.Error : SyncStatus.Synced;
+      const next = active ? SyncStatus.Syncing : finished;
       if (next !== lastStatus) {
         lastStatus = next;
-        dispatch({ type: "SYNC_STATUS", status: next });
+        dispatch({
+          type: "SYNC_STATUS",
+          status: next,
+          error: next === SyncStatus.Error ? UNSENT_NOTES_MESSAGE : undefined,
+        });
       }
     }));
 
