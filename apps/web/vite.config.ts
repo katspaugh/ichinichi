@@ -2,8 +2,8 @@ import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 
 /**
- * The dev server starts from the test harness, which has fake encryption and a
- * banner that says so. A build never runs this, so it cannot contain the fakes.
+ * The dev server starts from the test harness: the real app, with handles for the
+ * browser tests and a database of its own. A build never contains it.
  */
 const harness: Plugin = {
   name: "ichinichi-harness",
@@ -18,4 +18,5 @@ export default defineConfig({
   root: import.meta.dirname,
   plugins: [react(), harness],
   server: { host: "127.0.0.1", port: 5174, strictPort: true },
+  preview: { host: "127.0.0.1", port: 5175, strictPort: true },
 });

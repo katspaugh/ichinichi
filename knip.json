@@ -26,6 +26,15 @@
       "project": [
         "{src,test}/**/*.{ts,tsx}"
       ]
+    },
+    "packages/store": {
+      "entry": [
+        "test/**/*.test.ts",
+        "test/browser/{vitest.config,writer,reader,filler,*.browser}.ts"
+      ],
+      "project": [
+        "{src,test}/**/*.ts"
+      ]
     }
   },
   "ignoreDependencies": [

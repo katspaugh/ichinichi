@@ -1,10 +1,5 @@
 import { composer, expect, open, stored, test, TODAY, YESTERDAY } from "./app";
 
-test("says that the development version does not encrypt", async ({ page }) => {
-  await open(page);
-  await expect(page.getByTestId("not-encrypted")).toBeVisible();
-});
-
 test("opens days and years, and goes back and forward", async ({ page }) => {
   await open(page);
   await expect(page.getByText("2026", { exact: true })).toBeVisible();
@@ -67,10 +62,7 @@ test("introduces itself once", async ({ page }) => {
     sessionStorage.setItem("again", "1");
   });
   await open(page);
-  const welcome = page.getByRole("dialog", { name: "Welcome to Ichinichi" });
-  await expect(welcome).toBeVisible();
-  // The development version does not encrypt, so it must not claim to.
-  await expect(welcome).not.toContainText(/encrypt/i);
+  await expect(page.getByRole("dialog", { name: "Welcome to Ichinichi" })).toBeVisible();
   await page.getByRole("button", { name: "Get started" }).click();
   await open(page);
   await expect(page.getByRole("button", { name: "Open settings" })).toBeVisible();

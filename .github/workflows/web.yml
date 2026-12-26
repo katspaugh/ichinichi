@@ -35,8 +35,8 @@ jobs:
       - name: Build
         run: yarn workspace @ichinichi/web build
 
-      - name: The build contains no fake encryption
-        run: "! grep -rlE 'test-key|NOT encrypted' apps/web/dist"
+      - name: The build contains no fake encryption and no test harness
+        run: "! grep -rlE 'test-key|writeElsewhere' apps/web/dist"
 
       - name: Install the browser
         run: yarn workspace @ichinichi/web playwright install --with-deps chromium

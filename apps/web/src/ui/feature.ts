@@ -1,4 +1,4 @@
-import type { JournalCrypto, RecordStore, StoreError } from "@ichinichi/contracts";
+import type { BlobStore, JournalCrypto, RecordStore, StoreError } from "@ichinichi/contracts";
 import type { Day, Note } from "@ichinichi/core";
 import type { Journal } from "@ichinichi/journal";
 import type { Layer } from "effect";
@@ -25,7 +25,14 @@ export interface DayExtraProps {
 }
 
 /** Services that the app provides to a feature's layer. */
-export type AppServices = Journal | RecordStore | JournalCrypto | Today | Navigation | Notices;
+export type AppServices =
+  | Journal
+  | RecordStore
+  | BlobStore
+  | JournalCrypto
+  | Today
+  | Navigation
+  | Notices;
 
 /**
  * What a feature adds to the app. Everything is optional. Each part is drawn in

@@ -69,7 +69,9 @@ export class LastWords extends Context.Service<
       const crypto = yield* JournalCrypto;
       const notices = yield* Notices;
       const recordId = yield* crypto.recordIdFor("last-words");
-      const own = PREFIX + (yield* crypto.randomId);
+      // The id differs between journals, and their words must not mix.
+      const prefix = `${PREFIX}${recordId}:`;
+      const own = prefix + (yield* crypto.randomId);
       const key = randomBytes(32);
       const secret = yield* crypto.seal(recordId, Base64.encode(key));
 
@@ -93,7 +95,7 @@ export class LastWords extends Context.Service<
         Effect.forkScoped({ startImmediately: true }),
       );
       yield* Effect.forEach(
-        settingsWith(PREFIX),
+        settingsWith(prefix),
         (item) =>
           Effect.acquireUseRelease(
             lock(item),

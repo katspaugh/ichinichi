@@ -373,3 +373,17 @@ test("a word dragged within a note moves", async ({ page }) => {
   await expect(text).toHaveText(/^\s*stays\s*moved\s*$/);
   await stored(page, YESTERDAY, "stays");
 });
+
+test("keeps the text on screen when a newer version took over the storage", async ({ page }) => {
+  await open(page, `/?date=${TODAY}`);
+  await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const request = indexedDB.open("sealed-journal/dev", 99);
+        request.onsuccess = resolve;
+      }),
+  );
+  await composer(page).pressSequentially("still here");
+  await expect(page.getByText(/newer version of the app/)).toBeVisible();
+  await expect(composer(page)).toHaveText("still here");
+});

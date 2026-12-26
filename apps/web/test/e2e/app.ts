@@ -2,6 +2,8 @@ import { expect, test as base, type Page } from "@playwright/test";
 
 /** Noon on a Saturday, so that no test runs over midnight by accident. */
 export const NOW = new Date("2026-12-26T12:00:00+01:00");
+/** Where the built app is served. It has no harness. */
+export const BUILT = "http://127.0.0.1:5175";
 export const TODAY = "26-12-2026";
 export const YESTERDAY = "25-12-2026";
 

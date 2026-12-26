@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { RecordStore, StoreFull } from "@ichinichi/contracts";
 import { Journal } from "@ichinichi/journal";
-import { FakeCrypto, MemoryRecordStore } from "@ichinichi/testing";
+import { FakeCrypto, MemoryBlobStore, MemoryRecordStore } from "@ichinichi/testing";
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { Context, Effect, Layer } from "effect";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -39,7 +39,8 @@ const run = async (
   const root = document.createElement("div");
   document.body.replaceChildren(root);
   await act(async () => {
-    runtime = await start(root, Layer.mergeAll(store, FakeCrypto.layer()), features);
+    const storage = Layer.mergeAll(store, MemoryBlobStore.layer, FakeCrypto.layer());
+    runtime = await start(root, storage, features);
   });
   return runtime as NonNullable<typeof runtime>;
 };

@@ -1,6 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 
-/** Runs against the dev server, which has fake encryption and a real IndexedDB. */
+/** Runs against the dev server, which has the test harness, and a built app. */
 export default defineConfig({
   testDir: "test/e2e",
   testMatch: "*.spec.ts",
@@ -18,10 +18,8 @@ export default defineConfig({
     locale: "en-US",
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
-  webServer: {
-    command: "yarn dev",
-    url: "http://127.0.0.1:5174",
-    reuseExistingServer: !process.env.CI,
-    timeout: 30_000,
-  },
+  webServer: [
+    { command: "yarn dev", url: "http://127.0.0.1:5174" },
+    { command: "yarn build && yarn preview", url: "http://127.0.0.1:5175" },
+  ].map((server) => ({ ...server, reuseExistingServer: !process.env.CI, timeout: 60_000 })),
 });

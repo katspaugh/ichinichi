@@ -18,3 +18,17 @@
   flex-direction: column;
   gap: var(--spacing-sm);
 }
+
+.introList {
+  margin: 0 0 var(--spacing-lg);
+  padding-left: var(--spacing-lg);
+  color: var(--color-text-muted);
+}
+
+.introList li {
+  margin-bottom: var(--spacing-xs);
+}
+
+.introList li:last-child {
+  margin-bottom: 0;
+}

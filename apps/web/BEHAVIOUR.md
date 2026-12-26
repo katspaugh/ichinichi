@@ -40,7 +40,7 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
       snap while scrolling.
 - [x] Clearing a note removes its dot. *(Broken today: `tests/note-editing.spec.ts`
       expects this to fail.)*
-- [ ] Coloured dots for pinned habits. [Task 7]
+- [ ] Coloured dots for pinned habits. [Task 7, the place for them is there]
 - [ ] Calendar drawn into the HTML at build time, before scripts load. [Task 9]
 
 ## Addresses and navigation
@@ -85,9 +85,10 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
       it only in the page until the entry is finished, so a crash loses it. An
       entry's time is therefore when writing began, and hiding the page no longer
       needs to empty the box.
-- [x] **Differs:** if midnight passes while something is being written, the layout stays
-      until that entry is finished, the caret leaves the text, or ten minutes pass
-      without a key. Then the day becomes free-form, like any yesterday.
+- [x] **Differs:** if midnight passes while something is being written, the layout stays.
+      Text in the box for a new entry keeps it until that entry is finished, or ten
+      minutes pass without a key. Other text keeps it until the caret leaves it. Then
+      the day becomes free-form, like any yesterday.
 - [x] **Differs:** Escape leaves an entry and keeps its text. Today it leaves the text
       on screen but does not save it.
 - [ ] Deleted notes with a Restore button. [Task 4b, with `Journal.removed`]
@@ -131,8 +132,9 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
 - [x] There is no save button for the note. **Differs:** a save starts at once, not
       after half a second. One save runs at a time, and later typing goes into the next.
 - [x] Leaving a day or hiding the page does not lose the last words.
-- [x] **Differs:** if the page is closed within the few milliseconds that storing takes,
-      the browser asks first. Phones do not ask, so there the last letters can be lost.
+- [x] **Differs:** if the page goes away within the few milliseconds that storing takes,
+      or while storing fails, the unsaved text is kept in `localStorage`, encrypted.
+      The next start stores it. If that is full too, the browser asks before closing.
 - [x] Editing text keeps the day's weather. *(Listed as a bug by the revamp stream.)*
 - [x] A note that cannot be read says so, cannot be overwritten, and is tried again when
       it changes. *(Rows that cannot be decrypted are skipped for good today.)*
@@ -148,8 +150,8 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
 - [x] Themes: system, light, dark. The choice is applied before the first paint.
 - [x] Settings slide in from the menu button and close with Escape, the cross, or a
       click outside.
-- [x] Week start, privacy policy, about, and the version, which links to its commit.
-      **Differs:** privacy policy and about open the website instead of a dialog.
+- [x] Week start.
+- [ ] Privacy policy, about, and the version, which links to its commit. [Task 8]
 - [x] The first visit without parameters shows an introduction once. It fills the
       screen on phones.
 - [ ] The introduction's small preview of a calendar and a note. [Task 4b]
@@ -157,6 +159,8 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
 - [ ] On iPhones it stays in place above the keyboard. [Task 4b]
 - [x] A crash in one part shows a message there, with a way to try again.
 - [x] Preferences keep their current names in `localStorage`. They hold no note text.
+- [x] **Differs:** notes are encrypted before they are stored on the device. The first
+      start makes the keys, which cannot be copied out of the browser.
 - [ ] Weather, location and temperature unit. [Task 8]
 - [ ] Pinned habits, streaks and habit chips. [Task 7]
 - [ ] Search (Cmd/Ctrl+K), tags and on-device auto tags. [Task 7]

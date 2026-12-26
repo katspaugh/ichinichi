@@ -1,17 +1,12 @@
-import { StoreUnavailable } from "@ichinichi/contracts";
-import { Effect, Layer } from "effect";
 import { features } from "./app/features";
-import type { StorageLayer } from "./app/layer";
 import { start } from "./app/start";
+import { openStorage } from "./app/storage";
 
 /**
- * Until `@ichinichi/store` and `@ichinichi/crypto` are merged there is nowhere
- * safe to keep notes, so a build says that it cannot start. `yarn dev` uses the
- * test harness instead.
+ * Which journal is open. A database holds one journal, so another one needs a
+ * name of its own. This is the only place that chooses. [Task 5 decides it]
  */
-const storage: StorageLayer = Layer.unwrap(
-  Effect.fail(new StoreUnavailable({ cause: "No storage in this build yet" })),
-);
+const JOURNAL = "local";
 
 const element = document.getElementById("root");
-if (element) void start(element, storage, features);
+if (element) void start(element, openStorage(JOURNAL), features);

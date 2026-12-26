@@ -1,11 +1,11 @@
-import { JournalId, RecordStore } from "@ichinichi/contracts";
+import { JournalCrypto, JournalId, RecordStore, StoreFull } from "@ichinichi/contracts";
 import { parseDay, type Day, type Note } from "@ichinichi/core";
 import { Journal, layer as journalLayer, type NoteChange } from "@ichinichi/journal";
-import { FakeCrypto, makeMemoryServer, MemoryRecordStore, syncOnce } from "@ichinichi/testing";
-import { Effect, Layer, ManagedRuntime } from "effect";
+import { makeMemoryServer, MemoryRecordStore, syncOnce } from "@ichinichi/testing";
+import { Effect, Layer, ManagedRuntime, Stream } from "effect";
 import { features } from "../../src/app/features";
 import { start } from "../../src/app/start";
-import { layer as storeLayer, trouble } from "./store";
+import { openStorage } from "../../src/app/storage";
 
 declare global {
   interface Window {
@@ -25,21 +25,42 @@ declare global {
   }
 }
 
-const banner = document.createElement("div");
-banner.textContent = "Development version: notes are NOT encrypted";
-banner.dataset.testid = "not-encrypted";
-banner.style.cssText =
-  "position:fixed;bottom:0;left:0;padding:2px 8px;background:#b91c1c;color:#fff;font-size:11px;z-index:9999;pointer-events:none";
-document.body.append(banner);
+const trouble = { isDeaf: false, isFull: false };
+const orFull = <A, E>(write: Effect.Effect<A, E>): Effect.Effect<A, E | StoreFull> =>
+  Effect.suspend((): Effect.Effect<A, E | StoreFull> =>
+    trouble.isFull ? Effect.fail(new StoreFull()) : write,
+  );
+/** The app's own storage, except for the trouble that a test asks for. */
+const storage = Layer.effect(
+  RecordStore,
+  Effect.map(RecordStore, (store) =>
+    RecordStore.of({
+      ...store,
+      writeLocal: (...args) => orFull(store.writeLocal(...args)),
+      absorbIncoming: (...args) => orFull(store.absorbIncoming(...args)),
+      changes: Stream.filter(store.changes, () => !trouble.isDeaf),
+    }),
+  ),
+).pipe(Layer.provideMerge(openStorage("dev")));
 
-const storage = Layer.mergeAll(storeLayer("ichinichi-harness"), FakeCrypto.layer());
 const element = document.getElementById("root") as HTMLElement;
 const runtime = await start(element, storage, features);
 
+/** A second device with the same keys. */
 const other = ManagedRuntime.make(
-  journalLayer.pipe(Layer.provideMerge(Layer.mergeAll(MemoryRecordStore.layer, FakeCrypto.layer()))),
+  journalLayer.pipe(
+    Layer.provideMerge(
+      Layer.mergeAll(
+        MemoryRecordStore.layer,
+        Layer.effect(
+          JournalCrypto,
+          Effect.promise(() => runtime.runPromise(Effect.map(JournalCrypto, (crypto) => crypto))),
+        ),
+      ),
+    ),
+  ),
 );
-const server = await other.runPromise(makeMemoryServer);
+const server = await Effect.runPromise(makeMemoryServer);
 const sync = Effect.gen(function* () {
   const [store, journal] = [yield* RecordStore, yield* Journal];
   yield* syncOnce(store, server.remote, JournalId.make("harness"));
