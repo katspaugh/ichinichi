@@ -199,7 +199,7 @@ random 256-bit journal key --HKDF--> note key, id key, blob key
   This protects copied files, not an unlocked browser profile.
 
 **Turning sync on** is a fixed sequence: choose a password that passes the
-check, see the recovery key, save it, type part of it back, then sync starts. The
+check, see the recovery key, save it, type it back, then sync starts. The
 sync engine takes a `SyncPermit` that only the confirmation step can create.
 Required wording, before confirmation and on the reset screen:
 
