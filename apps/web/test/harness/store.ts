@@ -61,7 +61,12 @@ export const layer = (name: string) =>
 
       const database = yield* Effect.acquireRelease(
         Effect.callback<IDBDatabase, StoreError>((resume) => {
-          const request = indexedDB.open(name, 1);
+          let request: IDBOpenDBRequest;
+          try {
+            request = indexedDB.open(name, 1);
+          } catch (cause) {
+            return resume(Effect.fail(failure(cause)));
+          }
           request.onupgradeneeded = () => {
             request.result.createObjectStore("records", { keyPath: "recordId" });
             request.result.createObjectStore("meta");

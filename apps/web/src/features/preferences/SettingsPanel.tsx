@@ -60,6 +60,8 @@ function Appearance() {
   );
 }
 
+const commit = typeof __COMMIT_HASH__ === "undefined" ? "unknown" : __COMMIT_HASH__;
+
 function Links() {
   const link = { target: "_blank", rel: "noopener noreferrer", className: styles.linkRow };
   return (
@@ -78,13 +80,13 @@ function Links() {
         </span>
         <ChevronRight className={styles.linkChevron} />
       </a>
-      <a href={`https://github.com/katspaugh/ichinichi/commit/${__COMMIT_HASH__}`} {...link}>
+      <a href={`https://github.com/katspaugh/ichinichi/commit/${commit}`} {...link}>
         <span className={styles.linkLeft}>
           <GitBranch className={styles.linkIcon} />
           Version
         </span>
         <span className={styles.linkRight}>
-          <span className={styles.hash}>{__COMMIT_HASH__}</span>
+          <span className={styles.hash}>{commit}</span>
           <ExternalLink className={styles.externalIcon} />
         </span>
       </a>

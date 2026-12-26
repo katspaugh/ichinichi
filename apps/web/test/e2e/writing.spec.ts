@@ -1,0 +1,221 @@
+import type { Page } from "@playwright/test";
+import { composer, entries, expect, open, stored, test, TODAY, YESTERDAY } from "./app";
+
+const p = (text: string) => `<div>${text}</div>`;
+
+/**
+ * Reloads within a millisecond of the last key. Text that is not stored by then
+ * must make the browser ask, and staying must let it be stored.
+ */
+async function reloadAtOnce(page: Page) {
+  let wasAsked = false;
+  page.once("dialog", (dialog) => {
+    wasAsked = true;
+    void dialog.dismiss();
+  });
+  await page.evaluate(() => {
+    Object.assign(window, { isOldPage: true });
+    location.reload();
+  });
+  const isNewPage = () => page.evaluate(() => !("isOldPage" in window)).catch(() => false);
+  await expect.poll(async () => wasAsked || (await isNewPage())).toBe(true);
+  if (wasAsked) {
+    page.once("dialog", () => expect("asked again").toBe("saved while the user stayed"));
+    await page.waitForTimeout(100);
+    await page.reload();
+  }
+}
+
+test("typing survives an immediate reload", async ({ page }) => {
+  await open(page, `/?date=${TODAY}`);
+  await composer(page).pressSequentially("Hello there");
+  await reloadAtOnce(page);
+  await expect(entries(page)).toHaveText("Hello there");
+});
+
+test("text of an older day survives an immediate reload", async ({ page }) => {
+  await open(page, `/?date=${YESTERDAY}`);
+  await page.getByRole("textbox", { name: "Note" }).pressSequentially("Late words");
+  await reloadAtOnce(page);
+  await expect(page.getByRole("textbox", { name: "Note" })).toHaveText("Late words");
+});
+
+test("a reload a moment after typing asks nothing and loses nothing", async ({ page }) => {
+  let questions = 0;
+  page.on("dialog", (dialog) => {
+    questions++;
+    void dialog.accept();
+  });
+  await open(page, `/?date=${TODAY}`);
+  await composer(page).pressSequentially("Hello there", { delay: 20 });
+  await page.waitForTimeout(100);
+  await page.reload();
+  await expect(entries(page)).toHaveText("Hello there");
+  expect(questions).toBe(0);
+});
+
+test("finishes an entry, empties the box, and lists the newest first", async ({ page }) => {
+  await open(page, `/?date=${TODAY}`);
+  await composer(page).pressSequentially("first");
+  await composer(page).press("ControlOrMeta+Enter");
+  await expect(composer(page)).toHaveText("");
+  await page.clock.fastForward(60_000);
+  await composer(page).pressSequentially("second");
+  await page.getByRole("button", { name: "Save entry" }).click();
+  await expect(entries(page)).toHaveText(["second", "first"]);
+  await expect(page.getByText("12:01 PM")).toBeVisible();
+});
+
+test("a lone Backspace removes an emptied entry", async ({ page }) => {
+  await open(page, `/?date=${TODAY}`);
+  for (const text of ["one", "two"]) {
+    await composer(page).pressSequentially(text);
+    await composer(page).press("ControlOrMeta+Enter");
+    await expect(entries(page).first()).toHaveText(text);
+    await page.clock.fastForward(1000);
+  }
+  const newest = entries(page).first();
+  await newest.press("ControlOrMeta+a");
+  await newest.press("Backspace");
+  await newest.press("Backspace");
+  await expect(entries(page)).toHaveText(["one"]);
+  await expect(entries(page)).toBeFocused();
+});
+
+test("clearing a note removes its mark in the calendar", async ({ page }) => {
+  await open(page, `/?date=${YESTERDAY}`);
+  const text = page.getByRole("textbox", { name: "Note" });
+  const marked = page.getByRole("button", { name: /December 25, 2026, has note/ });
+  await text.pressSequentially("soon gone");
+  await expect(marked).toBeVisible();
+  await text.press("ControlOrMeta+a");
+  await text.press("Backspace");
+  await expect(marked).toHaveCount(0);
+  await page.goto("/?year=2026");
+  await expect(page.getByRole("button", { name: "Friday, December 25, 2026" })).toBeVisible();
+  await expect(marked).toHaveCount(0);
+});
+
+test("editing text keeps the weather", async ({ page }) => {
+  await open(page);
+  const weather = { icon: "sun", temperatureHigh: 9, temperatureLow: 1, unit: "C", city: "X" } as const;
+  await page.evaluate(
+    ([day, sky]) => window.harness.write(day, { blocks: ["<div>dry</div>"], weather: sky }),
+    [YESTERDAY, weather] as const,
+  );
+  await page.goto(`/?date=${YESTERDAY}`);
+  const text = page.getByRole("textbox", { name: "Note" });
+  await expect(text).toHaveText("dry");
+  await text.press("ControlOrMeta+End");
+  await text.pressSequentially(" and cold");
+  await stored(page, YESTERDAY, "dry and cold");
+  expect((await page.evaluate((day) => window.harness.read(day), YESTERDAY))?.weather).toEqual(weather);
+});
+
+test("a change from another device keeps the caret and both texts", async ({ page }) => {
+  await open(page);
+  await page.evaluate(
+    ([day, blocks]) => window.harness.write(day, { blocks: [...blocks] }),
+    [YESTERDAY, [p("top"), p("mine"), p("bottom")]] as const,
+  );
+  await page.goto(`/?date=${YESTERDAY}`);
+  const text = page.getByRole("textbox", { name: "Note" });
+  await text.getByText("mine").click();
+  await text.press("End");
+  await page.keyboard.type(" is", { delay: 10 });
+  const elsewhere = page.evaluate(
+    (day) =>
+      window.harness.writeElsewhere(day, (blocks) => [
+        "<div>theirs</div>",
+        ...blocks.map((block) => block.replace("bottom", "bottom, changed")),
+      ]),
+    YESTERDAY,
+  );
+  await page.keyboard.type(" still being typed", { delay: 25 });
+  await elsewhere;
+  await expect(text).toContainText("bottom, changed");
+  await page.keyboard.type("!");
+  await expect(text.locator("> div")).toHaveText([
+    "theirs",
+    "top",
+    "mine is still being typed!",
+    "bottom, changed",
+  ]);
+  await stored(page, YESTERDAY, "mine is still being typed!");
+});
+
+test("two tabs on one day end up with the same text", async ({ page, context }) => {
+  await open(page, `/?date=${YESTERDAY}`);
+  await page.getByRole("textbox", { name: "Note" }).pressSequentially("from one");
+  await stored(page, YESTERDAY, "from one");
+  const other = await context.newPage();
+  await other.clock.install({ time: new Date("2026-12-26T12:00:00+01:00") });
+  await open(other, `/?date=${YESTERDAY}`);
+  const text = other.getByRole("textbox", { name: "Note" });
+  await expect(text).toHaveText("from one");
+  await text.press("ControlOrMeta+End");
+  await text.press("Enter");
+  await text.pressSequentially("from two");
+  await expect(page.getByRole("textbox", { name: "Note" }).locator("> div")).toHaveText([
+    "from one",
+    "from two",
+  ]);
+});
+
+test("at midnight the day moves on, after the entry is finished", async ({ page }) => {
+  await open(page, `/?date=${TODAY}`);
+  await composer(page).pressSequentially("nearly tomorrow");
+  await stored(page, TODAY, "nearly tomorrow");
+  await page.clock.fastForward("12:00:30");
+  // Ten idle minutes passed too, so the entry is finished and the day is yesterday.
+  await expect(page.getByRole("textbox", { name: "Note" })).toContainText("nearly tomorrow");
+  const tomorrow = page.getByRole("button", { name: /December 27, 2026/ });
+  await expect(tomorrow).toHaveAttribute("aria-current", "date");
+  await tomorrow.click();
+  await expect(composer(page)).toBeFocused();
+  await page.goBack();
+  await page.clock.fastForward("24:00:00");
+  await expect(page.getByText("Read only")).toBeVisible();
+  await expect(page.getByText("nearly tomorrow")).toBeVisible();
+});
+
+test("hostile HTML in a stored note does not run", async ({ page }) => {
+  const requests: string[] = [];
+  page.on("request", (request) => requests.push(request.url()));
+  await open(page);
+  await page.evaluate(
+    ([one, two]) => {
+      const attack =
+        `<div>safe text<img src="https://evil.example/x.png" onerror="window.hacked=1">` +
+        `<script>window.hacked=1</script><iframe srcdoc="<script>parent.hacked=1</script>"></iframe>` +
+        `<a href="javascript:window.hacked=1">link</a><svg onload="window.hacked=1"></svg></div>`;
+      return Promise.all(
+        [one, two].map((day) => window.harness.write(day, { blocks: [attack, attack] })),
+      );
+    },
+    [TODAY, "01-10-2026"] as const,
+  );
+  for (const day of [TODAY, "01-10-2026"]) {
+    await page.goto(`/?date=${day}`);
+    await expect(page.getByText("safe text").first()).toBeVisible();
+    const link = page.getByText("link", { exact: true }).first();
+    await link.click();
+    expect(await link.getAttribute("href")).toBeNull();
+    expect(await page.evaluate(() => "hacked" in window)).toBe(false);
+  }
+  expect(requests.filter((url) => url.includes("evil.example"))).toEqual([]);
+});
+
+test("pasted HTML is cleaned", async ({ page }) => {
+  await open(page, `/?date=${YESTERDAY}`);
+  const text = page.getByRole("textbox", { name: "Note" });
+  await text.focus();
+  await text.evaluate((element) => {
+    const data = new DataTransfer();
+    data.setData("text/html", `<b style="color:red" onclick="x()">bold</b><img src="https://evil.example/y.png">`);
+    element.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  await expect(text.locator("b")).toHaveText("bold");
+  await expect(text.locator("img")).toHaveCount(0);
+  await stored(page, YESTERDAY, "<b>bold</b>");
+});

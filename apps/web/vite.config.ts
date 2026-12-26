@@ -29,5 +29,5 @@ export default defineConfig({
   root: import.meta.dirname,
   plugins: [react(), harness],
   define: { __COMMIT_HASH__: JSON.stringify(commit) },
-  server: { port: 5174, strictPort: true },
+  server: { host: "127.0.0.1", port: 5174, strictPort: true },
 });

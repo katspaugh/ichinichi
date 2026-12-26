@@ -2,6 +2,7 @@ import { StoreFull, UnknownKey, type KeyId } from "@ichinichi/contracts";
 import { NewerFormat, parseDay, type Day, type Note } from "@ichinichi/core";
 import { describe, expect, it } from "vitest";
 import {
+  isUnsaved,
   machine as machineFor,
   modeOf,
   type EditorCommand,
@@ -445,4 +446,18 @@ it("says when both versions of a place were kept", () => {
   const commands = e.send({ _tag: "Read", note: note([p("theirs")], 2), epoch: 0 });
   expect(e.open().text).toHaveLength(2);
   expect(commands).toContainEqual({ _tag: "TellKeptBoth" });
+});
+
+it("knows whether closing the page would lose something", () => {
+  const e = run();
+  expect(isUnsaved(e.state())).toBe(false);
+  e.load(null);
+  expect(isUnsaved(e.state())).toBe(false);
+  e.type([], [p("a")]);
+  expect(isUnsaved(e.state())).toBe(true);
+  e.send({ _tag: "SaveFailed", error: new StoreFull() });
+  expect(isUnsaved(e.state())).toBe(true);
+  e.send({ _tag: "RetryDue" });
+  e.send({ _tag: "Saved", note: note([p("a")], 1) });
+  expect(isUnsaved(e.state())).toBe(false);
 });

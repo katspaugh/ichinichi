@@ -5,7 +5,13 @@ import { Context, Effect, Layer, Stream, SubscriptionRef, type Scope } from "eff
 import { crashed } from "../../platform/crashed";
 import { Today } from "../../platform/today";
 import { Notices } from "../notices";
-import { machine, type EditorCommand, type EditorEvent, type EditorState } from "./machine";
+import {
+  isUnsaved,
+  machine,
+  type EditorCommand,
+  type EditorEvent,
+  type EditorState,
+} from "./machine";
 
 type Editor = Actor<EditorState, EditorEvent>;
 
@@ -77,13 +83,12 @@ export class Editors extends Context.Service<
         Effect.forkScoped({ startImmediately: true }),
       );
 
-      // Closing the page now would lose text that could not be stored.
+      // Storing takes a few milliseconds, and nothing can finish once the page is
+      // being closed. So the browser asks first if the last words are not stored yet.
       if (typeof window !== "undefined") {
         const guard = (event: BeforeUnloadEvent) => {
           const states = [...editors.values()].map(({ state }) => SubscriptionRef.getUnsafe(state));
-          if (states.some((state) => state._tag === "Open" && state.save._tag === "Failed")) {
-            event.preventDefault();
-          }
+          if (states.some(isUnsaved)) event.preventDefault();
         };
         yield* Effect.acquireRelease(
           Effect.sync(() => window.addEventListener("beforeunload", guard)),

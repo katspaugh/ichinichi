@@ -123,6 +123,7 @@ const sameNote = (a: Blocks, b: Blocks) => same(a, b) || (isBlank(a) && isBlank(
 
 const stored = (state: Open): Blocks => state.base?.blocks ?? [];
 
+/** Whether closing the page now would lose something. */
 export const isUnsaved = (state: EditorState) =>
   state._tag === "Open" && (state.save._tag !== "Idle" || !sameNote(state.text, stored(state)));
 
