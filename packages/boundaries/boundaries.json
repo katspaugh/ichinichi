@@ -1,0 +1,43 @@
+{
+  "@ichinichi/contracts": [],
+  "@ichinichi/core": [],
+  "@ichinichi/machine": [],
+  "@ichinichi/journal": [
+    "@ichinichi/contracts",
+    "@ichinichi/core"
+  ],
+  "@ichinichi/crypto": [
+    "@ichinichi/contracts"
+  ],
+  "@ichinichi/store": [
+    "@ichinichi/contracts"
+  ],
+  "@ichinichi/sync": [
+    "@ichinichi/contracts",
+    "@ichinichi/machine"
+  ],
+  "@ichinichi/remote-supabase": [
+    "@ichinichi/contracts"
+  ],
+  "@ichinichi/legacy-import": [
+    "@ichinichi/contracts",
+    "@ichinichi/core",
+    "@ichinichi/crypto",
+    "@ichinichi/journal"
+  ],
+  "@ichinichi/testing": [
+    "@ichinichi/contracts"
+  ],
+  "@ichinichi/boundaries": [],
+  "@ichinichi/web": [
+    "@ichinichi/contracts",
+    "@ichinichi/core",
+    "@ichinichi/machine",
+    "@ichinichi/journal",
+    "@ichinichi/crypto",
+    "@ichinichi/store",
+    "@ichinichi/sync",
+    "@ichinichi/remote-supabase",
+    "@ichinichi/legacy-import"
+  ]
+}

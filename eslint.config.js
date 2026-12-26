@@ -115,4 +115,36 @@ export default defineConfig([
       "local/max-effects": ["warn", { warn: 6, error: 8 }],
     },
   },
+
+  // The rewrite's packages contain no React; Effect services have a `use` method.
+  { files: ["packages/**/*.ts"], rules: { "react-hooks/rules-of-hooks": "off" } },
+
+  // ── New web app: state lives in state machines ────────────────────
+  // Only src/platform/ (thin adapters over browser APIs) may use raw hooks.
+  {
+    files: ["apps/*/src/**/*.{ts,tsx}"],
+    ignores: ["apps/*/src/platform/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "react",
+              importNames: ["useState", "useReducer", "useEffect", "useLayoutEffect"],
+              message: "Model this as a state machine (@ichinichi/machine).",
+            },
+          ],
+        },
+      ],
+      "no-restricted-properties": [
+        "error",
+        ...["useState", "useReducer", "useEffect", "useLayoutEffect"].map((property) => ({
+          object: "React",
+          property,
+          message: "Model this as a state machine (@ichinichi/machine).",
+        })),
+      ],
+    },
+  },
 ]);

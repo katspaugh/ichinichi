@@ -6,6 +6,10 @@
   "author": "katspaugh",
   "repository": "https://github.com/katspaugh/ichinichi",
   "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",

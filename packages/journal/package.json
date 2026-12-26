@@ -1,0 +1,17 @@
+{
+  "name": "@ichinichi/journal",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@ichinichi/contracts": "workspace:*",
+    "@ichinichi/core": "workspace:*",
+    "effect": "4.2.2"
+  },
+  "devDependencies": {
+    "@ichinichi/testing": "workspace:*"
+  }
+}

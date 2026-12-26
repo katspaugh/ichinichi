@@ -1,12 +1,24 @@
 {
   "$schema": "https://unpkg.com/knip@5/schema.json",
-  "project": [
-    "src/**/*.{ts,tsx}",
-    "vite*.ts"
-  ],
-  "ignore": [
-    "src/stubs/pwaRegister.ts"
-  ],
+  "workspaces": {
+    ".": {
+      "project": [
+        "src/**/*.{ts,tsx}",
+        "vite*.ts"
+      ],
+      "ignore": [
+        "src/stubs/pwaRegister.ts"
+      ]
+    },
+    "packages/*": {
+      "entry": [
+        "test/**/*.test.ts"
+      ],
+      "project": [
+        "{src,test}/**/*.ts"
+      ]
+    }
+  },
   "ignoreDependencies": [
     "@playwright/mcp",
     "supabase",

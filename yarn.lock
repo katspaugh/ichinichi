@@ -2021,6 +2021,56 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@ichinichi/boundaries@workspace:packages/boundaries":
+  version: 0.0.0-use.local
+  resolution: "@ichinichi/boundaries@workspace:packages/boundaries"
+  languageName: unknown
+  linkType: soft
+
+"@ichinichi/contracts@workspace:*, @ichinichi/contracts@workspace:packages/contracts":
+  version: 0.0.0-use.local
+  resolution: "@ichinichi/contracts@workspace:packages/contracts"
+  dependencies:
+    effect: "npm:4.2.2"
+  languageName: unknown
+  linkType: soft
+
+"@ichinichi/core@workspace:*, @ichinichi/core@workspace:packages/core":
+  version: 0.0.0-use.local
+  resolution: "@ichinichi/core@workspace:packages/core"
+  dependencies:
+    effect: "npm:4.2.2"
+  languageName: unknown
+  linkType: soft
+
+"@ichinichi/journal@workspace:packages/journal":
+  version: 0.0.0-use.local
+  resolution: "@ichinichi/journal@workspace:packages/journal"
+  dependencies:
+    "@ichinichi/contracts": "workspace:*"
+    "@ichinichi/core": "workspace:*"
+    "@ichinichi/testing": "workspace:*"
+    effect: "npm:4.2.2"
+  languageName: unknown
+  linkType: soft
+
+"@ichinichi/machine@workspace:packages/machine":
+  version: 0.0.0-use.local
+  resolution: "@ichinichi/machine@workspace:packages/machine"
+  dependencies:
+    effect: "npm:4.2.2"
+  languageName: unknown
+  linkType: soft
+
+"@ichinichi/testing@workspace:*, @ichinichi/testing@workspace:packages/testing":
+  version: 0.0.0-use.local
+  resolution: "@ichinichi/testing@workspace:packages/testing"
+  dependencies:
+    "@ichinichi/contracts": "workspace:*"
+    effect: "npm:4.2.2"
+  languageName: unknown
+  linkType: soft
+
 "@img/colour@npm:^1.0.0":
   version: 1.1.0
   resolution: "@img/colour@npm:1.1.0"
@@ -4919,6 +4969,13 @@ __metadata:
     es-errors: "npm:^1.3.0"
     gopd: "npm:^1.2.0"
   checksum: 10c0/199f2a0c1c16593ca0a145dbf76a962f8033ce3129f01284d48c45ed4e14fea9bbacd7b3610b6cdc33486cef20385ac054948fefc6272fcce645c09468f93031
+  languageName: node
+  linkType: hard
+
+"effect@npm:4.2.2":
+  version: 4.2.2
+  resolution: "effect@npm:4.2.2"
+  checksum: 10c0/bd91596c27884b322d4e656e973e09735aaeff9ba22ff42e9bceae26559272950aea16280e6d3642fd07830991810537109f4b66395db14c260b219c03a360a0
   languageName: node
   linkType: hard
 

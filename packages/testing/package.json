@@ -1,0 +1,13 @@
+{
+  "name": "@ichinichi/testing",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@ichinichi/contracts": "workspace:*",
+    "effect": "4.2.2"
+  }
+}
