@@ -116,7 +116,9 @@ begin
     where owner_id = caller and id = p_journal_id
     for no key update;
   if not found then
-    raise exception 'no such journal' using errcode = 'P0002';
+    -- PostgREST answers this with 404. An ordinary error code would become 500,
+    -- which clients take for an outage and retry.
+    raise exception 'no such journal' using errcode = 'PT404';
   end if;
 
   -- A new statement, so it sees whatever the previous lock holder committed.

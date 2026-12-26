@@ -1,0 +1,38 @@
+# Only for scripts/local-supabase.sh. Odd ports, so it never meets another project.
+project_id = "ichinichi-packages-test"
+
+[api]
+port = 55321
+schemas = ["public"]
+max_rows = 1000
+
+[db]
+port = 55322
+shadow_port = 55320
+major_version = 17
+
+[auth]
+site_url = "http://127.0.0.1:55321"
+enable_signup = true
+
+[auth.email]
+enable_signup = true
+enable_confirmations = false
+
+[auth.rate_limit]
+sign_in_sign_ups = 1000
+
+[realtime]
+enabled = true
+
+[storage]
+enabled = true
+
+[studio]
+enabled = false
+[inbucket]
+enabled = false
+[analytics]
+enabled = false
+[edge_runtime]
+enabled = false

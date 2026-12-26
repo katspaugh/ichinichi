@@ -1,0 +1,19 @@
+{
+  "name": "@ichinichi/remote-supabase",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@ichinichi/contracts": "workspace:*",
+    "@supabase/supabase-js": "^2.89.0",
+    "effect": "4.2.2"
+  },
+  "devDependencies": {
+    "@ichinichi/testing": "workspace:*",
+    "@types/pg": "^8.15.6",
+    "pg": "^8.16.3"
+  }
+}
