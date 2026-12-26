@@ -32,7 +32,24 @@ export class StoreFull extends Schema.TaggedError<StoreFull>()("StoreFull", {}) 
 /** The record changed since it was read. Read it again, merge, and retry. */
 export class StaleRecord extends Schema.TaggedError<StaleRecord>()("StaleRecord", {}) {}
 
-export type StoreError = StoreUnavailable | StoreFull;
+/** A newer app version has changed the storage. This tab must be reloaded. */
+export class StoreOutdated extends Schema.TaggedError<StoreOutdated>()("StoreOutdated", {}) {}
+
+/** Another tab still runs an older app version. The user must close it first. */
+export class StoreBlocked extends Schema.TaggedError<StoreBlocked>()("StoreBlocked", {}) {}
+
+/** Something stored cannot be understood. It is kept as it is, never written over. */
+export class StoreDamaged extends Schema.TaggedError<StoreDamaged>()("StoreDamaged", {
+  /** The record, blob or value concerned. */
+  id: Schema.String,
+}) {}
+
+export type StoreError =
+  | StoreUnavailable
+  | StoreFull
+  | StoreOutdated
+  | StoreBlocked
+  | StoreDamaged;
 
 /**
  * Sealed records on this device. Each method is one atomic step, durable once it
@@ -42,7 +59,10 @@ export class RecordStore extends Context.Service<
   RecordStore,
   {
     get(recordId: RecordId): Effect.Effect<LocalRecord | null, StoreError>;
+    /** Every readable record. One damaged record must not hide the others. */
     readonly list: Effect.Effect<ReadonlyArray<LocalRecord>, StoreError>;
+    /** Ids of the records `list` had to leave out. The user must be told about them. */
+    readonly damaged: Effect.Effect<ReadonlyArray<string>, StoreError>;
     /** Records to push: `local` differs from `base` and nothing is `incoming`. */
     readonly listPending: Effect.Effect<ReadonlyArray<RecordId>, StoreError>;
 

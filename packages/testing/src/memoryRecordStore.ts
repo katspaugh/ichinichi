@@ -68,6 +68,7 @@ export const layer = Layer.effect(
     return RecordStore.of({
       get: (recordId) => Effect.sync(() => records.get(recordId) ?? null),
       list: Effect.sync(() => [...records.values()]),
+      damaged: Effect.succeed([]),
       listPending: Effect.sync(() =>
         [...records.values()].filter(isPending).map((record) => record.recordId),
       ),
