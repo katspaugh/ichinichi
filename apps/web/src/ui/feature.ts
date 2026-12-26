@@ -5,6 +5,7 @@ import type { Layer } from "effect";
 import type { ComponentType } from "react";
 import type { Navigation } from "../features/navigation";
 import type { Notices } from "../features/notices";
+import type { RemoteImages } from "../platform/remoteImages";
 import type { Today } from "../platform/today";
 
 /** A coloured dot on a day of the calendar. */
@@ -30,6 +31,7 @@ export type AppServices =
   | RecordStore
   | BlobStore
   | JournalCrypto
+  | RemoteImages
   | Today
   | Navigation
   | Notices;

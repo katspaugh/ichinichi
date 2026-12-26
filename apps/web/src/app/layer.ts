@@ -6,6 +6,7 @@ import { Editors } from "../features/editor";
 import { Navigation } from "../features/navigation";
 import { Notices } from "../features/notices";
 import { Preferences } from "../features/preferences";
+import { RemoteImages } from "../platform/remoteImages";
 import { Today } from "../platform/today";
 import type { Feature } from "../ui/feature";
 
@@ -28,7 +29,7 @@ export function appLayer(features: ReadonlyArray<Feature>) {
   return absorb.pipe(
     Layer.provideMerge(Layer.mergeAll(Calendar.layer, Editors.layer, Preferences.layer, ...extra)),
     Layer.provideMerge(Layer.mergeAll(Navigation.layer, Notices.layer)),
-    Layer.provideMerge(Today.layer),
+    Layer.provideMerge(Layer.mergeAll(Today.layer, RemoteImages.layer)),
     Layer.provideMerge(journalLayer),
   );
 }
