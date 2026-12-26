@@ -63,7 +63,10 @@ export class RecordStore extends Context.Service<
     readonly list: Effect.Effect<ReadonlyArray<LocalRecord>, StoreError>;
     /** Ids of the records `list` had to leave out. The user must be told about them. */
     readonly damaged: Effect.Effect<ReadonlyArray<string>, StoreError>;
-    /** Records to push: `local` differs from `base` and nothing is `incoming`. */
+    /**
+     * Records to push: `local` differs from `base` and nothing is `incoming`. Leaves
+     * damaged ones out.
+     */
     readonly listPending: Effect.Effect<ReadonlyArray<RecordId>, StoreError>;
 
     /** User edit. `expectedRevision` is 0 for a record that does not exist yet. */
@@ -104,7 +107,10 @@ export class RecordStore extends Context.Service<
     settlePush(pushed: ServerRecord): Effect.Effect<void, StoreError>;
 
     readonly cursor: Effect.Effect<string | null, StoreError>;
-    /** Ids changed after subscribing, including changes made by other tabs. */
+    /**
+     * Ids changed after subscribing, including changes made by other tabs. A hint to
+     * read again: rarely, the change it announces then failed and was not stored.
+     */
     readonly changes: Stream.Stream<RecordId>;
   }
 >()("@ichinichi/contracts/RecordStore") {}
