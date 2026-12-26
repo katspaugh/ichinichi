@@ -27,4 +27,11 @@ export {
   WrongSecret,
 } from "./keySlots";
 export { layer } from "./journalCrypto";
-export { confirmRecoveryKey, RecoveryKeyMismatch } from "./confirmation";
+export {
+  confirmRecoveryKey,
+  createReceipt,
+  InvalidReceipt,
+  permitFromReceipt,
+  RecoveryKeyMismatch,
+  SyncReceipt,
+} from "./confirmation";
