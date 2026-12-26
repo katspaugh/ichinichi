@@ -260,7 +260,7 @@ describe("a clean state means that everything is in step", () => {
   const sync = (engine: SyncEngine["Service"]) =>
     Effect.gen(function* () {
       const fiber = yield* Effect.forkChild(engine.syncNow);
-      yield* settle;
+      yield* settle.pipe(Effect.repeat({ times: 3 }));
       yield* Fiber.join(fiber);
       return yield* SubscriptionRef.get(engine.status);
     });
@@ -302,16 +302,15 @@ describe("a clean state means that everything is in step", () => {
     expect(yield* SubscriptionRef.get(engine.status)).toEqual(clean);
   }));
 
-  test("while an ordinary merge never shows as a problem, however long the first sync is", Effect.fnUntraced(function* (context) {
-    const ids = Array.from({ length: 20 }, (_, index) => RecordId.make(`n${index}`));
+  test("while ordinary merges never show as a problem, even slow ones", Effect.fnUntraced(function* (context) {
+    const ids = Array.from({ length: 5 }, (_, index) => RecordId.make(`n${index}`));
     for (const id of ids) yield* context.server.remote.push(journalId, id, 0, envelope());
-    // Opens one record a second.
     yield* context.records.changes.pipe(
       Stream.runForEach(
         Effect.fnUntraced(function* (recordId) {
           const record = yield* context.records.get(recordId);
           if (!record?.incoming) return;
-          yield* Effect.sleep("1 second");
+          yield* Effect.sleep("8 seconds");
           yield* context.records.absorbIncoming(recordId, record.incoming.envelope, record.revision);
         }),
       ),
@@ -324,7 +323,7 @@ describe("a clean state means that everything is in step", () => {
       Stream.runForEach((state) => Effect.sync(() => void idle.push(state))),
       Effect.forkScoped({ startImmediately: true }),
     );
-    yield* settle.pipe(Effect.repeat({ times: 8 }));
+    yield* settle.pipe(Effect.repeat({ times: 12 }));
     expect(idle.length).toBeGreaterThan(0);
     for (const state of idle) expect(state).toEqual(clean);
   }));
@@ -351,6 +350,40 @@ describe("a clean state means that everything is in step", () => {
     expect(context.log).toEqual([]);
     isDamaged = false;
     expect(yield* sync(engine)).toEqual(clean);
+  }));
+
+  test("even if it was damaged after everything had synced", Effect.fnUntraced(function* (context) {
+    yield* context.write(r1);
+    let damaged: string[] = [];
+    // The store leaves such a record out of `listPending`, so nothing trips over it.
+    const records = { ...context.records, damaged: Effect.sync(() => damaged) };
+    const engine = yield* startEngine({ ...context, records });
+    expect(yield* sync(engine)).toEqual(clean);
+    damaged = [r1];
+    yield* TestClock.adjust("6 minutes");
+    expect(yield* SubscriptionRef.get(engine.status)).toEqual({
+      _tag: "Idle",
+      problems: [{ _tag: "Damaged", item: r1 }],
+      unsynced: 1,
+    });
+    damaged = [];
+    yield* TestClock.adjust("6 minutes");
+    expect(yield* SubscriptionRef.get(engine.status)).toEqual(clean);
+  }));
+
+  test("and a waiting image whose bytes are gone is reported", Effect.fnUntraced(function* (context) {
+    yield* context.blobs.put(b1, envelope(), false);
+    const blobs = { ...context.blobs, get: () => Effect.succeed(null) };
+    const engine = yield* startEngine({ ...context, blobs });
+    expect(yield* sync(engine)).toMatchObject({ problems: [{ _tag: "Damaged", item: b1 }] });
+  }));
+
+  test("and a stuck version does not hold up other notes", Effect.fnUntraced(function* (context) {
+    yield* context.server.remote.push(journalId, r1, 0, envelope("unreadable"));
+    yield* context.write(r2);
+    yield* startEngine(context);
+    yield* TestClock.adjust("1 second");
+    expect((yield* context.stored).map(({ recordId }) => recordId)).toEqual([r1, r2]);
   }));
 
   test.each([new StoreOutdated(), new StoreBlocked()])("and it stops when the whole store is closed: $_tag", (error) =>
@@ -466,6 +499,21 @@ describe("without a connection", () => {
 });
 
 describe("several tabs", () => {
+  test("a tab that cannot get the lock never syncs without it, and keeps trying", Effect.fnUntraced(function* (context) {
+    let isBroken = true;
+    const held = Effect.suspend(() => (isBroken ? Effect.die(new Error("bug")) : Effect.void));
+    const lock = Layer.succeed(SyncLock, SyncLock.of({ held }));
+    yield* context.write(r1);
+    const engine = yield* startEngine({ ...context, lock });
+    yield* TestClock.adjust("3 minutes");
+    expect(context.log).toEqual([]);
+    expect(yield* SubscriptionRef.get(engine.status)).toEqual({ _tag: "Standby" });
+    isBroken = false;
+    yield* TestClock.adjust("2 minutes");
+    expect(yield* SubscriptionRef.get(engine.status)).toEqual(clean);
+    expect(yield* context.stored).toHaveLength(1);
+  }));
+
   /** One lock for all tabs. */
   const makeSharedLock = Effect.gen(function* () {
     const free = yield* Queue.unbounded<void>();

@@ -52,6 +52,8 @@ const delayAfter = (failures: number) =>
         ),
   );
 
+const LOCK_RETRY = Duration.minutes(1);
+
 const make = Effect.fnUntraced(function* ({ journalId }: SyncPermit) {
   const records = yield* RecordStore;
   const remote = yield* RemoteJournal;
@@ -88,8 +90,14 @@ const make = Effect.fnUntraced(function* ({ journalId }: SyncPermit) {
   const run = (command: SyncCommand): Effect.Effect<SyncEvent | void> => {
     switch (command._tag) {
       case "AcquireLock":
+        // Without the lock another engine may be at work, so a bug in it must not let
+        // this one start.
         return lock.held.pipe(
           Scope.provide(scope),
+          Effect.tapCause((cause) => Effect.logError("No sync lock", cause)),
+          Effect.sandbox,
+          Effect.retry(Schedule.spaced(LOCK_RETRY)),
+          Effect.orDie,
           Effect.as({ _tag: "LockAcquired" } as const),
         );
       case "RunRound":
@@ -113,9 +121,6 @@ const make = Effect.fnUntraced(function* ({ journalId }: SyncPermit) {
             _tag: "RoundFinished",
             outcome: { _tag: "Done", problems: [{ _tag: "Crashed" }], unsynced: 0 },
           };
-        // The lock only saves traffic. Better to sync twice than never.
-        case "AcquireLock":
-          return { _tag: "LockAcquired" };
         default:
           return { _tag: "TimerFired" };
       }

@@ -28,11 +28,21 @@ start)
   prepare
   "$cli" --workdir "$work" start >&2 \
     -x studio,postgres-meta,imgproxy,mailpit,edge-runtime,logflare,vector,supavisor
-  "$cli" --workdir "$work" status -o env \
+  settings=$("$cli" --workdir "$work" status -o env \
     --override-name api.url=TEST_SUPABASE_URL \
     --override-name auth.anon_key=TEST_SUPABASE_ANON_KEY \
-    --override-name db.url=TEST_SUPABASE_DB_URL 2>/dev/null |
-    grep '^TEST_SUPABASE_' | tr -d '"'
+    --override-name db.url=TEST_SUPABASE_DB_URL | grep '^TEST_SUPABASE_' | tr -d '"')
+  # Without them the tests would be skipped, which looks like success.
+  for name in URL ANON_KEY DB_URL; do
+    case "$settings" in
+    *"TEST_SUPABASE_$name="?*) ;;
+    *)
+      echo "The CLI did not report TEST_SUPABASE_$name" >&2
+      exit 1
+      ;;
+    esac
+  done
+  echo "$settings"
   ;;
 stop)
   "$cli" --workdir "$work" stop --no-backup >&2

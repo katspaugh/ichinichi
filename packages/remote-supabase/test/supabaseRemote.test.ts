@@ -66,6 +66,17 @@ describe.skipIf(!local)("on a local Supabase", () => {
             );
             expect(listed.data).toEqual([]);
           }
+          // Their own client looks under their own id. This asks for the real object.
+          const download = (client: SupabaseClient, id: JournalId) =>
+            Effect.promise(async () => {
+              const path = `${alice.id}/${id}/${blob}`;
+              const { data, error } = await client.storage.from("journal-blobs").download(path);
+              return { hasData: data !== null, message: error?.message };
+            });
+          expect(yield* download(alice.client, journalId)).toMatchObject({ hasData: true });
+          const refused = yield* download(mallory.client, journalId);
+          expect(refused).toEqual({ hasData: false, message: "Object not found" });
+          expect(refused).toEqual(yield* download(mallory.client, newJournalId()));
           // Taking the same id gives a journal of their own, and touches nothing.
           yield* createJournal(mallory.client, journalId);
           yield* theirs.push(journalId, record, 0, envelope("other"));
@@ -93,11 +104,14 @@ describe.skipIf(!local)("on a local Supabase", () => {
       Effect.gen(function* () {
         const journalId = yield* createJournal(alice.client);
         const remote = yield* remoteFor(alice.client);
-        const newer = { ...envelope("newer"), v: 70_000 };
-        yield* remote.push(journalId, record, 0, newer);
-        yield* remote.putBlob(journalId, blob, newer);
-        expect((yield* remote.pull(journalId, null, 10)).records[0].envelope).toEqual(newer);
-        expect(yield* remote.getBlob(journalId, blob)).toEqual(newer);
+        for (const [index, v] of [2, 2 ** 32 + 1, Number.MAX_SAFE_INTEGER].entries()) {
+          const newer = { ...envelope("newer"), v };
+          const id = BlobId.make(crypto.randomUUID());
+          yield* remote.push(journalId, record, index, newer);
+          yield* remote.putBlob(journalId, id, newer);
+          expect((yield* remote.pull(journalId, null, 10)).records[0].envelope).toEqual(newer);
+          expect(yield* remote.getBlob(journalId, id)).toEqual(newer);
+        }
       }),
     ));
 

@@ -27,7 +27,13 @@ export const makeBlobStore = Effect.sync(() => {
   const blobs = new Map<BlobId, { envelope: Envelope; uploaded: boolean }>();
   return BlobStore.of({
     put: (blobId, envelope, uploaded) =>
-      Effect.sync(() => void blobs.set(blobId, { envelope, uploaded })),
+      Effect.sync(() => {
+        const known = blobs.get(blobId);
+        blobs.set(blobId, {
+          envelope: known?.envelope ?? envelope,
+          uploaded: uploaded || known?.uploaded === true,
+        });
+      }),
     get: (blobId) => Effect.sync(() => blobs.get(blobId)?.envelope ?? null),
     listPending: Effect.sync(() =>
       [...blobs].filter(([, blob]) => !blob.uploaded).map(([blobId]) => blobId),

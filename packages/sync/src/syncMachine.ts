@@ -22,9 +22,12 @@ export type SyncProblem =
 export type StoreClosed = Extract<StoreError, { _tag: "StoreOutdated" | "StoreBlocked" }>;
 
 export type SyncState =
-  /** Another tab does the syncing. */
+  /** Another tab does the syncing, or the lock cannot be had. */
   | { readonly _tag: "Standby" }
-  /** Everything is in step only if there are no problems. `unsynced` counts the notes. */
+  /**
+   * Everything is in step only if there are no problems. `unsynced` counts the notes
+   * known to be behind. There may be more if the round broke off, as after `Crashed`.
+   */
   | {
       readonly _tag: "Idle";
       readonly problems: ReadonlyArray<SyncProblem>;

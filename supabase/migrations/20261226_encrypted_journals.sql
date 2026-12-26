@@ -55,11 +55,13 @@ create table public.journal_records (
   seq bigint not null check (seq >= 1),
   -- Position in the journal's order of changes. A pull cursor is one of these.
   change bigint not null check (change >= 1),
-  -- The envelope. Bytes are base64. A newer app may write a `v` unknown today.
-  v integer not null check (v >= 1),
-  key_id text not null,
-  nonce text not null,
-  ciphertext text not null,
+  -- The envelope. Bytes are base64. A newer app may write a `v` unknown today, up to
+  -- the largest whole number JavaScript can hold.
+  v bigint not null check (v between 1 and 9007199254740991),
+  key_id text not null check (key_id <> ''),
+  nonce text not null check (length(nonce) % 4 = 0 and nonce ~ '^[A-Za-z0-9+/]*={0,2}$'),
+  ciphertext text not null
+    check (length(ciphertext) % 4 = 0 and ciphertext ~ '^[A-Za-z0-9+/]*={0,2}$'),
   primary key (owner_id, journal_id, record_id),
   -- Also the index that pulls read.
   unique (owner_id, journal_id, change),
@@ -100,7 +102,7 @@ create function public.push_journal_record(
   p_journal_id uuid,
   p_record_id text,
   p_base_seq bigint,
-  p_v integer,
+  p_v bigint,
   p_key_id text,
   p_nonce text,
   p_ciphertext text
@@ -164,10 +166,10 @@ end;
 $$;
 
 revoke all on function
-  public.push_journal_record(uuid, text, bigint, integer, text, text, text)
+  public.push_journal_record(uuid, text, bigint, bigint, text, text, text)
   from public, anon, authenticated;
 grant execute on function
-  public.push_journal_record(uuid, text, bigint, integer, text, text, text)
+  public.push_journal_record(uuid, text, bigint, bigint, text, text, text)
   to authenticated;
 
 -- 4) Sealed images ----------------------------------------------------------

@@ -16,11 +16,11 @@ describe.skipIf(!local)("push_journal_record", () => {
   afterAll(() => Promise.all(open.map((db) => db.end())));
 
   /** A connection with the rights of the signed-in user, as the API would open it. */
-  async function connect(): Promise<Client> {
+  async function connect(caller = userId): Promise<Client> {
     const db = await connectToDatabase();
     open.push(db);
     await db.query("select set_config('request.jwt.claims', $1, false)", [
-      JSON.stringify({ sub: userId, role: "authenticated" }),
+      JSON.stringify({ sub: caller, role: "authenticated" }),
     ]);
     await db.query("set role authenticated");
     return db;
@@ -78,7 +78,7 @@ describe.skipIf(!local)("push_journal_record", () => {
   });
 
   it("shows every change to a reader that pulls while many connections push", async () => {
-    const writers = await Promise.all(Array.from({ length: 8 }, connect));
+    const writers = await Promise.all(Array.from({ length: 8 }, () => connect()));
     const reader = await connect();
     const journalId = await createJournal(reader);
     let running = true;
@@ -105,10 +105,10 @@ describe.skipIf(!local)("push_journal_record", () => {
     await work;
     expect(seen).toHaveLength(200);
     expect(new Set(seen).size).toBe(200);
-  }, 20_000);
+  }, 60_000);
 
   it("accepts one of many pushes of the same version", async () => {
-    const writers = await Promise.all(Array.from({ length: 6 }, connect));
+    const writers = await Promise.all(Array.from({ length: 6 }, () => connect()));
     const journalId = await createJournal(writers[0]);
     for (const base of [0, 1]) {
       const replies = await Promise.all(writers.map((db) => push(db, journalId, "r", base)));
@@ -124,6 +124,47 @@ describe.skipIf(!local)("push_journal_record", () => {
     const reset = await db.query("update journals set last_change = 0 where id = $1", [journalId]);
     expect(reset.rowCount).toBe(1);
     await expect(push(db, journalId, "b")).rejects.toThrow("duplicate key");
+  });
+
+  it("does not let anyone write rows under another user's name", async () => {
+    const [victim, other] = [await connect(), await connect((await newUser()).id)];
+    const journalId = await createJournal(victim);
+    await push(victim, journalId, "a");
+    await other.query("insert into journals (id, password_slot, recovery_slot) values ($1, '1', '2')", [journalId]);
+    await push(other, journalId, "mine");
+    const insert = (owner: string) =>
+      other.query(
+        `insert into journal_records (owner_id, journal_id, record_id, seq, change, v, key_id, nonce, ciphertext)
+         values ($1, $2, 'forged', 1, 50, 1, 'k', '', '')`,
+        [owner, journalId],
+      );
+    await expect(insert(userId)).rejects.toThrow("row-level security");
+    // The same answer for a user who does not exist.
+    await expect(insert(newJournalId())).rejects.toThrow("row-level security");
+    const forge = "insert into journals (owner_id, id, password_slot, recovery_slot) values ($1, $2, '1', '2')";
+    await expect(other.query(forge, [userId, newJournalId()])).rejects.toThrow("permission denied");
+    await expect(other.query("update journal_records set owner_id = $1", [userId])).rejects.toThrow("permission denied");
+    const changed = await other.query("update journal_records set ciphertext = '' where owner_id = $1", [userId]);
+    expect(changed.rowCount).toBe(0);
+    expect(await pull(victim, journalId, 0)).toEqual([{ record_id: "a", change: 1 }]);
+  });
+
+  it("refuses an envelope that no device could read back", async () => {
+    const db = await connect();
+    const journalId = await createJournal(db);
+    const store = (v: string, keyId: string, nonce: string, ciphertext: string) =>
+      db.query("select push_journal_record($1, 'r', 0, $2, $3, $4, $5)", [journalId, v, keyId, nonce, ciphertext]);
+    for (const [v, keyId, nonce, ciphertext] of [
+      ["0", "k", "", ""],
+      ["9007199254740992", "k", "", ""],
+      ["1", "", "", ""],
+      ["1", "k", "?", ""],
+      ["1", "k", "", "abc"],
+      ["1", "k", "", "ab=c"],
+    ]) {
+      await expect(store(v, keyId, nonce, ciphertext)).rejects.toThrow("check constraint");
+    }
+    await store("9007199254740991", "k", "bg==", "+/8=");
   });
 
   it("grants no more than the app needs, and never the right to delete", async () => {

@@ -159,11 +159,30 @@ describe("a token the server no longer accepts", () => {
   });
 });
 
+it("a page with a damaged record still gives the others, and the damaged one as unreadable", () =>
+  runTest(
+    Effect.gen(function* () {
+      const row = { seq: 1, v: 1, key_id: "k", nonce: "bg==", ciphertext: "Yw==" };
+      const { remote } = yield* connect(() =>
+        json(200, [
+          { ...row, record_id: "a", change: 1 },
+          { ...row, record_id: "b", change: 2, nonce: "?", ciphertext: "not base64" },
+          { ...row, record_id: "c", change: 3 },
+        ]),
+      );
+      const page = yield* remote.pull(journalId, null, 10);
+      expect(page.cursor).toBe("3");
+      expect(page.records.map((record) => record.recordId)).toEqual(["a", "b", "c"]);
+      expect(new TextDecoder().decode(page.records[1].envelope.ciphertext)).toBe("not base64");
+      expect(page.records[2].envelope).toEqual(page.records[0].envelope);
+    }),
+  ));
+
 describe("a blob file", () => {
   it("holds the whole envelope", () =>
     runTest(
       Effect.gen(function* () {
-        for (const v of [1, 2, 70_000]) {
+        for (const v of [1, 2, 70_000, 2 ** 32 + 1, Number.MAX_SAFE_INTEGER]) {
           const sealed = { ...envelope("image"), v };
           expect(yield* unpackEnvelope(packEnvelope(sealed))).toEqual(sealed);
         }
@@ -174,7 +193,7 @@ describe("a blob file", () => {
     runTest(
       Effect.gen(function* () {
         const file = packEnvelope(envelope());
-        for (const length of [0, 3, 4, 5]) {
+        for (const length of [0, 7, 8, 9]) {
           expect(yield* tagOf(unpackEnvelope(file.slice(0, length)))).toBe("Rejected");
         }
       }),

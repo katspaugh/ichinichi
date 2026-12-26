@@ -5,6 +5,7 @@ import {
   Offline,
   RecordStore,
   RemoteJournal,
+  type Envelope,
   type RecordId,
   type ServerRecord,
 } from "@ichinichi/contracts";
@@ -24,8 +25,9 @@ import { journalId, makeBlobStore, startEngine } from "./support";
 
 /**
  * Devices type while their connection comes and goes, requests and replies get
- * lost or repeated, and the app is killed between any two steps. Afterwards every
- * device must show the same text, with every block once.
+ * lost or repeated, and the app is killed between any two steps, also while it
+ * starts. Afterwards every device must show the same text, with every block that
+ * ever reached a disk once.
  *
  * Replay one run:  SYNC_SEED=123 yarn vitest run packages/sync
  * Search for more: SYNC_RUNS=2000 yarn vitest run packages/sync
@@ -48,18 +50,26 @@ interface World {
   readonly trouble: { on: boolean };
   /** Images that reached the server after a note that shows them, without need. */
   readonly lateImages: BlobId[];
-  readonly count: Record<"kills" | "lostRequests" | "lostReplies" | "repeats", number>;
+  /** How often each upload failed. Any device may later send a note that shows the image. */
+  readonly failedUploads: Map<BlobId, number>;
+  /** Blocks written to some disk, even if the app was killed before it could say so. */
+  readonly saved: Set<string>;
+  readonly count: Record<Trouble, number>;
 }
+type Trouble = "kills" | "lostRequests" | "lostReplies" | "repeatedRequests" | "repeatedReplies";
 
-/** Images a note shows, by the text `image:<id>` in its blocks. The fake crypto is readable. */
-const imagesIn = ({ envelope: { ciphertext } }: ServerRecord) =>
-  [...new TextDecoder().decode(ciphertext).matchAll(/image:([\w-]+)/g)].map(([, id]) => BlobId.make(id));
+/** The fake crypto is readable. */
+const textOf = ({ ciphertext }: Envelope) => new TextDecoder().decode(ciphertext);
+const blocksIn = (sealed: Envelope) => textOf(sealed).match(/<p>.*?<\/p>/g) ?? [];
+
+/** Images a note shows, by the text `image:<id>` in its blocks. */
+const imagesIn = ({ envelope }: ServerRecord) =>
+  [...textOf(envelope).matchAll(/image:([\w-]+)/g)].map(([, id]) => BlobId.make(id));
 
 const makeDevice = Effect.fnUntraced(function* (name: string, world: World) {
   // What is on disk outlives the app.
   const disk = Context.get(yield* Layer.build(MemoryRecordStore.layer), RecordStore);
   const blobDisk = yield* makeBlobStore;
-  const failedUploads = new Map<BlobId, number>();
   let isOnline = true;
   let engine: SyncEngine["Service"];
   let app: { scope: Scope.Closeable; journal: Journal["Service"]; killed: Deferred.Deferred<void> };
@@ -90,7 +100,7 @@ const makeDevice = Effect.fnUntraced(function* (name: string, world: World) {
         }
         let reply = yield* work;
         if (yield* chance(0.1)) {
-          world.count.repeats++;
+          world.count.repeatedRequests++;
           reply = yield* work;
         }
         yield* Effect.sleep(yield* Random.nextBetween(1, 2000));
@@ -102,16 +112,30 @@ const makeDevice = Effect.fnUntraced(function* (name: string, world: World) {
       }),
     );
 
+  /** The app may see one reply twice, with a kill in between. */
+  const maybeTwice = <A, E>(work: Effect.Effect<A, E>) =>
+    Effect.gen(function* () {
+      yield* step(work);
+      if (!world.trouble.on || !(yield* chance(0.1))) return;
+      world.count.repeatedReplies++;
+      yield* step(work);
+    });
+
   const records: RecordStore["Service"] = {
     get: (...args) => step(disk.get(...args)),
     list: step(disk.list),
     damaged: step(disk.damaged),
     listPending: step(disk.listPending),
-    writeLocal: (...args) => step(disk.writeLocal(...args)),
+    writeLocal: (...args) =>
+      step(
+        Effect.tap(disk.writeLocal(...args), () =>
+          Effect.sync(() => blocksIn(args[1]).forEach((block) => world.saved.add(block))),
+        ),
+      ),
     absorbIncoming: (...args) => step(disk.absorbIncoming(...args)),
-    receive: (...args) => step(disk.receive(...args)),
+    receive: (...args) => maybeTwice(disk.receive(...args)),
     startPush: (...args) => step(disk.startPush(...args)),
-    settlePush: (...args) => step(disk.settlePush(...args)),
+    settlePush: (...args) => maybeTwice(disk.settlePush(...args)),
     cursor: step(disk.cursor),
     changes: disk.changes,
   };
@@ -134,7 +158,7 @@ const makeDevice = Effect.fnUntraced(function* (name: string, world: World) {
       ),
     putBlob: (...args) =>
       Effect.tapError(request(real.putBlob(...args)), () =>
-        Effect.sync(() => void failedUploads.set(args[1], (failedUploads.get(args[1]) ?? 0) + 1)),
+        Effect.sync(() => void world.failedUploads.set(args[1], (world.failedUploads.get(args[1]) ?? 0) + 1)),
       ),
     getBlob: (...args) => request(real.getBlob(...args)),
     changes: (id) =>
@@ -144,17 +168,12 @@ const makeDevice = Effect.fnUntraced(function* (name: string, world: World) {
     for (const image of imagesIn(record)) {
       const stored = yield* Effect.orDie(real.getBlob(journalId, image));
       // After three failed rounds the engine stops holding notes back for an image.
-      if (!stored && (failedUploads.get(image) ?? 0) < 3) world.lateImages.push(image);
+      if (!stored && (world.failedUploads.get(image) ?? 0) < 3) world.lateImages.push(image);
     }
   });
 
-  const start = Effect.gen(function* () {
-    const scope = yield* Scope.make();
-    const killed = yield* Deferred.make<void>();
-    // Nothing is killed while starting. A crash then equals one just before.
-    app = { scope, killed, journal: undefined as never };
-    const wasOn = world.trouble.on;
-    world.trouble.on = false;
+  const boot = Effect.gen(function* () {
+    const { scope } = app;
     const journal = Context.get(
       yield* Layer.build(
         journalLayer.pipe(
@@ -165,9 +184,18 @@ const makeDevice = Effect.fnUntraced(function* (name: string, world: World) {
     );
     // As the app does at start-up, for whatever arrived before the last crash.
     yield* journal.absorb;
-    app = { scope, killed, journal };
-    world.trouble.on = wasOn;
+    app = { ...app, journal };
     engine = yield* startEngine({ records, blobs, remote }).pipe(Scope.provide(scope));
+    return true;
+  });
+  const start = Effect.gen(function* () {
+    for (;;) {
+      const scope = yield* Scope.make();
+      const killed = yield* Deferred.make<void>();
+      app = { scope, killed, journal: undefined as never };
+      if (yield* Effect.raceFirst(boot, Effect.as(Deferred.await(killed), false))) return;
+      yield* Scope.close(scope, Exit.void);
+    }
   });
   yield* start;
 
@@ -178,7 +206,7 @@ const makeDevice = Effect.fnUntraced(function* (name: string, world: World) {
   });
 
   let typed = 0;
-  /** Appends or inserts a block. True once the app has said it is saved. */
+  /** Appends or inserts a block. */
   const type = Effect.fnUntraced(function* (day: Day) {
     const withImage = yield* chance(0.3);
     const blobId = BlobId.make(`${name}-image-${typed}`);
@@ -191,9 +219,8 @@ const makeDevice = Effect.fnUntraced(function* (name: string, world: World) {
       const at = yield* Random.nextIntBetween(0, before.length + 1);
       yield* Effect.sleep(yield* Random.nextBetween(1, 5000));
       yield* journal.write(day, { blocks: [...before.slice(0, at), block, ...before.slice(at)] }, note);
-      return block;
     });
-    return yield* Effect.raceFirst(save, Effect.as(Deferred.await(app.killed), null));
+    yield* Effect.raceFirst(save, Deferred.await(app.killed));
   });
 
   return {
@@ -216,22 +243,20 @@ const simulate = Effect.gen(function* () {
     server: yield* makeMemoryServer,
     trouble: { on: true },
     lateImages: [],
-    count: { kills: 0, lostRequests: 0, lostReplies: 0, repeats: 0 },
+    failedUploads: new Map(),
+    saved: new Set(),
+    count: { kills: 0, lostRequests: 0, lostReplies: 0, repeatedRequests: 0, repeatedReplies: 0 },
   };
   const devices = yield* Effect.forEach(
     Array.from({ length: DEVICES }, (_, index) => `d${index}`),
     (name) => makeDevice(name, world),
   );
-  const saved: string[] = [];
 
   for (let index = 0; index < STEPS; index++) {
     const device = yield* Random.choice(devices);
     const day = yield* Random.choice(days);
     if (yield* chance(0.2)) device.setOnline(yield* Random.nextBoolean);
-    yield* device.type(day).pipe(
-      Effect.tap((block) => Effect.sync(() => void (block && saved.push(block)))),
-      Effect.forkScoped({ startImmediately: true }),
-    );
+    yield* device.type(day).pipe(Effect.forkScoped({ startImmediately: true }));
     yield* TestClock.adjust(yield* Random.nextBetween(1, 20_000));
     yield* Effect.forEach(devices, (each) => each.restartIfKilled);
   }
@@ -259,13 +284,20 @@ const simulate = Effect.gen(function* () {
   for (const state of states) expect(state).toEqual({ _tag: "Idle", problems: [], unsynced: 0 });
   expect(world.lateImages).toEqual([]);
   const blocks = texts[0].flat();
-  expect(blocks).toEqual(expect.arrayContaining(saved));
+  expect(blocks).toEqual(expect.arrayContaining([...world.saved]));
   expect(new Set(blocks).size, "no block appears twice").toBe(blocks.length);
-  return { ...world.count, saved: saved.length };
+  return { ...world.count, saved: world.saved.size };
 });
 
 describe("simulated devices", () => {
-  const totals = { kills: 0, lostRequests: 0, lostReplies: 0, repeats: 0, saved: 0 };
+  const totals = {
+    kills: 0,
+    lostRequests: 0,
+    lostReplies: 0,
+    repeatedRequests: 0,
+    repeatedReplies: 0,
+    saved: 0,
+  };
 
   it.each(seeds)("agree and keep every block (SYNC_SEED=%i)", async (seed) => {
     const count = await runTest(

@@ -5,6 +5,7 @@ import {
   RecordStore,
   Rejected,
   RemoteJournal,
+  StoreDamaged,
   type BlobId,
   type JournalId,
   type RecordId,
@@ -22,8 +23,11 @@ const PATIENCE = 3;
 const within = (duration: "1 minute" | "5 minutes") =>
   Effect.timeoutOrElse({ duration, orElse: () => Effect.fail(new Offline()) });
 
-/** The journal gets this long without any progress before its merges count as stuck. */
-const MERGE_PATIENCE = Duration.seconds(2);
+/**
+ * The journal gets this long without any progress before its merges count as stuck.
+ * Nothing in the store tells "not yet" from "never", so this can only be a guess.
+ */
+const MERGE_PATIENCE = Duration.seconds(10);
 const MERGE_CHECK = Duration.millis(100);
 
 const isStoreClosed = (error: StoreError): error is StoreClosed =>
@@ -43,8 +47,6 @@ export const makeRound = Effect.fnUntraced(function* (journalId: JournalId) {
   let received: Set<RecordId> | null = null;
   /** Versions the journal had its chance to merge and did not, by `seq`. */
   const unmerged = new Map<RecordId, number>();
-  /** Damaged records found last time. Null: look again. */
-  let damaged: ReadonlyArray<string> | null = null;
 
   const receive = Effect.fnUntraced(function* (
     versions: ReadonlyArray<ServerRecord>,
@@ -69,7 +71,7 @@ export const makeRound = Effect.fnUntraced(function* (journalId: JournalId) {
 
   const uploadBlob = Effect.fnUntraced(function* (blobId: BlobId) {
     const envelope = yield* blobs.get(blobId);
-    if (!envelope) return;
+    if (!envelope) return yield* new StoreDamaged({ id: blobId });
     yield* remote.putBlob(journalId, blobId, envelope).pipe(within("5 minutes"));
     yield* blobs.markUploaded(blobId);
   });
@@ -78,7 +80,7 @@ export const makeRound = Effect.fnUntraced(function* (journalId: JournalId) {
     records.get(recordId).pipe(
       Effect.map((record) => record?.incoming?.seq ?? null),
       // Counted with the damaged ones instead.
-      Effect.catchTag("StoreDamaged", () => Effect.sync(() => (damaged = null))),
+      Effect.catchTag("StoreDamaged", () => Effect.succeed(null)),
     );
 
   /**
@@ -114,6 +116,10 @@ export const makeRound = Effect.fnUntraced(function* (journalId: JournalId) {
     const problems: SyncProblem[] = [];
     const unsynced = new Set<string>();
     const triedBlobs = new Set<BlobId>();
+    const triedRecords = new Set<RecordId>();
+    const untried = Effect.map(records.listPending, (all) =>
+      all.filter((recordId) => !triedRecords.has(recordId)),
+    );
 
     /** Keeps the trouble of one item away from the others. */
     const attempt = (
@@ -125,11 +131,7 @@ export const makeRound = Effect.fnUntraced(function* (journalId: JournalId) {
         Effect.catchTags({
           Rejected: ({ message }) =>
             Effect.succeed<SyncProblem>({ _tag: "Refused", item, message }),
-          StoreDamaged: () =>
-            Effect.sync((): SyncProblem => {
-              damaged = null;
-              return { _tag: "Damaged", item };
-            }),
+          StoreDamaged: () => Effect.succeed<SyncProblem>({ _tag: "Damaged", item }),
           Offline: (error) => {
             const count = (failures.get(item) ?? 0) + 1;
             failures.set(item, count);
@@ -165,6 +167,8 @@ export const makeRound = Effect.fnUntraced(function* (journalId: JournalId) {
         return { _tag: "LostByServer", item: recordId };
       }
       yield* receive([reply.current]);
+      // Once merged, it is worth another try.
+      triedRecords.delete(recordId);
     });
 
     return yield* Effect.gen(function* () {
@@ -173,21 +177,24 @@ export const makeRound = Effect.fnUntraced(function* (journalId: JournalId) {
           Effect.sync(() => void problems.push({ _tag: "Refused", item: null, message })),
         ),
       );
-      yield* waitForMerges;
       yield* uploadBlobs;
-      for (const recordId of yield* records.listPending) {
-        const problem = yield* attempt(recordId, push(recordId));
-        if (problem) unsynced.add(recordId);
-      }
-      yield* waitForMerges;
+      // Merges give new versions to send. Notes that need none do not wait for them.
+      let pending = yield* untried;
+      do {
+        for (const recordId of pending) {
+          triedRecords.add(recordId);
+          const problem = yield* attempt(recordId, push(recordId));
+          if (problem) unsynced.add(recordId);
+        }
+        yield* waitForMerges;
+        pending = yield* untried;
+      } while (pending.length > 0);
 
       for (const item of unmerged.keys()) {
         problems.push({ _tag: "Unmerged", item });
         unsynced.add(item);
       }
-      // Reads every record, so only at first and while there is something to see.
-      if (damaged === null || damaged.length > 0) damaged = yield* records.damaged;
-      for (const item of damaged) {
+      for (const item of yield* records.damaged) {
         if (!unsynced.has(item)) problems.push({ _tag: "Damaged", item });
         unsynced.add(item);
       }
