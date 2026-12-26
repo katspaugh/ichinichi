@@ -105,6 +105,7 @@ const make = (client: SupabaseClient): RemoteJournal["Service"] =>
       Stream.callback<void, Offline>((queue) => {
         const hint = () => Queue.offerUnsafe(queue, undefined);
         const fail = () => Queue.failCauseUnsafe(queue, Cause.fail(new Offline()));
+        let later: ReturnType<typeof setTimeout> | undefined;
         return Effect.acquireRelease(
           Effect.sync(() =>
             client
@@ -122,13 +123,17 @@ const make = (client: SupabaseClient): RemoteJournal["Service"] =>
                 if (extension !== "postgres_changes") return;
                 if (status !== "ok") return fail();
                 hint();
-                setTimeout(hint, 5_000);
+                later = setTimeout(hint, 5_000);
               })
               .subscribe((status) => {
                 if (status !== "SUBSCRIBED") fail();
               }),
           ),
-          (channel) => Effect.promise(() => client.removeChannel(channel)),
+          (channel) =>
+            Effect.promise(() => {
+              clearTimeout(later);
+              return client.removeChannel(channel);
+            }),
         );
       }),
   });

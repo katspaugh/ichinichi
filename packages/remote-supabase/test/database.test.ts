@@ -116,6 +116,16 @@ describe.skipIf(!local)("push_journal_record", () => {
     }
   });
 
+  it("cannot stop owners from skipping it in their own journal, only from reusing a number", async () => {
+    // It runs with the caller's rights, so the caller must hold them.
+    const db = await connect();
+    const journalId = await createJournal(db);
+    await push(db, journalId, "a");
+    const reset = await db.query("update journals set last_change = 0 where id = $1", [journalId]);
+    expect(reset.rowCount).toBe(1);
+    await expect(push(db, journalId, "b")).rejects.toThrow("duplicate key");
+  });
+
   it("grants no more than the app needs, and never the right to delete", async () => {
     const { rows } = await admin.query(`
       select r.role, t.name, p.privilege
