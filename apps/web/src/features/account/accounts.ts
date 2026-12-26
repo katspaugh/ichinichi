@@ -4,6 +4,7 @@ import { spawn, type Actor } from "@ichinichi/machine";
 import { layer as engineLayer, SyncEngine, SyncLock } from "@ichinichi/sync";
 import { Context, Effect, Layer, Schedule, Scope, Stream, SubscriptionRef } from "effect";
 import { crashed } from "../../platform/crashed";
+import { RemoteImages } from "../../platform/remoteImages";
 import {
   changePassword,
   confirmDraft,
@@ -14,7 +15,7 @@ import {
   storeDraft,
   unlock,
 } from "./accountKeys";
-import type { AccountError } from "./errors";
+import { LinkExpired, LinkForOther, NotStored, type AccountError } from "./errors";
 import { catchUp, countUnsynced, moveTo, relate } from "./join";
 import { ActiveJournal, buildApart, DeviceJournals, toReceipt } from "./journals";
 import {
@@ -27,7 +28,7 @@ import {
 import { Page } from "./page";
 import { Passwords } from "./passwords";
 import { claim, DeviceRegistry, infoOf, type Account } from "./registry";
-import { Server } from "./server";
+import { asAccount, Server } from "./server";
 
 /** The account of this device. */
 export class Accounts extends Context.Service<Accounts, Actor<AccountState, AccountEvent>>()(
@@ -41,17 +42,21 @@ type Needs =
   | Journal
   | Page
   | Passwords
+  | RemoteImages
   | Server
   | SyncLock;
 
 /** How long signing out waits for a last sync. */
 const LAST_SYNC = "5 seconds";
+/** A page that closes keeps text that is not stored, so it need not wait for long. */
+const LAST_SAVE = "3 seconds";
 const RECONNECT = Schedule.spaced("30 seconds");
 
 /** The sync engine of the journal on screen. There is at most one, until the page goes. */
 const makeSync = Effect.fnUntraced(function* (send: (event: AccountEvent) => Effect.Effect<void>) {
   const scope = yield* Effect.scope;
   const active = yield* ActiveJournal;
+  const images = yield* RemoteImages;
   const lock = yield* SyncLock;
   const server = yield* Server;
   let engine: SyncEngine["Service"] | null = null;
@@ -79,6 +84,7 @@ const makeSync = Effect.fnUntraced(function* (send: (event: AccountEvent) => Eff
         ),
       );
       engine = Context.get(context, SyncEngine);
+      yield* images.provideWhileOpen((id) => remote.getBlob(active.id, id));
       yield* SubscriptionRef.changes(engine.status).pipe(
         Stream.runForEach((sync) => send({ _tag: "SyncChanged", sync })),
         Effect.forkScoped,
@@ -102,40 +108,46 @@ const make = Effect.gen(function* () {
   const send = (event: AccountEvent) => Effect.suspend(() => actor?.send(event) ?? Effect.void);
   const sync = yield* makeSync(send);
 
+  /** Until it has been used. It works once. */
   let { link } = page;
-  /** Who is signed in. A link from an email signs in, once. */
-  const signIn = Effect.gen(function* () {
-    const { auth } = yield* server.connect;
-    if (!link) return { account: yield* auth.current, link: null, error: null };
-    const { _tag } = link;
-    const purpose = _tag === "Session" ? link.purpose : null;
-    return yield* auth.openLink(link).pipe(
-      Effect.tap(() => Effect.sync(() => (link = null))),
-      Effect.map((account) => ({ account, link: purpose, error: null })),
-      Effect.catchTag("LinkExpired", (error) => {
-        link = null;
-        return Effect.map(auth.current, (account) => ({ account, link: null, error }));
-      }),
-    );
-  });
+  const connectAs = (account: Account) =>
+    Effect.map(server.connect, (connection) => asAccount(connection, account));
 
   const start = Effect.gen(function* () {
     const { account: owner } = infoOf(yield* registry.read, active.id);
-    const found = yield* signIn.pipe(
-      Effect.catch((error) =>
-        // Without a connection sync can still wait for one, if it has been set up here.
-        Effect.succeed({ account: null, link: null, error: link ? error : null }),
-      ),
+    const session = yield* server.connect.pipe(
+      Effect.flatMap(({ auth }) => auth.current),
+      // Without a connection sync can still wait for one, if it has been set up here.
+      Effect.catch(() => Effect.succeed(null)),
     );
-    const account = found.account ?? owner;
+    const account = session ?? owner;
     const isOurs = owner !== null && owner.id === account?.id;
+    const opened = link;
+    let error: AccountError | null = null;
+    if (opened?._tag === "Expired") error = new LinkExpired();
+    else if (opened && account && account.id !== opened.account.id) error = new LinkForOther();
+    // Only a reset still needs it. A confirmed email goes on with the password.
+    if (error || (opened?._tag === "Session" && opened.purpose === "Confirm")) link = null;
     return {
-      ...found,
       _tag: "Started",
       account,
       permit: isOurs ? yield* devicePermit : null,
-      hasSession: found.account !== null,
+      hasSession: session !== null,
+      link: opened?._tag === "Session" && !error ? opened : null,
+      error,
     } satisfies AccountEvent;
+  });
+
+  /** Signs in with the link, now that the user has seen for which account it is. */
+  const openWithLink = Effect.fnUntraced(function* (account: Account) {
+    const { auth } = yield* server.connect;
+    // An earlier try got this far.
+    if (!link) return;
+    const signedIn = yield* auth.openLink(link).pipe(
+      Effect.tapErrorTag("LinkExpired", () => Effect.sync(() => (link = null))),
+    );
+    link = null;
+    if (signedIn.id !== account.id) return yield* new LinkForOther();
   });
 
   const authenticate = Effect.fnUntraced(function* ({
@@ -166,17 +178,24 @@ const make = Effect.gen(function* () {
     return yield* relate(active, journalId, account);
   });
 
+  /** Text that is still in an editor would stay behind. */
+  const settle = Effect.flatMap(page.settled, (isStored) =>
+    isStored ? Effect.void : Effect.fail(new NotStored()),
+  );
+
   const move = (account: Account, { journalId }: Ready, join: boolean) =>
     Effect.scoped(
       Effect.gen(function* () {
         const target = yield* journals.open(journalId);
         if (!target) return yield* Effect.die(new Error("The journal is not on this device"));
+        yield* settle;
         yield* moveTo(active, target, account, join);
       }),
     );
 
   /** The notes stay on this device, and come back when the account does. */
   const signOut = Effect.fnUntraced(function* (account: Account) {
+    yield* settle;
     const { auth } = yield* server.connect;
     yield* auth.signOut;
     // Notes that are not the account's stay on screen.
@@ -189,6 +208,7 @@ const make = Effect.gen(function* () {
 
   const count = Effect.gen(function* () {
     if (!infoOf(yield* registry.read, active.id).account) return 0;
+    yield* settle;
     yield* Effect.timeoutOption(sync.now, LAST_SYNC);
     return yield* countUnsynced(active);
   });
@@ -206,12 +226,14 @@ const make = Effect.gen(function* () {
           Effect.as({ _tag: "EmailSent", email: command.email, purpose: "Reset" } as const),
         );
       case "Find":
-        return server.connect.pipe(
-          Effect.flatMap(({ directory }) => findJournal(directory, command.secret)),
+        return connectAs(command.account).pipe(
+          Effect.flatMap(({ directory }) =>
+            findJournal(directory, command.account, command.secret),
+          ),
           Effect.map((found) => ({ _tag: "Found", found }) as const),
         );
       case "Look":
-        return server.connect.pipe(
+        return connectAs(command.account).pipe(
           Effect.flatMap(({ directory }) => currentEntry(directory)),
           Effect.map((entry) =>
             entry && entry.journalId !== active.id ? ({ _tag: "FoundElsewhere" } as const) : undefined,
@@ -230,14 +252,14 @@ const make = Effect.gen(function* () {
           (entry) => ({ _tag: "Confirmed", entry }) as const,
         );
       case "Store":
-        return server.connect.pipe(
+        return connectAs(command.account).pipe(
           Effect.flatMap(({ directory }) =>
             storeDraft(directory, command.account, command.draft, command.entry),
           ),
           Effect.as({ _tag: "Stored" } as const),
         );
       case "Unlock":
-        return server.connect.pipe(
+        return connectAs(command.account).pipe(
           Effect.flatMap(({ directory }) =>
             unlock(directory, command.account, command.entry, command.secret, command.by),
           ),
@@ -253,13 +275,15 @@ const make = Effect.gen(function* () {
           _tag: "Moved",
         } as const);
       case "Reload":
-        return page.reload;
+        // Another tab may have moved on while something was typed in this one.
+        return Effect.andThen(Effect.timeoutOption(page.settled, LAST_SAVE), page.reload);
       case "StartSync":
         return sync.start(command.permit);
       case "SyncNow":
         return sync.now;
       case "ChangePassword":
-        return server.connect.pipe(
+        return (command.current ? Effect.void : openWithLink(command.account)).pipe(
+          Effect.andThen(connectAs(command.account)),
           Effect.flatMap((connection) =>
             changePassword(connection, command.account, command.password, command.current),
           ),

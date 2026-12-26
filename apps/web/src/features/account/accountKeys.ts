@@ -30,14 +30,14 @@ type Password = Redacted.Redacted<string>;
 export const currentEntry = (directory: Directory) =>
   Effect.map(directory.list, (entries) => entries.at(-1) ?? null);
 
-const keyOnDevice = (id: JournalEntry["journalId"]) =>
+/** Null unless this device has the journal, and has it for this account. */
+const keyOnDevice = (account: Account, id: JournalEntry["journalId"]) =>
   Effect.scoped(
     Effect.gen(function* () {
-      const known = infoOf(yield* (yield* DeviceRegistry).read, id);
+      const owner = infoOf(yield* (yield* DeviceRegistry).read, id).account;
+      if (owner?.id !== account.id) return null;
       const active = yield* ActiveJournal;
       if (active.id === id) return active.key;
-      // Opening a journal makes its database, so ask only for one that should be here.
-      if (!known.account) return null;
       return (yield* (yield* DeviceJournals).open(id))?.key ?? null;
     }),
   );
@@ -81,6 +81,7 @@ const setPasswordSlot = (
 /** `secret` must come from the password that has just signed in. */
 export const findJournal = Effect.fn("findJournal")(function* (
   directory: Directory,
+  account: Account,
   secret: CryptoKey | null,
 ): Effect.fn.Return<
   Found,
@@ -89,7 +90,7 @@ export const findJournal = Effect.fn("findJournal")(function* (
 > {
   const entry = yield* currentEntry(directory);
   if (!entry) return { _tag: "Missing" };
-  const here = yield* keyOnDevice(entry.journalId);
+  const here = yield* keyOnDevice(account, entry.journalId);
   const opened = secret
     ? yield* openPasswordSlots(entry.passwordSlot, secret).pipe(
         // This device can go on without that slot.
@@ -202,7 +203,7 @@ export const changePassword = Effect.fn("changePassword")(function* (
   const entry = yield* currentEntry(directory);
   const key =
     entry &&
-    ((yield* keyOnDevice(entry.journalId)) ??
+    ((yield* keyOnDevice(account, entry.journalId)) ??
       (old && (yield* openPasswordSlots(entry.passwordSlot, old.wrappingKey))?.key) ??
       null);
   if (entry && key) {

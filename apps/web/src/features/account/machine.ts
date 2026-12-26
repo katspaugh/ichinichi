@@ -72,7 +72,7 @@ export type Scene =
       readonly isBusy: boolean;
       readonly error: AccountError | null;
     }
-  /** Came by the link of a password reset. */
+  /** Came by the link of a password reset. It is used only when a password is chosen. */
   | {
       readonly _tag: "NewPassword";
       readonly account: Account;
@@ -165,7 +165,7 @@ export type AccountEvent =
       readonly permit: SyncPermit | null;
       /** Whether the account is known to be signed in. */
       readonly hasSession: boolean;
-      readonly link: "Reset" | "Confirm" | null;
+      readonly link: { readonly purpose: "Reset" | "Confirm"; readonly account: Account } | null;
       readonly error: AccountError | null;
     }
   | { readonly _tag: "Opened" }
@@ -266,6 +266,7 @@ export type AccountCommand = Command &
         readonly _tag: "ChangePassword";
         readonly account: Account;
         readonly password: Password;
+        /** Null: the link in the email takes its place. */
         readonly current: Password | null;
       }
     | { readonly _tag: "Count" }
@@ -443,7 +444,7 @@ function play(scene: Scene, event: SceneEvent): Step<Scene, AccountCommand> {
         case "LookAgain":
           return scene.isBusy ? [scene] : [scene, [{ _tag: "Start", key: "start" }]];
         case "Started":
-          return scene.isBusy || !event.account ? [scene] : begin(event);
+          return scene.isBusy || !(event.account || event.link) ? [scene] : begin(event);
         default:
           return [scene];
       }
@@ -484,7 +485,10 @@ function play(scene: Scene, event: SceneEvent): Step<Scene, AccountCommand> {
         case "PasswordChanged":
           return find(scene.account, event.secret);
         case "Failed":
-          return [{ ...scene, isBusy: false, error: event.error }];
+          // From there a new link can be asked for.
+          return event.error._tag === "LinkExpired"
+            ? [passwordNeeded(scene.account, event.error)]
+            : [{ ...scene, isBusy: false, error: event.error }];
         default:
           return [scene];
       }
@@ -616,11 +620,11 @@ function begin({
   link,
   error,
 }: Extract<AccountEvent, { _tag: "Started" }>): Step<Scene, AccountCommand> {
-  if (!account) return [signedOut("SignIn", "", error)];
   const start: ReadonlyArray<AccountCommand> = permit ? [{ _tag: "StartSync", key: "engine", permit }] : [];
-  if (link === "Reset" && hasSession) {
-    return [{ _tag: "NewPassword", account, isBusy: false, error: null }, start];
+  if (link?.purpose === "Reset") {
+    return [{ _tag: "NewPassword", account: link.account, isBusy: false, error: null }, start];
   }
+  if (!account) return [signedOut("SignIn", link?.account.email, error)];
   if (permit) {
     // Works offline. Meanwhile, look whether the account has moved on to another journal.
     const look: ReadonlyArray<AccountCommand> = hasSession ? [{ _tag: "Look", key: "look", account }] : [];

@@ -19,6 +19,7 @@ import { Page } from "../../../src/features/account/page";
 import { Passwords } from "../../../src/features/account/passwords";
 import type { Account } from "../../../src/features/account/registry";
 import { Server } from "../../../src/features/account/server";
+import { RemoteImages } from "../../../src/platform/remoteImages";
 import { day, makeDevice, p } from "./device";
 
 /** Stands in for the browser being killed. */
@@ -165,6 +166,8 @@ const passwords = Passwords.of({
 export const makeProfile = Effect.map(makeDevice, (device) => ({
   device,
   session: null as Account | null,
+  /** False when what is typed cannot be stored. */
+  canStore: true,
 }));
 export type Profile = Effect.Success<typeof makeProfile>;
 
@@ -186,6 +189,7 @@ export const life = <A, E>(
           Page,
           Page.of({
             link,
+            settled: Effect.sync(() => profile.canStore),
             reload: Effect.asVoid(Deferred.succeed(reloaded, undefined)),
             wakes: SubscriptionRef.changes(wake).pipe(Stream.drop(1), Stream.map(() => undefined)),
           }),
@@ -193,6 +197,7 @@ export const life = <A, E>(
         Layer.succeed(Passwords, passwords),
         Layer.succeed(Server, Server.of({ connect: Effect.succeed(cloud.connect(profile)) })),
         unsharedLock,
+        RemoteImages.layer,
       );
       const context = yield* Layer.build(
         accountsLayer.pipe(

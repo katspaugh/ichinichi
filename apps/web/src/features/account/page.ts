@@ -7,6 +7,8 @@ export class Page extends Context.Service<
   {
     /** The link that opened the page, if it came from an email. */
     readonly link: EmailLink | null;
+    /** Waits until all text is stored. False if that fails. */
+    readonly settled: Effect.Effect<boolean>;
     /** Starts the app anew, so that everything in it belongs to the journal to show. */
     readonly reload: Effect.Effect<void>;
     /** The tab is looked at again, or is online again. */
@@ -34,4 +36,11 @@ const wakes = Stream.callback<void>((queue) =>
 );
 
 export const layer = (link: EmailLink | null) =>
-  Layer.succeed(Page, Page.of({ link, reload: Effect.sync(() => location.reload()), wakes }));
+  Layer.succeed(Page, Page.of({
+      link,
+      // TODO: wait for the editors, once the shell offers a way.
+      settled: Effect.succeed(true),
+      reload: Effect.sync(() => location.reload()),
+      wakes,
+    }),
+  );

@@ -4,6 +4,7 @@ import {
   JournalId,
   RecordStore,
   StoreDamaged,
+  StoreOutdated,
   type StoreError,
 } from "@ichinichi/contracts";
 import {
@@ -57,9 +58,12 @@ const openWith = Effect.fnUntraced(function* (stores: Context.Context<Stores>, i
   const stored = yield* keys.load;
   if (!stored) return null;
   if (stored.journalId !== id) return yield* damagedKeys();
-  const key = yield* decodeSlot(stored.wrappedKey).pipe(
-    Effect.flatMap((slot) => unwrapForDevice(slot, stored.deviceKey)),
-    Effect.mapError(damagedKeys),
+  const slot = yield* Effect.mapError(decodeSlot(stored.wrappedKey), damagedKeys);
+  const key = yield* unwrapForDevice(slot, stored.deviceKey).pipe(
+    Effect.catchTags({
+      NewerSlotFormat: () => Effect.fail<StoreError>(new StoreOutdated()),
+      WrongSecret: () => Effect.fail<StoreError>(damagedKeys()),
+    }),
   );
   const crypto = Context.get(yield* buildApart(cryptoLayer(id, key)), JournalCrypto);
   const receipt = Effect.map(keys.load, (now) => {

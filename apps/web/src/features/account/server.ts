@@ -1,13 +1,36 @@
-import { Offline, RemoteJournal } from "@ichinichi/contracts";
+import { Offline, RemoteJournal, Unauthorized } from "@ichinichi/contracts";
 import { JournalDirectory, SupabaseDirectory, SupabaseRemote } from "@ichinichi/remote-supabase";
 import { Context, Effect, Layer, Scope } from "effect";
 import { makeAuth, type Auth } from "./auth";
 import { buildApart } from "./journals";
+import type { Account } from "./registry";
 
 export interface Connection {
   readonly auth: Auth;
   readonly directory: JournalDirectory["Service"];
   readonly remote: RemoteJournal["Service"];
+}
+
+/**
+ * The connection for work on one account. Another tab may have signed in as somebody
+ * else, and the client goes by whoever is signed in. Nobody's keys may end up there.
+ */
+export function asAccount({ auth, directory, remote }: Connection, { id }: Account): Connection {
+  const checked = <A, E>(work: Effect.Effect<A, E>) =>
+    Effect.flatMap(
+      auth.current,
+      (now): Effect.Effect<A, E | Unauthorized> =>
+        now?.id === id ? work : Effect.fail(new Unauthorized()),
+    );
+  return {
+    auth: { ...auth, changeSecret: (secret) => checked(auth.changeSecret(secret)) },
+    directory: {
+      list: checked(directory.list),
+      create: (entry) => checked(directory.create(entry)),
+      update: (journalId, changes) => checked(directory.update(journalId, changes)),
+    },
+    remote,
+  };
 }
 
 /** The server that accounts live on. */

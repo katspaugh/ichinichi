@@ -33,12 +33,16 @@ const enroll = (profile: Profile, cloud: Cloud) =>
     }),
   );
 
-const resetLink = (cloud: Cloud, email = EMAIL) => ({
-  _tag: "Session" as const,
-  purpose: "Reset" as const,
-  accessToken: Redacted.make(cloud.users.get(email)?.account.id ?? ""),
-  refreshToken: Redacted.make("refresh"),
-});
+const linkFor = (cloud: Cloud, purpose: "Reset" | "Confirm", email = EMAIL) => {
+  const account = cloud.users.get(email)?.account ?? { id: "nobody", email };
+  return {
+    _tag: "Session" as const,
+    purpose,
+    account,
+    accessToken: Redacted.make(account.id),
+    refreshToken: Redacted.make("refresh"),
+  };
+};
 
 const linkedAndSynced = (app: App) => Effect.andThen(app.scene("Linked"), app.synced);
 
@@ -246,7 +250,6 @@ describe("signing in on another device", () => {
             yield* app.write("03-03-2024", "not synced");
           }),
         );
-        const other = { _tag: "Session", purpose: "Confirm" } as const;
         const bob = yield* makeProfile;
         yield* life(bob, cloud, (app) =>
           Effect.gen(function* () {
@@ -254,24 +257,17 @@ describe("signing in on another device", () => {
             yield* confirmKey(app);
           }),
         );
-        const link = {
-          ...other,
-          accessToken: Redacted.make(cloud.users.get("bob@example.org")?.account.id ?? ""),
-          refreshToken: Redacted.make(""),
-        };
-        yield* life(
-          shared,
-          cloud,
-          (app) =>
-            Effect.gen(function* () {
-              yield* app.scene("PasswordNeeded");
-              yield* submit(app, FIRST, "bob@example.org");
-              const { relation } = yield* app.scene("Asking");
-              expect(relation).toEqual({ _tag: "Foreign", email: EMAIL, unsynced: 1 });
-              yield* app.send({ _tag: "Agreed" });
-              yield* app.reloaded;
-            }),
-          link,
+        // Signed in as somebody else, in a tab that did not know of the notes here.
+        shared.session = cloud.users.get("bob@example.org")!.account;
+        yield* life(shared, cloud, (app) =>
+          Effect.gen(function* () {
+            yield* app.scene("PasswordNeeded");
+            yield* submit(app, FIRST, "bob@example.org");
+            const { relation } = yield* app.scene("Asking");
+            expect(relation).toEqual({ _tag: "Foreign", email: EMAIL, unsynced: 1 });
+            yield* app.send({ _tag: "Agreed" });
+            yield* app.reloaded;
+          }),
         );
         yield* life(shared, cloud, (app) =>
           Effect.gen(function* () {
@@ -360,6 +356,25 @@ describe("signing out", () => {
         );
         cloud.setOnline(true);
         expect(Object.keys(yield* joinEmptyDevice(profile, cloud))).toHaveLength(2);
+      }),
+    ));
+
+  it("waits for text that cannot be stored", () =>
+    live(
+      Effect.gen(function* () {
+        const [cloud, profile] = [yield* makeCloud, yield* makeProfile];
+        yield* enroll(profile, cloud);
+        yield* life(profile, cloud, (app) =>
+          Effect.gen(function* () {
+            yield* linkedAndSynced(app);
+            yield* app.send({ _tag: "SignOutAsked" });
+            yield* app.until(({ scene }) => scene._tag === "SignOut" && scene.unsynced === 0);
+            profile.canStore = false;
+            yield* app.send({ _tag: "SignOutConfirmed" });
+            yield* app.scene("SignOut", "NotStored");
+            expect(profile.session).not.toBeNull();
+          }),
+        );
       }),
     ));
 
@@ -492,6 +507,45 @@ describe("changing the password", () => {
     ), 30_000);
 });
 
+describe("another tab that signed in as somebody else", () => {
+  it("cannot make this one give away keys or change a password", () =>
+    live(
+      Effect.gen(function* () {
+        const [cloud, profile] = [yield* makeCloud, yield* makeProfile];
+        yield* enroll(profile, cloud);
+        yield* life(yield* makeProfile, cloud, (app) =>
+          Effect.andThen(signUp(app, FIRST, "eve@example.org"), app.scene("ShowKey")),
+        );
+        const eve = cloud.users.get("eve@example.org")!;
+        const before = { ...eve };
+
+        const fresh = yield* makeProfile;
+        yield* life(fresh, cloud, (app) =>
+          Effect.gen(function* () {
+            yield* signUp(app, FIRST, "cat@example.org");
+            const { draft } = yield* app.scene("ShowKey");
+            fresh.session = eve.account;
+            yield* app.send({ _tag: "KeySaved" });
+            yield* app.send({ _tag: "KeyTyped", typed: Redacted.value(draft.recovery) });
+            yield* app.scene("Storing", "Unauthorized");
+          }),
+        );
+        yield* life(
+          yield* makeProfile,
+          cloud,
+          (app) =>
+            Effect.gen(function* () {
+              yield* app.scene("NewPassword");
+              yield* choose(app, SECOND, null);
+              yield* app.scene("NewPassword", "LinkForOther");
+            }),
+          { ...linkFor(cloud, "Reset"), accessToken: Redacted.make(eve.account.id) },
+        );
+        expect(eve).toEqual(before);
+      }),
+    ));
+});
+
 describe("a forgotten password", () => {
   const reset = (profile: Profile, cloud: Cloud, body: (app: App) => Effect.Effect<unknown, unknown>) =>
     life(
@@ -504,7 +558,7 @@ describe("a forgotten password", () => {
           yield* choose(app, SECOND, null);
           yield* body(app);
         }),
-      resetLink(cloud),
+      linkFor(cloud, "Reset"),
     );
 
   it("costs nothing on a device that has the notes", () =>
@@ -570,6 +624,59 @@ describe("a forgotten password", () => {
           }),
         );
         expect(cloud.users.get(EMAIL)?.entries).toHaveLength(2);
+      }),
+    ));
+
+  it("a link signs nobody in before a password is chosen", () =>
+    live(
+      Effect.gen(function* () {
+        const [cloud, second] = [yield* makeCloud, yield* makeProfile];
+        yield* enroll(yield* makeProfile, cloud);
+        yield* life(
+          second,
+          cloud,
+          (app) =>
+            Effect.gen(function* () {
+              const { account } = yield* app.scene("NewPassword");
+              expect(account.email).toBe(EMAIL);
+              expect(second.session).toBeNull();
+            }),
+          linkFor(cloud, "Reset"),
+        );
+        yield* life(
+          second,
+          cloud,
+          (app) =>
+            Effect.gen(function* () {
+              expect((yield* app.scene("SignedOut")).email).toBe(EMAIL);
+              expect((yield* app.state).isOpen).toBe(true);
+              expect(second.session).toBeNull();
+            }),
+          linkFor(cloud, "Confirm"),
+        );
+      }),
+    ));
+
+  it("a link for another account is refused where somebody has notes", () =>
+    live(
+      Effect.gen(function* () {
+        const [cloud, profile] = [yield* makeCloud, yield* makeProfile];
+        yield* enroll(profile, cloud);
+        yield* life(yield* makeProfile, cloud, (app) =>
+          Effect.andThen(signUp(app, FIRST, "eve@example.org"), app.scene("ShowKey")),
+        );
+        yield* life(
+          profile,
+          cloud,
+          (app) =>
+            Effect.gen(function* () {
+              const { task } = yield* app.scene("Linked");
+              expect(task).toMatchObject({ _tag: "Details", error: { _tag: "LinkForOther" } });
+              yield* app.synced;
+            }),
+          linkFor(cloud, "Reset", "eve@example.org"),
+        );
+        expect(profile.session?.email).toBe(EMAIL);
       }),
     ));
 

@@ -112,6 +112,14 @@ export function describe({ scene, sync }: AccountState): Indicator | null {
     case "Moving":
       if (!scene.error) return { label: "Connecting...", tone: "Busy", detail: "Sync is being set up." };
       break;
+    case "PasswordNeeded":
+      // Sync works or worked, but the account has moved on or the session has ended.
+      if (!sync) break;
+      return {
+        label: "Sign in",
+        tone: "Bad",
+        detail: "Enter your password to go on syncing. Your notes are saved on this device.",
+      };
     default:
   }
   return {

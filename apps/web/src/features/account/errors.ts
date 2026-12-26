@@ -11,6 +11,7 @@ import type {
 } from "@ichinichi/crypto";
 import { Schema } from "effect";
 import type { Crashed } from "../../platform/crashed";
+import { explain } from "../../ui/problems";
 import type { OwnedByOther } from "./registry";
 
 export class WrongCredentials extends Schema.TaggedError<WrongCredentials>()("WrongCredentials", {}) {}
@@ -20,11 +21,16 @@ export class InvalidEmail extends Schema.TaggedError<InvalidEmail>()("InvalidEma
 export class TooManyAttempts extends Schema.TaggedError<TooManyAttempts>()("TooManyAttempts", {}) {}
 /** A link from an email that is too old, or was used before. */
 export class LinkExpired extends Schema.TaggedError<LinkExpired>()("LinkExpired", {}) {}
+/** Anybody can send a link. It must not change whose notes this device shows. */
+export class LinkForOther extends Schema.TaggedError<LinkForOther>()("LinkForOther", {}) {}
 export class WrongCurrentPassword extends Schema.TaggedError<WrongCurrentPassword>()(
   "WrongCurrentPassword",
   {},
 ) {}
 export class PasswordsDiffer extends Schema.TaggedError<PasswordsDiffer>()("PasswordsDiffer", {}) {}
+
+/** What was typed last is not stored, so this is no time to leave the page. */
+export class NotStored extends Schema.TaggedError<NotStored>()("NotStored", {}) {}
 
 export type SignInError =
   | RemoteError
@@ -43,16 +49,18 @@ export type AccountError =
   | PasswordCheckUnavailable
   | PasswordsDiffer
   | WrongCurrentPassword
+  | LinkForOther
   | KeyDerivationFailed
   | InvalidRecoveryKey
   | RecoveryKeyMismatch
   | WrongSecret
   | NewerSlotFormat
   | OwnedByOther
+  | NotStored
   | Crashed;
 
-/** What went wrong and what to do about it. Null for errors that any feature can meet. */
-export function explainAccountError(error: AccountError): string | null {
+/** What went wrong and what to do about it. */
+export function explainAccountError(error: AccountError): string {
   switch (error._tag) {
     case "WrongCredentials":
       return "Invalid email or password.";
@@ -66,6 +74,8 @@ export function explainAccountError(error: AccountError): string | null {
       return "Too many attempts. Wait a few minutes, then try again.";
     case "LinkExpired":
       return "This link has expired or was used before. Ask for a new one.";
+    case "LinkForOther":
+      return "This link is for another account. Sign out here first, then open it again.";
     case "Offline":
       return "The server cannot be reached. Check your connection, then try again.";
     case "Unauthorized":
@@ -90,11 +100,13 @@ export function explainAccountError(error: AccountError): string | null {
       return "This is not the recovery key you were just shown. Type all of it.";
     case "WrongSecret":
       return "This does not open your notes.";
+    case "NotStored":
+      return "Your last words could not be stored yet. Close this window, see what is wrong, then try again.";
     case "OwnedByOther":
       return "The notes on this device belong to another account.";
     case "NewerSlotFormat":
       return "A newer version of the app has locked these notes. Reload to update, then try again.";
     default:
-      return null;
+      return explain(error);
   }
 }
