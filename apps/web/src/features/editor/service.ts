@@ -6,9 +6,10 @@ import { crashed } from "../../platform/crashed";
 import { Today } from "../../platform/today";
 import { wakes } from "../../platform/wake";
 import { Notices } from "../notices";
+import { LastWords } from "./lastWords";
 import {
-  isUnsaved,
   machine,
+  unsavedOf,
   type EditorCommand,
   type EditorEvent,
   type EditorState,
@@ -33,6 +34,7 @@ export class Editors extends Context.Service<
       const journal = yield* Journal;
       const notices = yield* Notices;
       const today = yield* Today;
+      const lastWords = yield* LastWords;
       const context = yield* Effect.context<Scope.Scope>();
       const editors = new Map<Day, Editor>();
 
@@ -92,17 +94,31 @@ export class Editors extends Context.Service<
         Effect.forkScoped({ startImmediately: true }),
       );
 
-      // Storing takes a few milliseconds, and nothing can finish once the page is
-      // being closed. So the browser asks first if the last words are not stored yet.
-      if (typeof window !== "undefined") {
-        const guard = (event: BeforeUnloadEvent) => {
-          const states = [...editors.values()].map(({ state }) => SubscriptionRef.getUnsafe(state));
-          if (states.some(isUnsaved)) event.preventDefault();
-        };
-        yield* Effect.acquireRelease(
-          Effect.sync(() => window.addEventListener("beforeunload", guard)),
-          () => Effect.sync(() => window.removeEventListener("beforeunload", guard)),
+      /** Does this page keep last words? Then they must follow what happens next. */
+      let isKeeping = false;
+      const keepUnsaved = () => {
+        const unsaved = [...editors.values()].flatMap(({ state }) =>
+          unsavedOf(SubscriptionRef.getUnsafe(state)),
         );
+        if (unsaved.length === 0 && !isKeeping) return true;
+        isKeeping = unsaved.length > 0;
+        return lastWords.keep(unsaved);
+      };
+      const whenHidden = () => {
+        if (document.visibilityState === "hidden") keepUnsaved();
+      };
+      const whenClosing = (event: BeforeUnloadEvent) => {
+        // There is no other place left, so the user has to wait for the save.
+        if (!keepUnsaved()) event.preventDefault();
+      };
+      if (typeof window !== "undefined") {
+        const listeners = new AbortController();
+        const { signal } = listeners;
+        // Phones end a hidden page without another word.
+        document.addEventListener("visibilitychange", whenHidden, { signal });
+        window.addEventListener("beforeunload", whenClosing, { signal });
+        window.addEventListener("pagehide", keepUnsaved, { signal });
+        yield* Effect.addFinalizer(() => Effect.sync(() => listeners.abort()));
       }
 
       return Editors.of({
@@ -111,9 +127,15 @@ export class Editors extends Context.Service<
           if (known) return known;
           const editor = Effect.runSyncWith(context)(start(day));
           editors.set(day, editor);
+          Effect.runSyncWith(context)(
+            SubscriptionRef.changes(editor.state).pipe(
+              Stream.runForEach(() => Effect.sync(() => void (isKeeping && keepUnsaved()))),
+              Effect.forkScoped,
+            ),
+          );
           return editor;
         },
       });
     }),
-  );
+  ).pipe(Layer.provide(LastWords.layer));
 }

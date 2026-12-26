@@ -1,6 +1,7 @@
 import { isBlank } from "@ichinichi/core";
 import type { Blocks } from "./entries";
 import { sanitize } from "./html";
+import { match } from "./match";
 
 export interface RegionEdit {
   readonly before: Blocks;
@@ -210,16 +211,13 @@ export function connectRegion(element: HTMLElement, onEdit: (edit: RegionEdit) =
     if (isComposing || latest.seen < sent || same(latest.blocks, shown)) return;
     const caret = getCaret(element);
     wrapLooseText(element);
-    const spare = new Map<string, Node[]>();
-    for (const node of element.children) {
-      const block = blockOf(node as HTMLElement);
-      spare.set(block, [...(spare.get(block) ?? []), node]);
-    }
+    const nodes = [...element.children] as HTMLElement[];
+    const kept = new Map<number, Node>();
+    match(nodes.map(blockOf), latest.blocks).forEach((place, index) => {
+      if (place >= 0) kept.set(place, nodes[index]);
+    });
     element.replaceChildren(
-      ...latest.blocks.flatMap((block) => {
-        const known = spare.get(block)?.shift();
-        return known ? [known] : render(block);
-      }),
+      ...latest.blocks.flatMap((block, place) => kept.get(place) ?? render(block)),
     );
     shown = latest.blocks;
     markEmpty();

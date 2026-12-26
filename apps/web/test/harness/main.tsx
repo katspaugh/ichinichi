@@ -50,10 +50,10 @@ const dayOf = (text: string) => parseDay(text) as Day;
 window.harness = {
   setDeaf: (isDeaf) => void (trouble.isDeaf = isDeaf),
   setFull: (isFull) => void (trouble.isFull = isFull),
-  read: (day) => runtime.runPromise(Journal.use((journal) => journal.read(dayOf(day)))),
+  read: (day) => runtime.runPromise(Effect.flatMap(Journal, (journal) => journal.read(dayOf(day)))),
   write: (day, change) =>
     runtime.runPromise(
-      Journal.use((journal) =>
+      Effect.flatMap(Journal, (journal) =>
         journal
           .read(dayOf(day))
           .pipe(Effect.flatMap((note) => journal.write(dayOf(day), change, note))),

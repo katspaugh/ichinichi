@@ -2,7 +2,7 @@
 import { RecordStore, StoreFull } from "@ichinichi/contracts";
 import { Journal } from "@ichinichi/journal";
 import { FakeCrypto, MemoryRecordStore } from "@ichinichi/testing";
-import { act, cleanup, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { Context, Effect, Layer } from "effect";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { features as shipped } from "../../src/app/features";
@@ -19,7 +19,7 @@ const sample: Feature = {
   name: "sample",
   layer: Layer.effect(
     Greeting,
-    Journal.use((journal) => Effect.succeed(`has a journal: ${"read" in journal}`)),
+    Effect.flatMap(Journal, (journal) => Effect.succeed(`has a journal: ${"read" in journal}`)),
   ),
   HeaderAction: () => <button>{useService(Greeting)}</button>,
   SettingsSection: () => <p>sample settings</p>,
@@ -67,12 +67,12 @@ it("draws a feature in every slot, with its own services", async () => {
   if (!day) throw new Error("not a day");
   await act(() =>
     app.runPromise(
-      Journal.use((journal) =>
+      Effect.flatMap(Journal, (journal) =>
         journal.write(day, { blocks: [`<div data-section-type="run">+run</div>`] }, null),
       ),
     ),
   );
-  await waitFor(() => screen.getByRole("button", { name: /January 2, 2020, has note, habits: run/ }));
+  await waitFor(() => screen.getByRole("button", { name: /January 2, 2020, has note, run/ }));
 });
 
 it("keeps the app running when a feature crashes", async () => {
@@ -106,7 +106,7 @@ it("keeps the day on screen when a feature's dots, day header or services fail",
   if (!day) throw new Error("not a day");
   await act(() =>
     app.runPromise(
-      Journal.use((journal) => journal.write(day, { blocks: ["<div>x</div>"] }, null)),
+      Effect.flatMap(Journal, (journal) => journal.write(day, { blocks: ["<div>x</div>"] }, null)),
     ),
   );
   await waitFor(() => screen.getByRole("button", { name: /January 2, 2020.*fine/ }));
@@ -128,7 +128,7 @@ it("gives a feature a day only once it is read", async () => {
     get: (id) => Effect.delay(kept.get(id), 100),
   });
   await store.runPromise(
-    Journal.use((journal) => journal.write(day, { blocks: ["<div>kept</div>"] }, null)),
+    Effect.flatMap(Journal, (journal) => journal.write(day, { blocks: ["<div>kept</div>"] }, null)),
   );
   await run("/?date=01-01-2020", [{ name: "weather", DayHeader }], slow);
   await waitFor(() => screen.getByText("kept"));
@@ -139,4 +139,28 @@ it("starts in a browser that reports a language nobody knows", async () => {
   vi.spyOn(navigator, "language", "get").mockReturnValue("en-US@posix");
   await run("/?date=01-01-2020", []);
   await waitFor(() => screen.getByText("Nothing written on this day."));
+});
+
+it("marks a day without a note, in the feature's own words", async () => {
+  await run("/?date=01-01-2020", [
+    { name: "birthdays", useMarks: () => () => [{ label: "birthday of Anna", hue: 2 }] },
+  ]);
+  const cell = await waitFor(() =>
+    screen.getByLabelText("Thursday, January 2, 2020, birthday of Anna"),
+  );
+  expect(cell.querySelectorAll("[data-hue-slot]")).toHaveLength(1);
+});
+
+it("does not blame a feature's dots for a page that crashes, and lets the user try again", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  let isBroken = true;
+  const bad = null as unknown as { label: string; hue: 1 };
+  await run("/?date=01-01-2020", [
+    { name: "bad data", useMarks: () => () => [isBroken ? bad : { label: "fine", hue: 1 }] },
+  ]);
+  await waitFor(() => screen.getByText("This page could not be shown"));
+  isBroken = false;
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => screen.getByText("Nothing written on this day."));
+  expect(screen.getAllByLabelText(/, fine$/).length).toBeGreaterThan(0);
 });

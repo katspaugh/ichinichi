@@ -14,11 +14,13 @@
     "@ichinichi/core": "workspace:*",
     "@ichinichi/journal": "workspace:*",
     "@ichinichi/machine": "workspace:*",
+    "@noble/ciphers": "2.5.0",
     "dompurify": "^3.4.2",
     "effect": "4.2.2",
     "lucide-react": "^0.563.0",
     "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "react-dom": "^19.2.0",
+    "scheduler": "^0.27.0"
   },
   "devDependencies": {
     "@ichinichi/testing": "workspace:*",

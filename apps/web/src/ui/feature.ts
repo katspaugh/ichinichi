@@ -9,11 +9,13 @@ import type { Today } from "../platform/today";
 
 /** A coloured dot on a day of the calendar. */
 export interface DayMark {
+  /** Read out after the date, so it must make sense there. Unique within a day. */
   readonly label: string;
   /** One of the eight colours of section headers. */
   readonly hue: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 }
 
+/** `sectionTypes` is empty for a day without a note. */
 export type MarksFor = (day: Day, sectionTypes: ReadonlyArray<string>) => ReadonlyArray<DayMark>;
 
 export interface DayExtraProps {

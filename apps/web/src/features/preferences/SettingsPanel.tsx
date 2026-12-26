@@ -1,4 +1,4 @@
-import { ChevronRight, ExternalLink, GitBranch, Info, Monitor, Moon, Shield, Sun, X } from "lucide-react";
+import { Monitor, Moon, Sun, X } from "lucide-react";
 import { Fragment, type ComponentType } from "react";
 import { useWindowEvent } from "../../platform/hooks";
 import { useActor, useService } from "../../platform/runtime";
@@ -60,40 +60,6 @@ function Appearance() {
   );
 }
 
-const commit = typeof __COMMIT_HASH__ === "undefined" ? "unknown" : __COMMIT_HASH__;
-
-function Links() {
-  const link = { target: "_blank", rel: "noopener noreferrer", className: styles.linkRow };
-  return (
-    <div className={styles.linksSection}>
-      <a href="https://ichinichi.app/privacy" {...link}>
-        <span className={styles.linkLeft}>
-          <Shield className={styles.linkIcon} />
-          Privacy Policy
-        </span>
-        <ChevronRight className={styles.linkChevron} />
-      </a>
-      <a href="https://ichinichi.app/about" {...link}>
-        <span className={styles.linkLeft}>
-          <Info className={styles.linkIcon} />
-          About
-        </span>
-        <ChevronRight className={styles.linkChevron} />
-      </a>
-      <a href={`https://github.com/katspaugh/ichinichi/commit/${commit}`} {...link}>
-        <span className={styles.linkLeft}>
-          <GitBranch className={styles.linkIcon} />
-          Version
-        </span>
-        <span className={styles.linkRight}>
-          <span className={styles.hash}>{commit}</span>
-          <ExternalLink className={styles.externalIcon} />
-        </span>
-      </a>
-    </div>
-  );
-}
-
 export function SettingsPanel({
   sections,
 }: {
@@ -130,16 +96,14 @@ export function SettingsPanel({
         </div>
         <div className={styles.body}>
           <Appearance />
-          <div className={styles.separator} />
           {sections.map(({ name, Section }) => (
             <Fragment key={name}>
+              <div className={styles.separator} />
               <ErrorBoundary title="These settings are not available">
                 <Section />
               </ErrorBoundary>
-              <div className={styles.separator} />
             </Fragment>
           ))}
-          <Links />
         </div>
       </aside>
     </div>

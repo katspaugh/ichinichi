@@ -94,7 +94,7 @@ it("keeps the text and tries again when the device is full", () => {
   let isFull = true;
   const flaky = Layer.effect(
     RecordStore,
-    RecordStore.use((store) =>
+    Effect.flatMap(RecordStore, (store) =>
       Effect.succeed({
         ...store,
         writeLocal: (...args: Parameters<typeof store.writeLocal>) =>

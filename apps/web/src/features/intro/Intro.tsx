@@ -15,9 +15,6 @@ export function Intro() {
       <p className={styles.helper}>
         A calm place for one note per day. No account required to start.
       </p>
-      <ul className={styles.introList}>
-        <li>Your notes are encrypted on this device before storage.</li>
-      </ul>
       <div className={styles.choices}>
         <Button className={styles.actionButton} onClick={close}>
           Get started

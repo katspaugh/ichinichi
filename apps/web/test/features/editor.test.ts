@@ -305,6 +305,14 @@ describe("a change from elsewhere", () => {
     expect(e.open().text).toEqual([p("a!"), p("bc")]);
   });
 
+  it("says so when a late keystroke and the change meet in one paragraph", () => {
+    const e = run();
+    e.load(note([p("a")], 1));
+    e.send({ _tag: "Read", note: note([p("theirs")], 2), epoch: 0 });
+    expect(e.type([p("a")], [p("mine")])).toContainEqual({ _tag: "TellKeptBoth" });
+    expect(e.open().text).toHaveLength(2);
+  });
+
   it("tells the screen which keystrokes it has seen", () => {
     const e = run();
     e.load(null);

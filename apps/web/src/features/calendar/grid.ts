@@ -22,10 +22,5 @@ export function weekdays(
   });
 }
 
-export function cellLabel(day: Day, hasNote: boolean, habits: ReadonlyArray<string>): string {
-  return [
-    dayName(day),
-    ...(hasNote ? ["has note"] : []),
-    ...(habits.length ? [`habits: ${habits.join(", ")}`] : []),
-  ].join(", ");
-}
+export const cellLabel = (day: Day, hasNote: boolean, marks: ReadonlyArray<string>): string =>
+  [dayName(day), ...(hasNote ? ["has note"] : []), ...marks].join(", ");

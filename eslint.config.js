@@ -119,8 +119,6 @@ export default defineConfig([
   // The rewrite's packages contain no React; Effect services have a `use` method.
   { files: ["packages/**/*.ts"], rules: { "react-hooks/rules-of-hooks": "off" } },
 
-  { files: ["apps/*/test/**/*.{ts,tsx}"], rules: { "react-hooks/rules-of-hooks": "off" } },
-
   // ── New web app: state lives in state machines ────────────────────
   // Only src/platform/ (thin adapters over browser APIs) may use raw hooks.
   {

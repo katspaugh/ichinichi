@@ -60,6 +60,14 @@ describe("calendar machine", () => {
     expect(transition(state, { _tag: "Woke" })).toEqual([state]);
   });
 
+  it("looks at the days that changed while listing them failed", () => {
+    const [woken] = transition(ready(first), { _tag: "Woke" });
+    const [changed] = transition(woken, { _tag: "Changed", day: first });
+    const [state, commands] = transition(changed, { _tag: "ListFailed", error: new StoreFull() });
+    expect(state).toEqual(ready(first));
+    expect(commands).toEqual([{ _tag: "Look", key: `look:${first}`, day: first }]);
+  });
+
   it("can try again after the list failed", () => {
     const [failed] = transition(machine.initial[0], { _tag: "ListFailed", error: new StoreFull() });
     expect(failed).toEqual({ _tag: "Failed", error: new StoreFull() });
@@ -117,7 +125,7 @@ describe("month grid", () => {
   it("says in words which day it is and what it holds", () => {
     expect(cellLabel(day("26-12-2026"), true, [])).toBe("Saturday, December 26, 2026, has note");
     expect(cellLabel(day("26-12-2026"), true, ["run", "read"])).toBe(
-      "Saturday, December 26, 2026, has note, habits: run, read",
+      "Saturday, December 26, 2026, has note, run, read",
     );
     expect(cellLabel(day("26-12-2026"), false, [])).toBe("Saturday, December 26, 2026");
   });

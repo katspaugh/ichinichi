@@ -52,7 +52,9 @@ export const machine: Machine<CalendarState, CalendarEvent, CalendarCommand> = {
       }
       case "ListFailed":
         if (state._tag !== "Loading") return [state];
-        if (state.notes.size > 0) return [{ _tag: "Ready", notes: state.notes }];
+        if (state.notes.size > 0) {
+          return [{ _tag: "Ready", notes: state.notes }, [...state.changed].map(look)];
+        }
         return [{ _tag: "Failed", error: event.error }];
       case "Retry":
         return state._tag === "Failed" ? list(new Map()) : [state];

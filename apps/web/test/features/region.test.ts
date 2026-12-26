@@ -97,6 +97,14 @@ describe("a change from elsewhere", () => {
     expect(caretAt()).toEqual([textOf(3), 8]);
   });
 
+  it("is not misled by a second paragraph with the same text", () => {
+    const mine = textOf(1);
+    caret(mine, 2);
+    region.show({ blocks: [p("mine"), p("a"), p("mine"), p("z")], seen: 0 });
+    expect(caretAt()).toEqual([mine, 2]);
+    expect(element.children[2].firstChild).toBe(mine);
+  });
+
   it("stays after the same words when text is added before it in the paragraph", () => {
     caret(textOf(1), 4);
     region.show({ blocks: [p("a"), p("all mine"), p("z")], seen: 0 });

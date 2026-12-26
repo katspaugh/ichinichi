@@ -67,7 +67,10 @@ test("introduces itself once", async ({ page }) => {
     sessionStorage.setItem("again", "1");
   });
   await open(page);
-  await expect(page.getByRole("dialog", { name: "Welcome to Ichinichi" })).toBeVisible();
+  const welcome = page.getByRole("dialog", { name: "Welcome to Ichinichi" });
+  await expect(welcome).toBeVisible();
+  // The development version does not encrypt, so it must not claim to.
+  await expect(welcome).not.toContainText(/encrypt/i);
   await page.getByRole("button", { name: "Get started" }).click();
   await open(page);
   await expect(page.getByRole("button", { name: "Open settings" })).toBeVisible();
@@ -97,4 +100,32 @@ test("remembers that the month beside the day is hidden", async ({ page }) => {
   await page.getByRole("button", { name: "Collapse sidebar" }).click();
   await page.reload();
   await expect(page.getByRole("button", { name: "Expand sidebar" })).toBeVisible();
+});
+
+test("a month's name opens its latest note, and Sunday's name moves the start of the week", async ({ page }) => {
+  await open(page);
+  await page.evaluate(async () => {
+    for (const day of ["03-10-2026", "20-10-2026"]) {
+      await window.harness.write(day, { blocks: ["<div>x</div>"] });
+    }
+  });
+  await page.getByRole("button", { name: "Set week start to Monday" }).first().click();
+  await expect(page.getByRole("button", { name: "Set week start to Sunday" })).toHaveCount(12);
+  await page.getByRole("button", { name: "View October" }).click();
+  await expect(page).toHaveURL("/?date=20-10-2026");
+  await open(page, `/?date=${TODAY}`);
+  await expect(page.getByTitle(/moon|gibbous|crescent|quarter/i)).toBeVisible();
+});
+
+test("settings close with the cross and with a click beside them", async ({ page }) => {
+  await open(page);
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  const openIt = () => page.getByRole("button", { name: "Open settings" }).click();
+  await openIt();
+  await page.getByRole("button", { name: "Close settings" }).click();
+  await expect(settings).toBeHidden();
+  await openIt();
+  await expect(settings).toBeVisible();
+  await page.mouse.click(20, 300);
+  await expect(settings).toBeHidden();
 });

@@ -17,6 +17,7 @@ import {
   withoutEntry,
   type Blocks,
 } from "./entries";
+import type { Unsaved } from "./lastWords";
 
 export type EditorError = JournalError | Crashed;
 
@@ -138,8 +139,21 @@ const sameNote = (a: Blocks, b: Blocks) => same(a, b) || (isBlank(a) && isBlank(
 const stored = (state: Open): Blocks => state.base?.blocks ?? [];
 
 /** Whether closing the page now would lose something. */
-export const isUnsaved = (state: EditorState) =>
+export const isUnsaved = (state: EditorState): state is Open =>
   state._tag === "Open" && (state.save._tag !== "Idle" || !sameNote(state.text, stored(state)));
+
+/** The text that is not stored yet. */
+export const unsavedOf = (state: EditorState): Unsaved[] =>
+  isUnsaved(state)
+    ? [
+        {
+          day: state.day,
+          blocks: state.text,
+          base: state.base,
+          sent: state.save._tag === "Saving" ? state.save.sent : null,
+        },
+      ]
+    : [];
 
 const merge = (base: Blocks, a: Blocks, b: Blocks) => {
   const content = (blocks: Blocks) => ({ blocks, weather: null });
@@ -289,30 +303,48 @@ function settled(state: Open): Open {
 
 /** Edits are taken in any layout: one that arrives late is still the user's writing. */
 function edited(state: Open, event: Extract<EditorEvent, { _tag: "Edited" }>): NextOpen {
-  const { region, before, after, seq } = event;
-  const apply = (current: Blocks) =>
-    same(current, before) ? after : merge(before, after, current).blocks;
+  const { region, before, after } = event;
+  // `text` may have changed since the screen showed `before`.
+  const current =
+    region._tag === "Note"
+      ? state.text
+      : blocksOf(state.text, region._tag === "Entry" ? region.id : (openEntry(state, before) ?? ""));
+  if (same(current, before)) return applied(state, event, after);
+  const { blocks, keptBoth } = merge(before, after, current);
+  const [next, commands = []] = applied(state, event, blocks);
+  return [next, keptBoth ? [...commands, { _tag: "TellKeptBoth" }] : commands];
+}
+
+/** The entry that typing in the box belongs to, if it was begun. */
+const openEntry = (state: Open, before: Blocks) =>
+  state.composer ?? (isBlank(before) ? null : state.finished);
+
+/** Puts `blocks` in the place of what the region had. */
+function applied(
+  state: Open,
+  { region, before, seq }: Extract<EditorEvent, { _tag: "Edited" }>,
+  blocks: Blocks,
+): NextOpen {
 
   if (region._tag === "Note") {
-    return saveIfNeeded({ ...state, seen: seq, text: apply(state.text) });
+    return saveIfNeeded({ ...state, seen: seq, text: blocks });
   }
   if (region._tag === "Entry") {
-    const text = withEntry(state.text, region.id, apply(blocksOf(state.text, region.id)));
+    const text = withEntry(state.text, region.id, blocks);
     return saveIfNeeded({ ...state, seen: seq, text });
   }
 
-  const open = state.composer ?? (isBlank(before) ? null : state.finished);
+  const open = openEntry(state, before);
   if (open === null) {
-    if (isBlank(after)) return [{ ...state, seen: seq }];
+    if (isBlank(blocks)) return [{ ...state, seen: seq }];
     const composer = newId(state.text, region.rule);
     return saveIfNeeded({
       ...state,
       seen: seq,
-      text: [...state.text, region.rule, ...after],
+      text: [...state.text, region.rule, ...blocks],
       composer,
     });
   }
-  const blocks = apply(blocksOf(state.text, open));
   const isEmptied = state.composer !== null && isBlank(blocks);
   return saveIfNeeded({
     ...state,

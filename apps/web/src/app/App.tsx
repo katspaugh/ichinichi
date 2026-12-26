@@ -120,17 +120,17 @@ export function App({ features }: { readonly features: Features }) {
         {state._tag === "Year" && <YearSwitch year={state.year} />}
       </Header>
       <div className={styles.content}>
-        <ErrorBoundary title="This page could not be shown">
-          <Marks features={features}>
-            {(marksFor) =>
-              state._tag === "Year" ? (
+        <Marks features={features}>
+          {(marksFor) => (
+            <ErrorBoundary title="This page could not be shown">
+              {state._tag === "Year" ? (
                 <YearView year={state.year} marksFor={marksFor} />
               ) : (
                 <DayScreen day={state.day} features={features} marksFor={marksFor} />
-              )
-            }
-          </Marks>
-        </ErrorBoundary>
+              )}
+            </ErrorBoundary>
+          )}
+        </Marks>
       </div>
       <SettingsPanel
         sections={features.flatMap(({ name, SettingsSection: Section }) =>

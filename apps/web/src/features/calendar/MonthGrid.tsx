@@ -33,13 +33,33 @@ function DayCell({
   const look = order === 0 ? cell.today : order < 0 ? cell.past : cell.future;
   const className = classes(cell.dayCell, look, canOpen && cell.clickable, isSelected && cell.selected);
   const { day: date } = dayParts(day);
-  if (!canOpen) return <div className={className}>{date}</div>;
+  const label = cellLabel(day, hasNote, marks.map(({ label }) => label));
+  const dots =
+    marks.length > 0 ? (
+      <span className={cell.dots} aria-hidden="true">
+        {hasNote && <span className={cell.dot} />}
+        {marks.map(({ label, hue }) => (
+          <span key={label} className={cell.dot} data-hue-slot={hue} />
+        ))}
+      </span>
+    ) : (
+      hasNote && <span className={cell.indicator} aria-hidden="true" />
+    );
+  if (!canOpen) {
+    const words = marks.length > 0 ? { role: "img", "aria-label": label } : {};
+    return (
+      <div className={className} {...words}>
+        {date}
+        {dots}
+      </div>
+    );
+  }
   return (
     <div
       className={className}
       role="button"
       tabIndex={0}
-      aria-label={cellLabel(day, hasNote, marks.map(({ label }) => label))}
+      aria-label={label}
       aria-current={order === 0 ? "date" : undefined}
       aria-pressed={isSelected || undefined}
       onClick={onOpen}
@@ -50,16 +70,7 @@ function DayCell({
       }}
     >
       {date}
-      {marks.length > 0 ? (
-        <span className={cell.dots} aria-hidden="true">
-          {hasNote && <span className={cell.dot} />}
-          {marks.map(({ label, hue }) => (
-            <span key={label} className={cell.dot} data-hue-slot={hue} />
-          ))}
-        </span>
-      ) : (
-        hasNote && <span className={cell.indicator} aria-hidden="true" />
-      )}
+      {dots}
     </div>
   );
 }
@@ -135,7 +146,7 @@ export function MonthGrid({
                   day={day}
                   today={today}
                   types={types}
-                  marks={types ? marksFor(day, types) : []}
+                  marks={marksFor(day, types ?? [])}
                   isSelected={selected === day}
                   onOpen={() => navigate({ _tag: "DayOpened", day })}
                 />

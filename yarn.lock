@@ -2134,6 +2134,7 @@ __metadata:
     "@ichinichi/journal": "workspace:*"
     "@ichinichi/machine": "workspace:*"
     "@ichinichi/testing": "workspace:*"
+    "@noble/ciphers": "npm:2.5.0"
     "@playwright/test": "npm:^1.57.0"
     "@testing-library/react": "npm:^16.1.0"
     "@vitejs/plugin-react": "npm:^6.0.1"
@@ -2144,6 +2145,7 @@ __metadata:
     lucide-react: "npm:^0.563.0"
     react: "npm:^19.2.0"
     react-dom: "npm:^19.2.0"
+    scheduler: "npm:^0.27.0"
     vite: "npm:^8.0.10"
   languageName: unknown
   linkType: soft
@@ -2482,6 +2484,13 @@ __metadata:
     "@emnapi/core": ^1.7.1
     "@emnapi/runtime": ^1.7.1
   checksum: 10c0/2e88e1955258949ccf2d18c79975821ad38071b465ef126a5e14110977b97868867b016c1ad046e963cccc42c0bd9db6c8ff5fd1ebb61b87bb3487f339041658
+  languageName: node
+  linkType: hard
+
+"@noble/ciphers@npm:2.5.0":
+  version: 2.5.0
+  resolution: "@noble/ciphers@npm:2.5.0"
+  checksum: 10c0/8c35b67c70275ec2ce9fdf74c6c3272d85a1ccd99cb28f2e0298762666864f881aa60c183b1d4fa8a5e8cbf7d63a4daa25cbf6f5ba0d04a666ae42879242265f
   languageName: node
   linkType: hard
 

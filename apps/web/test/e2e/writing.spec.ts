@@ -3,55 +3,68 @@ import { composer, entries, expect, open, stored, test, TODAY, YESTERDAY } from 
 
 const p = (text: string) => `<div>${text}</div>`;
 
-/**
- * Reloads within a millisecond of the last key. Text that is not stored by then
- * must make the browser ask, and staying must let it be stored.
- */
-async function reloadAtOnce(page: Page) {
-  let wasAsked = false;
-  page.once("dialog", (dialog) => {
-    wasAsked = true;
-    void dialog.dismiss();
+/** Reloads in the same moment, without waiting for anything. */
+const reloadAtOnce = async (page: Page) => {
+  await Promise.all([page.waitForEvent("load"), page.evaluate(() => location.reload())]);
+  await page.waitForFunction(() => "harness" in window);
+};
+/** What is left on the device outside the journal. */
+const leftovers = (page: Page) =>
+  page.evaluate(() =>
+    Object.entries(localStorage).filter(([key]) => key.startsWith("ichinichi_unsaved")),
+  );
+
+for (const [name, day] of [["today", TODAY], ["an older day", YESTERDAY]] as const) {
+  test(`typing survives an immediate reload: ${name}`, async ({ page }) => {
+    page.on("dialog", () => {
+      throw new Error("The browser asked before leaving");
+    });
+    await open(page, `/?date=${day}`);
+    const text = "every last letter of this";
+    await page.getByRole("textbox").first().pressSequentially(text);
+    await reloadAtOnce(page);
+    await stored(page, day, text);
+    await expect(page.getByText(text)).toHaveCount(1);
+    await expect.poll(() => leftovers(page)).toEqual([]);
   });
-  await page.evaluate(() => {
-    Object.assign(window, { isOldPage: true });
-    location.reload();
-  });
-  const isNewPage = () => page.evaluate(() => !("isOldPage" in window)).catch(() => false);
-  await expect.poll(async () => wasAsked || (await isNewPage())).toBe(true);
-  if (wasAsked) {
-    page.once("dialog", () => expect("asked again").toBe("saved while the user stayed"));
-    await page.waitForTimeout(100);
-    await page.reload();
-  }
 }
 
-test("typing survives an immediate reload", async ({ page }) => {
-  await open(page, `/?date=${TODAY}`);
-  await composer(page).pressSequentially("Hello there");
-  await reloadAtOnce(page);
-  await expect(entries(page)).toHaveText("Hello there");
-});
-
-test("text of an older day survives an immediate reload", async ({ page }) => {
+test("typing survives a phone that ends the hidden app, and is not left in the clear", async ({ page }) => {
   await open(page, `/?date=${YESTERDAY}`);
-  await page.getByRole("textbox", { name: "Note" }).pressSequentially("Late words");
-  await reloadAtOnce(page);
-  await expect(page.getByRole("textbox", { name: "Note" })).toHaveText("Late words");
+  await page.evaluate(() => window.harness.setFull(true));
+  await page.getByRole("textbox", { name: "Note" }).pressSequentially("precious");
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { value: "hidden" });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  const left = await leftovers(page);
+  expect(left).toHaveLength(1);
+  expect(JSON.stringify(left)).not.toContain("precious");
+  // Another tab must not take over what a living one still holds.
+  const next = await page.context().newPage();
+  await open(next, `/?date=${YESTERDAY}`);
+  await next.waitForTimeout(300);
+  expect(await leftovers(next)).toHaveLength(1);
+  await page.close();
+  await stored(next, YESTERDAY, "precious");
+  await expect(next.getByRole("textbox", { name: "Note" })).toHaveText("precious");
 });
 
-test("a reload a moment after typing asks nothing and loses nothing", async ({ page }) => {
-  let questions = 0;
-  page.on("dialog", (dialog) => {
-    questions++;
-    void dialog.accept();
+test("the browser asks before closing when the last words can be kept nowhere", async ({ page }) => {
+  await open(page, `/?date=${YESTERDAY}`);
+  await page.evaluate(() => {
+    window.harness.setFull(true);
+    Storage.prototype.setItem = () => {
+      throw new DOMException("full", "QuotaExceededError");
+    };
   });
-  await open(page, `/?date=${TODAY}`);
-  await composer(page).pressSequentially("Hello there", { delay: 20 });
-  await page.waitForTimeout(100);
-  await page.reload();
-  await expect(entries(page)).toHaveText("Hello there");
-  expect(questions).toBe(0);
+  await page.getByRole("textbox", { name: "Note" }).pressSequentially("x");
+  const asked = page.waitForEvent("dialog");
+  await page.evaluate(() => void setTimeout(() => location.reload()));
+  const dialog = await asked;
+  expect(dialog.type()).toBe("beforeunload");
+  await dialog.dismiss();
+  await expect(page.getByRole("textbox", { name: "Note" })).toHaveText("x");
 });
 
 test("finishes an entry, empties the box, and lists the newest first", async ({ page }) => {
@@ -287,17 +300,28 @@ test("hostile HTML in a stored note does not run", async ({ page }) => {
 });
 
 test("pasted HTML is cleaned", async ({ page }) => {
+  const requests: string[] = [];
   await open(page, `/?date=${YESTERDAY}`);
-  const text = page.getByRole("textbox", { name: "Note" });
-  await text.focus();
-  await text.evaluate((element) => {
-    const data = new DataTransfer();
-    data.setData("text/html", `<b style="color:red" onclick="x()">bold</b><img src="https://evil.example/y.png">`);
-    element.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  await page.evaluate(() => {
+    const other = document.createElement("iframe");
+    other.style.cssText = "position:fixed;top:0;left:0;width:200px;height:60px;z-index:9999";
+    other.srcdoc = `<body><script>document.oncopy = (event) => {
+      event.preventDefault();
+      event.clipboardData.setData("text/html",
+        '<b style="color:red" onclick="x()">bold</b><img src="https://evil.example/y.png">');
+    }</script><p>copy me</p>`;
+    document.body.append(other);
   });
+  page.on("request", (request) => requests.push(request.url()));
+  await page.frameLocator("iframe").getByText("copy me").dblclick();
+  await page.keyboard.press("ControlOrMeta+c");
+  const text = page.getByRole("textbox", { name: "Note" });
+  await text.click();
+  await page.keyboard.press("ControlOrMeta+v");
   await expect(text.locator("b")).toHaveText("bold");
   await expect(text.locator("img")).toHaveCount(0);
   await stored(page, YESTERDAY, "<b>bold</b>");
+  expect(requests.filter((url) => url.includes("evil.example"))).toEqual([]);
 });
 
 test("HTML dragged in from another page is cleaned before it is shown", async ({ page }) => {
