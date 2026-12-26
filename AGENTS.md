@@ -1,6 +1,6 @@
 # Ichinichi
 
-Minimalist daily notes app. Year-at-a-glance calendar. Local-first, optional cloud sync. Client-side encryption, IndexedDB. Today and yesterday editable, older days read-only, future disabled.
+Minimalist daily notes app. Year-at-a-glance calendar. Local-first, optional cloud sync. Stored in IndexedDB without encryption, encrypted before upload. Today and yesterday editable, empty days for up to a month, other past days read-only, future disabled.
 
 ## Core Rules
 
@@ -18,13 +18,13 @@ Minimalist daily notes app. Year-at-a-glance calendar. Local-first, optional clo
 
 ## Tech Stack
 
-React 18 + TypeScript, Vite, IndexedDB, Supabase (optional sync), CSS custom properties
+React 19 + TypeScript, Vite, RxDB (Dexie/IndexedDB), Supabase (optional sync), CSS custom properties
 
 ## Architecture
 
 - UI: `src/components` — pure views
 - Controllers: `src/controllers` — view models, orchestration
-- Domain: `src/domain` — use cases (notes, vault, sync)
+- Domain: `src/domain` — types, interfaces, rules (crypto, vault, weather)
 - Infra: `src/storage`, `src/services` — crypto, persistence, backend
 
 ### Result Type
@@ -33,12 +33,11 @@ Functional `Result<T, E>` in domain layer.
 
 ### DI
 
-Domain defines interfaces → infra implements (`storage/runtimeAdapters.ts`) → React Context provides → factories compose deps.
+Domain defines interfaces → infra implements → `contexts/ServiceProvider.tsx` provides.
 
 ### State Management
 
-**Zustand stores** (`src/stores/`): noteContentStore, syncStore, noteDatesStore.
-Thin React hook wrappers in `src/hooks/` subscribe via `useSyncExternalStore`.
+**RxDB subscriptions** (`useNoteRepository`): notes, dates and sync status flow from RxDB into one reducer.
 
 **Phase-gated reducers** (`useVault`, `useVaultMachine`, `useAuth`): component-scoped state machines using `useReducer` + `useEffect`. Follow these rules strictly:
 
@@ -55,22 +54,21 @@ Reference implementations: `useVault.ts` (simplest), `useAuth.ts` (most effects)
 
 - **Effect-to-effect communication** → effects reading results of other effects instead of going through the reducer. This is how useEffect hell starts.
 - **Dispatching in a useEffect to trigger another useEffect** → use auto-transitions in the reducer instead.
-- Multiple useEffects on shared state → race conditions; prefer Zustand store or phase-gated reducer
+- Multiple useEffects on shared state → race conditions; prefer a phase-gated reducer
 - Refs updated in one effect, read in async callback of another → stale values
 - `cancelled` flag without operation cancellation → side effects still run
 - Fire-and-forget `void promise.then(...)` → no tracking/cancellation/error handling
 
 ## Architecture Invariants
 
-Hard rules. Violations MUST be fixed before commit. Enforced by ESLint, ast-grep, and CI.
+Hard rules. Violations MUST be fixed before commit. CI and the pre-commit hook run ESLint, which checks layer boundaries. The ast-grep rules in `rules/` are not run automatically: check casts and catch blocks yourself.
 
 ### Layer Boundaries (enforced by ESLint `no-restricted-imports`)
 
-- **Components** → may import from: controllers, contexts, hooks, types, utils. NOT from: storage, stores, domain, lib.
-- **Domain** → may import from: storage (interfaces only), types. NOT from: components, controllers, hooks, stores.
-- **Stores** → may import from: domain, storage, services, types, utils. NOT from: components, controllers, hooks.
-- **Infrastructure** (storage/services/lib) → NOT from: components, controllers, hooks, stores.
-- Exception: `NoteEditor` imports editor-specific services. `AppBootstrap` imports `lib/supabase`.
+- **Components** → may import from: controllers, contexts, hooks, types, utils. NOT from: storage, domain, lib.
+- **Domain** → may import from: storage (interfaces only), types. NOT from: components, controllers, hooks.
+- **Infrastructure** (storage/services) → NOT from: components, controllers, hooks. Not checked by ESLint.
+- Exception: `NoteEditor` imports editor-specific services. `AppBootstrap` imports `services/supabase`.
 
 ### DO NOT: Use `as` Casts on External Data
 
@@ -97,7 +95,7 @@ Empty `catch {}` blocks hide bugs. Use `reportError()` from `src/utils/errorRepo
 
 // RIGHT
 } catch (error) {
-  reportError("storeName.methodName", error);
+  reportError("moduleName.functionName", error);
 }
 ```
 
@@ -105,50 +103,45 @@ Empty `catch {}` blocks hide bugs. Use `reportError()` from `src/utils/errorRepo
 
 New component-level async state MUST use the phase-gated reducer pattern. DO NOT chain useEffects where one effect's output triggers another via shared state or refs. Route ALL async state transitions through a reducer.
 
-- Max 3 useEffect calls per component/hook (lint warning). Max 5 (lint error).
-- If you need 4+ effects, use a phase-gated reducer instead.
+- ESLint warns at 6 useEffect calls per component/hook. It never fails the build.
+- Aim for 3 or fewer. If you need more, use a phase-gated reducer instead.
 - Reference: `useVault.ts` (simplest), `useAuth.ts` (most effects), `useVaultMachine.ts` (`evaluate` pattern).
-
-### MUST: Generation Counter Discipline in Stores
-
-After every `await` in a Zustand store method:
-1. Check `if (gen !== _generation) return;` — abort if superseded
-2. Check `if (get()._disposed) return;` — abort if store disposed (where applicable)
-3. Re-read state via `get()` — never close over stale pre-await values
 
 ### MUST: Use `reportError()` in New Catch Blocks
 
-Every new `catch` block in stores, storage, or domain code must call `reportError(context, error)`. No exceptions. Genuinely intentional suppressions (e.g., DOM range errors, Intl API unavailability) keep `catch {}` but must include `// INTENTIONAL: <reason>`.
+Every new `catch` block in storage or domain code must call `reportError(context, error)`. No exceptions. Genuinely intentional suppressions (e.g., DOM range errors, Intl API unavailability) keep `catch {}` but must include `// INTENTIONAL: <reason>`.
 
 ## Data Model (src/types/index.ts)
 
 - Note: date, content (sanitized HTML), updatedAt, weather?
 - RxDB note doc also carries `sectionTypes` (schema v1), derived from `content` on every write path (save, replication pull, legacy migration). Never authored directly.
-- SyncedNote: note + revision, serverUpdatedAt?, deleted?
 - NoteImage: id, noteDate, type, filename, mimeType, width, height, size, createdAt
 
 ## App Modes
 
-- Local (default): unified IndexedDB, no account
-- Cloud (opt-in): Supabase auth + encrypted sync, local cache = source of truth
+- Local (default): no account
+- Cloud (while signed in): Supabase auth + encrypted sync. The local database stays the source for the UI
 
 ## Storage & Encryption
 
-- DB: `dailynotes-unified` → notes, note_meta, images, image_meta, sync_state
-- AES-GCM; metadata separate. Multi-key: `key_id` on notes/images
+- RxDB database per user: `ichinichi-<userId>` or `ichinichi-local` → `notes`, `images` (file as attachment)
+- Local data is plain. AES-GCM only on the way to Supabase. `key_id` on each server row selects the key
 - Vault meta: localStorage `dailynote_vault_meta_v1`
 - Device key: non-exportable CryptoKey in IndexedDB (`dailynotes-vault`)
 - Password wrap: PBKDF2 SHA-256, 600k iterations
+- `dailynotes-unified` is the old database, read once for migration (`legacyMigration.ts`)
 
 ## Sync (Cloud)
 
-- Debounced on edit; immediate on close + pagehide/beforeunload
-- Conflict: revision wins, updatedAt tiebreak
-- Pull by `server_updated_at` cursor; push pending ops first
+- RxDB replication with custom Supabase handlers: `src/storage/rxdb/replication.ts`
+- Pull by `(_modified, date)` checkpoint; realtime events in between
+- Push guarded by the last seen `updated_at`. On conflict the server version wins and the local change is dropped, even if it is newer
+- Undecryptable rows are skipped, never written as empty notes
 
 ## Editor & Images
 
-- ContentEditable + HTML sanitization save/load
+- Today and read-only days: `NoteLogView` (entries). Editable past days: `NoteEditor`
+- ContentEditable; HTML sanitized on encrypt/decrypt
 - Inline image: paste/drop, compressed. `data-image-id` attrs, URLs via `ImageUrlManager`
 
 ## Habits
@@ -168,14 +161,14 @@ Every new `catch` block in stores, storage, or domain code must call `reportErro
 
 ```
 src/
-  components/    Calendar, NoteEditor, NoteLog, AppModals, SyncIndicator, AuthForm, VaultUnlock
+  components/    Calendar, NoteLog, NoteEditor, AppModals, SettingsSidebar, Search, ...
   controllers/   useAppController, useAppModalsController
-  contexts/      AppMode/UrlState/ActiveVault/NoteRepository providers
-  domain/        notes, sync, vault use cases
-  stores/        Zustand vanilla stores (noteContent, sync, noteDates)
-  hooks/         thin wrappers over stores + auth/vault hooks
-  services/      vaultService, syncService
-  storage/       unified DB, crypto, repositories, keyring, sync
+  contexts/      AppMode/Routing/ActiveVault/NoteRepository/Service/Weather providers
+  domain/        crypto, vault, weather, Result and error types
+  hooks/         useNoteRepository, auth/vault state machines, UI hooks
+  services/      vaultService, e2eeService, supabase client, preferences
+  storage/       rxdb/ (database, schemas, replication, repositories), keys, parsers, old-data migration
+  workers/       activity tag classifier
   utils/         date, note rules, sanitization, URL state, images
   styles/        reset/theme/components
   types/         shared types
@@ -185,6 +178,6 @@ src/
 
 - `docs/app-spec.md` — business logic, flows
 - `docs/architecture.md` — layer boundaries
-- `docs/data-flow.md` — local/cloud sync
+- `docs/data-flow.md` — local storage and cloud sync
 - `docs/key-derivation.md` — KEK/DEK, unlock flow
 
