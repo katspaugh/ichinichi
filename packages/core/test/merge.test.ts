@@ -74,6 +74,88 @@ describe("mergeContent", () => {
     expect(merge([], late, early).blocks).toEqual([...early, ...late]);
   });
 
+  describe("with timed entries", () => {
+    const at = (hour: string) => `<hr data-timestamp="2026-01-01T${hour}:00:00Z">`;
+
+    it("keeps the time of an entry that one side deleted and the other edited", () => {
+      const base = [at("08"), "one", at("09"), "two", "three"];
+      expect(
+        merge(base, [at("08"), "one"], [at("08"), "one", at("09"), "two edited", "three"]).blocks,
+      ).toEqual([at("08"), "one", at("09"), "two edited", "three"]);
+    });
+
+    it("deletes an entry that the other side did not write in", () => {
+      const base = [at("08"), "one", at("09"), "two", "three"];
+      const deleted = [at("08"), "one edited"];
+      expect(merge(base, deleted, base).blocks).toEqual(deleted);
+      expect(merge(base, deleted, [at("08"), "one", at("09"), "two"]).blocks).toEqual(deleted);
+    });
+
+    it("keeps added lines in the entry they were written in", () => {
+      expect(
+        merge(
+          [at("07"), "one"],
+          [at("07"), "one", "A-more", at("08"), "A-new"],
+          [at("07"), "one", "B-more", at("09"), "B-new"],
+        ).blocks,
+      ).toEqual([at("07"), "one", "A-more", "B-more", at("08"), "A-new", at("09"), "B-new"]);
+    });
+
+    it("keeps the same line written in two new entries, and calls that no conflict", () => {
+      expect(merge([], [at("09"), "ok"], [at("08"), "ok"])).toMatchObject({
+        blocks: [at("08"), "ok", at("09"), "ok"],
+        keptBoth: false,
+      });
+    });
+
+    it("keeps two entries that carry the same time", () => {
+      const base = [at("08"), "one", at("08"), "two"];
+      expect(
+        merge(base, [at("08"), "one a", at("08"), "two"], [at("08"), "one", at("08"), "two b"]).blocks,
+      ).toEqual([at("08"), "one a", at("08"), "two b"]);
+    });
+
+    it("never moves new text to another entry, and gives both devices one result", () => {
+      /** The entry each block is in. */
+      const places = (blocks: readonly string[]) => {
+        let rule = "";
+        return blocks.flatMap((block) => {
+          if (block.startsWith("<hr")) rule = block;
+          return block === rule ? [] : [`${rule} ${block}`];
+        });
+      };
+      for (let seed = 1; seed <= 2000; seed++) {
+        const pick = random(seed);
+        const hours = ["01", "02", "03", "04", "05", "06"];
+        const build = (tag: string, from: string[][] | null) =>
+          hours.map((_, index) => {
+            const before = from?.[index] ?? [];
+            // A new entry, a deleted one, an edited one, or no change.
+            if (before.length === 0) return pick(3) === 0 ? [`${tag}${pick(3)}`] : [];
+            if (pick(5) === 0) return [];
+            return pick(2) === 0 ? edit(before, pick, tag) : before;
+          });
+        const flat = (entries: string[][]) =>
+          entries.flatMap((blocks, index) => (blocks.length ? [at(hours[index]), ...blocks] : []));
+        const origin = build("p", null);
+        const [base, a, b] = [origin, build("a", origin), build("b", origin)].map(flat);
+        const { blocks } = merge(base, a, b);
+        const context = JSON.stringify({ seed, base, a, b, blocks });
+
+        for (const place of [...places(a), ...places(b)]) {
+          if (!places(base).includes(place)) expect(places(blocks), context).toContain(place);
+        }
+        for (const place of places(blocks)) {
+          expect([...places(a), ...places(b)], context).toContain(place);
+        }
+        const rules = blocks.filter((block) => block.startsWith("<hr"));
+        expect(rules, context).toEqual([...new Set(rules)].sort());
+        expect(merge(base, b, a).blocks, context).toEqual(blocks);
+        expect(merge(base, a, base).blocks, context).toEqual(a);
+      }
+    });
+  });
+
   it("does not repeat text both sides added", () => {
     expect(merge(["a"], ["a", "same"], ["a", "same"]).blocks).toEqual(["a", "same"]);
   });
