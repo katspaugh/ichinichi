@@ -1,207 +1,69 @@
 # Data Flow
 
-This document explains how notes and images move between local storage and Supabase,
-based on the current code paths in `src/storage` and `src/hooks`.
+How notes and images move between the editor, the device and Supabase.
 
-## Overview (Local-first)
+## On the device
 
-- All note content and image blobs are encrypted client-side and stored in IndexedDB.
-- Cloud mode syncs encrypted payloads to Supabase but never blocks local reads/writes.
-- The calendar and editor are driven by local data first, then reconcile with remote.
+RxDB with Dexie (IndexedDB) is the source for everything on screen. Each user
+has a database `ichinichi-<userId>`; without an account it is `ichinichi-local`.
+After an expired session or offline start, the last journal still opens until
+the user signs out (`src/storage/deviceJournal.ts`).
 
-High-level flow (Cloud mode):
+| Collection | Key | Content |
+| --- | --- | --- |
+| `notes` | `date` | content, updatedAt, isDeleted, weather, sectionTypes |
+| `images` | `id` | metadata, with the image file as an attachment |
 
-```text
-UI events
-  |
-  v
-Domain repositories (hydrate/dehydrate) -> envelope stores -> IndexedDB (dailynotes-unified)
-  |                                   |
-  | pendingOp flags                   | encrypted ciphertext + metadata
-  v                                   |
-Sync service (debounced + idle)       |
-  |                                   |
-  v                                   v
-Supabase (notes table, note_images, Storage)
-```
-
-## Local storage
-
-- Notes live in the `notes` store with a companion meta record (envelopes
-  assembled via `src/storage/unifiedNoteEnvelopeRepository.ts`):
-  - `ciphertext`, `nonce`, `keyId` in `NoteRecord`.
-  - `revision`, `serverUpdatedAt`, `pendingOp` in `NoteMetaRecord`.
-- Images live in the `images` store with `ImageMetaRecord` (envelopes
-  assembled via `src/storage/unifiedImageEnvelopeRepository.ts`).
-- Remote date indexes (per year) are cached in `remote_note_index`.
-- All encryption uses AES-GCM; images use a derived key per note key.
-
-## Calendar dates (Cloud mode)
-
-Calendar only needs date presence, not content. It merges:
-
-1. Local note dates from IndexedDB.
-2. Remote note dates from Supabase (`notes` table), scoped by year.
-
-The remote date list is cached in `remote_note_index` for offline use.
+**Notes and images are not encrypted on the device.** Encryption happens only on
+the way to Supabase.
 
 ```text
-Calendar load (year=YYYY)
-  |
-  v
-getLocalDatesForYear()  -> local dates
-  |
-  v
-if online: fetchRemoteNoteDates() -> cache remote_note_index
-if offline: read remote_note_index
-  |
-  v
-merge(local, remote)
+Editor -> setContent -> 500 ms -> RxDBNoteRepository.save -> RxDB
+                                                              |
+Calendar and editor <- RxDB subscriptions <-------------------+
 ```
 
-## Opening a note (Cloud mode)
+`sectionTypes` is derived from the content on every write. Deleting a note sets
+`isDeleted`, so it can be restored.
 
-Opening a note uses `getWithRefresh`:
+## Sync
 
-1. Read local envelope (record + meta).
-2. Render local content immediately (if present).
-3. In background, fetch remote note for that date.
-4. Reconcile and update local DB if needed.
+`startReplication` in `src/storage/rxdb/replication.ts` runs in cloud mode once
+the cloud key is available. It restarts when the active key changes.
 
-```text
-Open note
-  |
-  v
-Local snapshot (envelope)
-  |
-  +--> show local content immediately
-  |
-  v
-Fetch remote note (if online)
-  |
-  v
-Resolve conflict (revision first, updatedAt tie-break)
-  |
-  +--> remote wins: update IndexedDB and refresh UI
-  |
-  +--> local wins: push rebased revision to Supabase
-```
+**Push.** Each changed note is encrypted and written to the `notes` table. An
+update only applies if the server still has the `updated_at` that this device
+last saw.
 
-Offline behavior:
-- If the note only exists remotely (cached date index) and there is no local record,
-  the UI shows an offline stub until online again.
+**Conflicts.** If the note changed on the server since then, RxDB's default conflict
+handler keeps the server version and drops the local change, even if the local
+one is newer. There is no merging.
 
-## Saving and deleting notes
+**Pull.** Rows are read in `(_modified, date)` order from the last checkpoint. The
+server sets `_modified`. A pull runs when replication starts, when the realtime
+channel connects, when the user leaves a day or the page, and when the user asks
+for a sync.
+Realtime events deliver single rows in between.
 
-Edits are debounced and saved locally; sync happens asynchronously.
+**Unreadable notes.** A row that cannot be decrypted is skipped and the local note
+stays as it is.
 
-```text
-Editor change
-  |
-  v
-sanitize -> encrypt -> envelope -> IndexedDB
-  |
-  v
-NoteMeta.pendingOp = "upsert"
-  |
-  v
-Sync service queues background sync
-```
+**Images.** Encrypted files go to the `note-images` bucket and metadata to
+`note_images`. An image that is missing locally is downloaded when it is shown.
 
-Delete (making today's note empty):
+The server can read note dates, times, and image metadata, including file names
+and sizes. It cannot read note content, weather or image files.
 
-```text
-Delete note
-  |
-  v
-Delete local note record
-NoteMeta.pendingOp = "delete" (cloud mode)
-  |
-  v
-Sync service deletes remote and clears local metadata
-```
+## Old data
 
-## Sync loop (Cloud mode)
+Notes from the previous storage format (`dailynotes-unified`) are copied into RxDB
+once per device. If some cannot be decrypted, the copy runs again in a later
+session.
 
-The sync service runs when online and handles both push and pull so remote
-changes reconcile even without note-open or calendar refresh.
+## Code
 
-```text
-queueSync() / queueIdleSync()
-  |
-  v
-UnifiedSyncedNoteRepository.sync()
-  |
-  +--> for each note with pendingOp:
-  |       pushRemoteNote()
-  |       deleteRemoteNote() for pending deletes
-  |       handle conflicts -> resolveConflict()
-  |       update local meta (serverUpdatedAt, pendingOp=null)
-  |
-  +--> syncEncryptedImages()
-  +--> fetchRemoteNotesSince(cursor)
-  |       applyRemoteUpdate() per note
-  |       advance sync cursor
-  |
-  v
-SyncStatus = Synced | Error | Offline
-```
-
-Conflict resolution:
-- Higher `revision` wins.
-- If equal, newer `updatedAt` wins.
-- Local winner is pushed with a rebased revision.
-
-## Images (Cloud mode)
-
-Images are encrypted locally and synced via Supabase Storage + `note_images`.
-
-Upload path:
-
-```text
-Insert image
-  |
-  v
-encrypt blob -> ImageRecord/ImageMeta (pendingOp="upload")
-  |
-  v
-syncEncryptedImages()
-  |
-  +--> upload ciphertext to Storage
-  +--> upsert metadata to note_images
-  +--> mark pendingOp=null, store serverUpdatedAt
-```
-
-Download-on-demand path:
-
-```text
-Render note images
-  |
-  v
-try local get(imageId)
-  |
-  +--> found: decrypt and render
-  |
-  +--> missing: fetch metadata -> download ciphertext -> store locally -> decrypt
-```
-
-Delete path:
-
-```text
-Delete image
-  |
-  v
-ImageMeta.pendingOp = "delete"
-  |
-  v
-syncEncryptedImages() -> delete Storage object + mark deleted row
-```
-
-## Where this lives in code
-
-- Note sync/reconciliation: `src/storage/unifiedSyncedNoteRepository.ts`
-- Remote note API: `src/storage/remoteNotesGateway.ts`
-- Sync scheduling: `src/domain/sync/syncService.ts`, `src/hooks/useSync.ts`
-- Image sync: `src/storage/unifiedImageSyncService.ts`
-- Image hydration: `src/storage/unifiedSyncedImageRepository.ts`
-- Calendar remote index cache: `src/storage/remoteNoteIndexStore.ts`
+- Lifecycle, saving and subscriptions: `src/hooks/useNoteRepository.ts`
+- Database and schemas: `src/storage/rxdb/database.ts`, `schemas.ts`
+- Repositories: `src/storage/rxdb/noteRepository.ts`, `imageRepository.ts`
+- Old data: `src/storage/legacyIDBSource.ts`, `legacyMigration.ts`
+- Server schema: `supabase/migrations/`

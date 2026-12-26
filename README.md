@@ -203,22 +203,18 @@ This is a standard Vite + React app and can be deployed to:
 
 ```
 src/
-├── components/
-│   ├── Button.tsx              # Reusable button component
-│   ├── Modal.tsx               # Modal container
-│   ├── Calendar/               # Year view calendar components
-│   └── NoteEditor/             # Note editing interface
-├── hooks/
-│   ├── useNotes.ts             # Note CRUD operations
-│   └── useUrlState.ts          # URL state management
-├── storage/
-│   ├── noteStorage.ts          # Local encrypted notes
-│   └── vault.ts                # Key management
-├── utils/
-│   ├── date.ts                 # Date utilities
-│   └── constants.ts            # App constants
-└── styles/                     # CSS modules and themes
+├── components/    # Views: calendar, today's log, note editor, settings, dialogs
+├── controllers/   # View models for the app and its dialogs
+├── contexts/      # React context providers
+├── hooks/         # State and effects
+├── domain/        # Types, interfaces and rules
+├── services/      # Encryption, Supabase client, device preferences
+├── storage/       # RxDB database, cloud sync, keys
+├── utils/         # Dates, sanitizing, URL state
+└── styles/        # CSS and themes
 ```
+
+See `docs/architecture.md` for how the layers fit together.
 
 ## Security & Privacy
 
