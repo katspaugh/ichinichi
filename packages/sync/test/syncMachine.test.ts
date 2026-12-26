@@ -90,10 +90,6 @@ describe("syncMachine", () => {
     expect(step(signedOut, { _tag: "Requested" })).toEqual([syncing, ["RunRound"]]);
   });
 
-  it.each([idle, syncing, waiting, signedOut])("steps back when another tab takes over: $_tag", (state) => {
-    expect(step(state, { _tag: "LockLost" })).toEqual([standby, ["AcquireLock"]]);
-  });
-
   it("ignores results and timers that arrive too late", () => {
     for (const state of [standby, idle, waiting, signedOut]) {
       expect(step(state, finished({ _tag: "Offline" }))).toEqual([state, []]);

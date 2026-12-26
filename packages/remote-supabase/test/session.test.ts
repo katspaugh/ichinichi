@@ -163,18 +163,19 @@ describe("a blob file", () => {
   it("holds the whole envelope", () =>
     runTest(
       Effect.gen(function* () {
-        const sealed = envelope("image");
-        expect(yield* unpackEnvelope(packEnvelope(sealed))).toEqual(sealed);
+        for (const v of [1, 2, 70_000]) {
+          const sealed = { ...envelope("image"), v };
+          expect(yield* unpackEnvelope(packEnvelope(sealed))).toEqual(sealed);
+        }
       }),
     ));
 
-  it("is refused when it is empty or of a newer version", () =>
+  it("is refused when it is cut short", () =>
     runTest(
       Effect.gen(function* () {
-        const newer = packEnvelope(envelope());
-        newer[0] = 2;
-        for (const file of [new Uint8Array(), newer]) {
-          expect(yield* tagOf(unpackEnvelope(file))).toBe("Rejected");
+        const file = packEnvelope(envelope());
+        for (const length of [0, 3, 4, 5]) {
+          expect(yield* tagOf(unpackEnvelope(file.slice(0, length)))).toBe("Rejected");
         }
       }),
     ));

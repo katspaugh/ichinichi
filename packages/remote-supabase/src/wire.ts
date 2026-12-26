@@ -48,26 +48,31 @@ export const envelopeArguments = ({ v, keyId, nonce, ciphertext }: Envelope) => 
 
 const decodeEnvelope = decode(Envelope);
 
+const VERSION_BYTES = 4;
+
 /** A blob file: version, key id length, key id, nonce length, nonce, ciphertext. */
 export function packEnvelope({ v, keyId, nonce, ciphertext }: Envelope): Uint8Array<ArrayBuffer> {
   const key = new TextEncoder().encode(keyId);
   if (key.length > 255 || nonce.length > 255) throw new Error("Key id or nonce is too long");
-  const file = new Uint8Array(3 + key.length + nonce.length + ciphertext.length);
-  file.set([v, key.length]);
-  file.set(key, 2);
-  file.set([nonce.length], 2 + key.length);
-  file.set(nonce, 3 + key.length);
-  file.set(ciphertext, 3 + key.length + nonce.length);
+  const parts = [new Uint8Array(VERSION_BYTES), [key.length], key, [nonce.length], nonce, ciphertext];
+  const file = new Uint8Array(parts.reduce((length, part) => length + part.length, 0));
+  new DataView(file.buffer).setUint32(0, v);
+  let at = VERSION_BYTES;
+  for (const part of parts.slice(1)) {
+    file.set(part, at);
+    at += part.length;
+  }
   return file;
 }
 
 /** A file cut short gives empty or missing parts. Those that decode fail to open later. */
 export function unpackEnvelope(file: Uint8Array): Effect.Effect<Envelope, Rejected> {
-  const nonceAt = 3 + (file[1] ?? 0);
+  const keyAt = VERSION_BYTES + 1;
+  const nonceAt = keyAt + (file[keyAt - 1] ?? 0) + 1;
   const ciphertextAt = nonceAt + (file[nonceAt - 1] ?? 0);
   return decodeEnvelope({
-    v: file[0],
-    keyId: new TextDecoder().decode(file.subarray(2, nonceAt - 1)),
+    v: file.length < VERSION_BYTES ? null : new DataView(file.buffer, file.byteOffset).getUint32(0),
+    keyId: new TextDecoder().decode(file.subarray(keyAt, nonceAt - 1)),
     nonce: file.slice(nonceAt, ciphertextAt),
     ciphertext: file.slice(ciphertextAt),
   });

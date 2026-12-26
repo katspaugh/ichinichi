@@ -103,6 +103,7 @@ const make = (client: SupabaseClient): RemoteJournal["Service"] =>
 
     changes: (journalId) =>
       Stream.callback<void, Offline>((queue) => {
+        const hint = () => Queue.offerUnsafe(queue, undefined);
         const fail = () => Queue.failCauseUnsafe(queue, Cause.fail(new Offline()));
         return Effect.acquireRelease(
           Effect.sync(() =>
@@ -112,14 +113,16 @@ const make = (client: SupabaseClient): RemoteJournal["Service"] =>
               .on(
                 "postgres_changes",
                 { event: "UPDATE", schema: "public", table: "journals", filter: `id=eq.${journalId}` },
-                () => Queue.offerUnsafe(queue, undefined),
+                hint,
               )
               // Comes some seconds after "SUBSCRIBED", when the server really listens.
-              // Changes may have been missed until now, so it is a hint too.
+              // Changes may have been missed until now, so it is a hint too. After a cold
+              // start the server still loses changes for some seconds, hence the second.
               .on("system", {}, ({ extension, status }: { extension?: string; status?: string }) => {
                 if (extension !== "postgres_changes") return;
-                if (status === "ok") Queue.offerUnsafe(queue, undefined);
-                else fail();
+                if (status !== "ok") return fail();
+                hint();
+                setTimeout(hint, 5_000);
               })
               .subscribe((status) => {
                 if (status !== "SUBSCRIBED") fail();

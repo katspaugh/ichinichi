@@ -16,6 +16,9 @@ create table public.journals (
   -- The journal key, wrapped on the device. The server cannot unwrap it.
   password_slot jsonb not null,
   recovery_slot jsonb not null,
+  -- Sealed proof that the user confirmed the recovery key, so that a second device
+  -- need not ask again. Opaque, like the slots.
+  receipt jsonb,
   created_at timestamptz not null default now(),
   primary key (owner_id, id)
 );
@@ -39,8 +42,8 @@ create policy "journals_update_own" on public.journals
 -- Nobody may delete: losing a journal must need more than one wrong request.
 revoke all on public.journals from public, anon, authenticated;
 grant select on public.journals to authenticated;
-grant insert (id, password_slot, recovery_slot) on public.journals to authenticated;
-grant update (last_change, password_slot, recovery_slot) on public.journals to authenticated;
+grant insert (id, password_slot, recovery_slot, receipt) on public.journals to authenticated;
+grant update (last_change, password_slot, recovery_slot, receipt) on public.journals to authenticated;
 
 -- 2) Records ----------------------------------------------------------------
 
@@ -52,8 +55,8 @@ create table public.journal_records (
   seq bigint not null check (seq >= 1),
   -- Position in the journal's order of changes. A pull cursor is one of these.
   change bigint not null check (change >= 1),
-  -- The envelope. Bytes are base64.
-  v smallint not null,
+  -- The envelope. Bytes are base64. A newer app may write a `v` unknown today.
+  v integer not null check (v >= 1),
   key_id text not null,
   nonce text not null,
   ciphertext text not null,
@@ -97,7 +100,7 @@ create function public.push_journal_record(
   p_journal_id uuid,
   p_record_id text,
   p_base_seq bigint,
-  p_v smallint,
+  p_v integer,
   p_key_id text,
   p_nonce text,
   p_ciphertext text
@@ -161,10 +164,10 @@ end;
 $$;
 
 revoke all on function
-  public.push_journal_record(uuid, text, bigint, smallint, text, text, text)
+  public.push_journal_record(uuid, text, bigint, integer, text, text, text)
   from public, anon, authenticated;
 grant execute on function
-  public.push_journal_record(uuid, text, bigint, smallint, text, text, text)
+  public.push_journal_record(uuid, text, bigint, integer, text, text, text)
   to authenticated;
 
 -- 4) Sealed images ----------------------------------------------------------

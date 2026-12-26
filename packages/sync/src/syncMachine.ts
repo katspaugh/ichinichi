@@ -32,7 +32,6 @@ export type RoundOutcome =
 
 export type SyncEvent =
   | { readonly _tag: "LockAcquired" }
-  | { readonly _tag: "LockLost" }
   /** By the user or the app. `receipt` completes once the request has taken effect. */
   | { readonly _tag: "Requested"; readonly receipt?: Deferred.Deferred<void> }
   /** This device has something to send. */
@@ -95,15 +94,11 @@ function wake(
 }
 
 export const syncMachine: Machine<SyncState, SyncEvent, SyncCommand> = {
-  initial: [{ _tag: "Standby" }, [{ _tag: "AcquireLock", key: "lock" }]],
+  initial: [{ _tag: "Standby" }, [{ _tag: "AcquireLock" }]],
   transition(state, event) {
     switch (event._tag) {
       case "LockAcquired":
         return state._tag === "Standby" ? startRound(0) : [state];
-      case "LockLost":
-        return state._tag === "Standby"
-          ? [state]
-          : [{ _tag: "Standby" }, [{ _tag: "AcquireLock", key: "lock" }]];
       case "RoundFinished":
         return state._tag === "Syncing"
           ? finishRound(state.again, state.failures, event.outcome)

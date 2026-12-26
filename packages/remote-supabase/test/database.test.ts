@@ -32,7 +32,7 @@ describe.skipIf(!local)("push_journal_record", () => {
   }
   const push = async (db: Client, journalId: string, recordId: string, baseSeq = 0) => {
     const { rows } = await db.query(
-      "select push_journal_record($1, $2, $3, 1::smallint, 'k', 'bg==', 'Yw==') as reply",
+      "select push_journal_record($1, $2, $3, 1, 'k', 'bg==', 'Yw==') as reply",
       [journalId, recordId, baseSeq],
     );
     return rows[0].reply;
@@ -145,6 +145,7 @@ describe.skipIf(!local)("push_journal_record", () => {
       "journal_records.v UPDATE",
       "journals.last_change UPDATE",
       "journals.password_slot UPDATE",
+      "journals.receipt UPDATE",
       "journals.recovery_slot UPDATE",
     ]);
 

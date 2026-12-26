@@ -11,7 +11,7 @@ const recordId = RecordId.make("r1");
 const blobId = BlobId.make(crypto.randomUUID());
 
 describe.skipIf(!local)("the sync engine on a local Supabase", () => {
-  it("carries an edit from one device to another without anyone asking", { timeout: 25_000 }, () =>
+  it("carries an edit from one device to another without anyone asking", { timeout: 50_000 }, () =>
     Effect.runPromise(
       Effect.gen(function* () {
         const alice = yield* Effect.promise(newUser);
@@ -21,6 +21,7 @@ describe.skipIf(!local)("the sync engine on a local Supabase", () => {
           journalId,
           passwordSlot: "1",
           recoverySlot: "2",
+          receipt: null,
         });
 
         const pendingBlobs = new Set([blobId]);
@@ -57,6 +58,6 @@ describe.skipIf(!local)("the sync engine on a local Supabase", () => {
         const engine = Context.get(phone, SyncEngine);
         yield* engine.syncNow;
         expect(yield* SubscriptionRef.get(engine.status)).toEqual({ _tag: "Idle", problems: [] });
-      }).pipe(Effect.scoped, Effect.timeout("20 seconds")),
+      }).pipe(Effect.scoped, Effect.timeout("45 seconds")),
     ));
 });

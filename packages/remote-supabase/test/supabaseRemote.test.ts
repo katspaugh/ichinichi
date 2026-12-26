@@ -11,7 +11,7 @@ const remoteFor = (client: SupabaseClient) =>
 const directoryFor = (client: SupabaseClient) =>
   Effect.map(Layer.build(SupabaseDirectory.layer(client)), Context.get(JournalDirectory));
 
-const slots = { passwordSlot: { v: 1, wrapped: "cGFzcw==" }, recoverySlot: { v: 1, wrapped: "cmVj" } };
+const slots = { passwordSlot: { v: 1, wrapped: "cGFzcw==" }, recoverySlot: { v: 1, wrapped: "cmVj" }, receipt: null };
 const createJournal = Effect.fnUntraced(function* (client: SupabaseClient, journalId: JournalId = newJournalId()) {
   yield* (yield* directoryFor(client)).create({ journalId, ...slots });
   return journalId;
@@ -82,11 +82,24 @@ describe.skipIf(!local)("on a local Supabase", () => {
           const journalId = yield* createJournal(alice.client);
           const theirs = yield* directoryFor(mallory.client);
           expect((yield* theirs.list).map((entry) => entry.journalId)).not.toContain(journalId);
-          const error = yield* Effect.flip(theirs.replaceSlots(journalId, { passwordSlot: "x" }));
+          const error = yield* Effect.flip(theirs.update(journalId, { passwordSlot: "x" }));
           expect(error).toMatchObject({ _tag: "Rejected", message: "No such journal" });
         }),
       ));
   });
+
+  it("passes on records and blobs written by a newer app", () =>
+    runTest(
+      Effect.gen(function* () {
+        const journalId = yield* createJournal(alice.client);
+        const remote = yield* remoteFor(alice.client);
+        const newer = { ...envelope("newer"), v: 70_000 };
+        yield* remote.push(journalId, record, 0, newer);
+        yield* remote.putBlob(journalId, blob, newer);
+        expect((yield* remote.pull(journalId, null, 10)).records[0].envelope).toEqual(newer);
+        expect(yield* remote.getBlob(journalId, blob)).toEqual(newer);
+      }),
+    ));
 
   it("does not let the owner delete or overwrite a blob", () =>
     runTest(
@@ -118,7 +131,7 @@ describe.skipIf(!local)("on a local Supabase", () => {
       }),
     ));
 
-  it("hints at changes by the user's other device, and at nobody else's", { timeout: 25_000 }, () =>
+  it("hints at changes by the user's other device, and at nobody else's", { timeout: 50_000 }, () =>
     Effect.runPromise(
       Effect.gen(function* () {
         const journalId = yield* createJournal(alice.client);
@@ -129,7 +142,8 @@ describe.skipIf(!local)("on a local Supabase", () => {
             Stream.runForEach(() => Queue.offer(hints, undefined)),
             Effect.forkScoped,
           );
-          yield* Queue.take(hints); // The first one says that it listens.
+          // Two of them say that it listens. Whatever follows is a change.
+          yield* Queue.takeN(hints, 2);
           return hints;
         });
         const [mine, theirs] = yield* Effect.all([listen(alice.client), listen(mallory.client)], {
@@ -139,11 +153,11 @@ describe.skipIf(!local)("on a local Supabase", () => {
         yield* Queue.take(mine);
         yield* Effect.sleep("500 millis");
         expect(yield* Queue.size(theirs)).toBe(0);
-      }).pipe(Effect.scoped, Effect.timeout("20 seconds")),
+      }).pipe(Effect.scoped, Effect.timeout("45 seconds")),
     ));
 
   describe("journal directory", () => {
-    it("returns wrapped keys as they were stored, and replaces only the given one", () =>
+    it("returns wrapped keys as they were stored, and replaces only the given ones", () =>
       runTest(
         Effect.gen(function* () {
           const directory = yield* directoryFor(alice.client);
@@ -152,11 +166,13 @@ describe.skipIf(!local)("on a local Supabase", () => {
             all.find((entry) => entry.journalId === journalId),
           );
           expect(yield* find).toEqual({ journalId, ...slots });
-          yield* directory.replaceSlots(journalId, { passwordSlot: { v: 1, wrapped: "bmV3" } });
+          yield* directory.update(journalId, { passwordSlot: { v: 1, wrapped: "bmV3" } });
+          yield* directory.update(journalId, { receipt: { sealed: "cHJvb2Y=" } });
           expect(yield* find).toEqual({
             journalId,
             passwordSlot: { v: 1, wrapped: "bmV3" },
             recoverySlot: slots.recoverySlot,
+            receipt: { sealed: "cHJvb2Y=" },
           });
         }),
       ));
@@ -166,7 +182,9 @@ describe.skipIf(!local)("on a local Supabase", () => {
         Effect.gen(function* () {
           const directory = yield* directoryFor(alice.client);
           const journalId = yield* createJournal(alice.client);
-          yield* directory.create({ journalId, ...slots });
+          // The server does not keep the order of fields.
+          const { v, wrapped } = slots.passwordSlot;
+          yield* directory.create({ journalId, ...slots, passwordSlot: { wrapped, v } });
           const other = { journalId, ...slots, recoverySlot: "other" };
           expect((yield* Effect.flip(directory.create(other)))._tag).toBe("Rejected");
         }),

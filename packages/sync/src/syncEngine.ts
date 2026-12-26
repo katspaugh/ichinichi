@@ -6,6 +6,7 @@ import {
   Layer,
   Random,
   Schedule,
+  Scope,
   Stream,
   SubscriptionRef,
 } from "effect";
@@ -55,6 +56,7 @@ const make = Effect.fnUntraced(function* ({ journalId }: SyncPermit) {
   const records = yield* RecordStore;
   const remote = yield* RemoteJournal;
   const lock = yield* SyncLock;
+  const scope = yield* Effect.scope;
   const round = yield* makeRound(journalId);
   const started = yield* Deferred.make<Actor<SyncState, SyncEvent>>();
   const send = (event: SyncEvent) =>
@@ -85,13 +87,9 @@ const make = Effect.fnUntraced(function* ({ journalId }: SyncPermit) {
   const run = (command: SyncCommand): Effect.Effect<SyncEvent | void> => {
     switch (command._tag) {
       case "AcquireLock":
-        return Effect.scoped(
-          Effect.gen(function* () {
-            const { lost } = yield* lock.acquire;
-            yield* send({ _tag: "LockAcquired" });
-            yield* lost;
-            return { _tag: "LockLost" } as const;
-          }),
+        return lock.held.pipe(
+          Scope.provide(scope),
+          Effect.as({ _tag: "LockAcquired" } as const),
         );
       case "RunRound":
         return Effect.map(round, (outcome) => ({ _tag: "RoundFinished", outcome }) as const);
@@ -126,7 +124,9 @@ const make = Effect.fnUntraced(function* ({ journalId }: SyncPermit) {
 
   const hints = remote.changes(journalId).pipe(
     Stream.concat(Stream.fail(new Offline())),
-    Stream.retry(Schedule.jittered(Schedule.spaced("1 minute"))),
+    Stream.retry(
+      Schedule.jittered(Schedule.min([Schedule.exponential("2 seconds"), Schedule.spaced("1 minute")])),
+    ),
   );
   yield* SubscriptionRef.changes(actor.state).pipe(
     Stream.map(({ _tag }) => _tag !== "Standby" && _tag !== "SignedOut"),

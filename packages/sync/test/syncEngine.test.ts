@@ -1,4 +1,4 @@
-import { Context, Deferred, Effect, Exit, Layer, Queue, Scope, Stream, SubscriptionRef } from "effect";
+import { Context, Effect, Exit, Layer, Queue, Scope, Stream, SubscriptionRef } from "effect";
 import { TestClock } from "effect/testing";
 import {
   BlobId,
@@ -321,28 +321,20 @@ describe("without a connection", () => {
 });
 
 describe("several tabs", () => {
-  /** One lock for all tabs. `steal` takes it from whoever holds it. */
+  /** One lock for all tabs. */
   const makeSharedLock = Effect.gen(function* () {
     const free = yield* Queue.unbounded<void>();
     yield* Queue.offer(free, undefined);
-    let holder = yield* Deferred.make<void>();
-    const lock = Layer.succeed(
-      SyncLock,
-      SyncLock.of({
-        acquire: Effect.gen(function* () {
-          yield* Effect.acquireRelease(Queue.take(free), () => Queue.offer(free, undefined), {
-            interruptible: true,
-          });
-          holder = yield* Deferred.make<void>();
-          return { lost: Deferred.await(holder) };
-        }),
-      }),
+    const held = Effect.acquireRelease(
+      Queue.take(free),
+      () => Queue.offer(free, undefined),
+      { interruptible: true },
     );
-    return { lock, steal: Effect.suspend(() => Deferred.succeed(holder, undefined)) };
+    return Layer.succeed(SyncLock, SyncLock.of({ held }));
   });
 
   test("only one talks to the server, and another takes over when it closes", Effect.fnUntraced(function* (context) {
-    const { lock } = yield* makeSharedLock;
+    const lock = yield* makeSharedLock;
     const firstTab = yield* Scope.make();
     const first = yield* startEngine({ ...context, lock }).pipe(Scope.provide(firstTab));
     yield* first.syncNow;
@@ -359,19 +351,5 @@ describe("several tabs", () => {
     yield* settle;
     expect(yield* SubscriptionRef.get(second.status)).toEqual({ _tag: "Idle", problems: [] });
     expect(yield* context.stored).toHaveLength(2);
-  }));
-
-  test("steps back when the lock is taken away, then queues for it again", Effect.fnUntraced(function* (context) {
-    const { lock, steal } = yield* makeSharedLock;
-    const engine = yield* startEngine({ ...context, lock });
-    yield* engine.syncNow;
-    const seen: string[] = [];
-    yield* SubscriptionRef.changes(engine.status).pipe(
-      Stream.runForEach(({ _tag }) => Effect.sync(() => void seen.push(_tag))),
-      Effect.forkScoped({ startImmediately: true }),
-    );
-    yield* steal;
-    yield* settle;
-    expect(seen).toEqual(["Idle", "Standby", "Syncing", "Idle"]);
   }));
 });
