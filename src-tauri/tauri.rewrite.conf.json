@@ -1,0 +1,10 @@
+{
+  "productName": "Ichinichi Rewrite",
+  "identifier": "com.katspaugh.ichinichi.rewrite",
+  "build": {
+    "frontendDist": "../apps/web/dist",
+    "devUrl": "http://127.0.0.1:5174",
+    "beforeDevCommand": "yarn workspace @ichinichi/web dev",
+    "beforeBuildCommand": "yarn workspace @ichinichi/web build"
+  }
+}
