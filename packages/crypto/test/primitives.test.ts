@@ -2,6 +2,7 @@ import { runTest } from "@ichinichi/testing";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { argon2id, hkdf, utf8 } from "../src/primitives";
+import { runSlow, SLOW } from "./slow";
 
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
 const fromHex = (text: string) => Uint8Array.from(Buffer.from(text, "hex"));
@@ -14,12 +15,13 @@ describe("argon2id matches the reference implementation", () => {
     [256, 2, 1, "password", "9dfeb910e80bad0311fee20f9c0e2b12c17987b4cac90c2ef54d5b3021c68bfe"],
     [256, 2, 2, "password", "6d093c501fd5999645e0ea3bf620d7b8be7fd2db59c20d9fff9539da2bf57037"],
   ])("%i KiB, %i passes, %i lanes", (memoryKiB, passes, lanes, password, expected) =>
-    runTest(
+    runSlow(
       Effect.map(
         argon2id(utf8(password), utf8("somesalt"), { memoryKiB, passes, lanes }),
         (hash) => expect(hex(hash)).toBe(expected),
       ),
     ),
+    SLOW,
   );
 });
 

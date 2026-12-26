@@ -1,8 +1,10 @@
-import { runTest } from "@ichinichi/testing";
 import { Effect, Redacted } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { checkPassword, deriveFromPassword } from "../src/index";
 import { ACCENTED_LOGIN_SECRET, EMAIL, LOGIN_SECRET, PASSWORD } from "./vectors";
+import { runSlow, SLOW } from "./slow";
+
+vi.setConfig({ testTimeout: SLOW });
 
 const loginSecret = (email: string, password: string) =>
   Effect.map(deriveFromPassword(email, Redacted.make(password)), (derived) =>
@@ -11,12 +13,12 @@ const loginSecret = (email: string, password: string) =>
 
 describe("deriveFromPassword", () => {
   it("still derives the login secret existing accounts use", () =>
-    runTest(
+    runSlow(
       Effect.map(loginSecret(EMAIL, PASSWORD), (secret) => expect(secret).toBe(LOGIN_SECRET)),
     ));
 
   it("ignores email case and surrounding spaces", () =>
-    runTest(
+    runSlow(
       Effect.map(loginSecret("  Ada@Example.COM\n", PASSWORD), (secret) =>
         expect(secret).toBe(LOGIN_SECRET),
       ),
@@ -27,7 +29,7 @@ describe("deriveFromPassword", () => {
     ["decomposed", "e\u0301te\u0301 \u3066\u3099"],
     ["full-width, as some input methods type it", "\u00e9\uff54\u00e9\u3000\u3067"],
   ])("gives one secret however the password is encoded: %s", (_name, password) =>
-    runTest(
+    runSlow(
       Effect.map(loginSecret(EMAIL, password), (secret) =>
         expect(secret).toBe(ACCENTED_LOGIN_SECRET),
       ),
@@ -39,20 +41,20 @@ describe("deriveFromPassword", () => {
     ["case in the password", EMAIL, PASSWORD.toUpperCase()],
     ["space after the password", EMAIL, `${PASSWORD} `],
   ])("gives another secret for another %s", (_name, email, password) =>
-    runTest(
+    runSlow(
       Effect.map(loginSecret(email, password), (secret) => expect(secret).not.toBe(LOGIN_SECRET)),
     ),
   );
 
   it("reports a password that cannot be derived from", () =>
-    runTest(
+    runSlow(
       Effect.map(Effect.flip(deriveFromPassword(EMAIL, Redacted.make(""))), (error) =>
         expect(error).toMatchObject({ _tag: "KeyDerivationFailed" }),
       ),
     ));
 
   it("keeps the wrapping key inside WebCrypto and the login secret out of logs", () =>
-    runTest(
+    runSlow(
       Effect.gen(function* () {
         const derived = yield* deriveFromPassword(EMAIL, Redacted.make(PASSWORD));
         expect(derived.wrappingKey.extractable).toBe(false);
@@ -63,7 +65,7 @@ describe("deriveFromPassword", () => {
 
 describe("checkPassword", () => {
   const check = (password: string, email = EMAIL) =>
-    runTest(
+    runSlow(
       checkPassword(Redacted.make(password), email).pipe(
         Effect.match({ onFailure: (error) => error._tag, onSuccess: () => "ok" }),
       ),
@@ -105,7 +107,7 @@ describe("checkPassword", () => {
       throw new Error("offline");
     });
     const offline = await import("../src/password");
-    const attempt = () => runTest(Effect.flip(offline.checkPassword(Redacted.make("password1234"), EMAIL)));
+    const attempt = () => runSlow(Effect.flip(offline.checkPassword(Redacted.make("password1234"), EMAIL)));
     expect(await attempt()).toMatchObject({ _tag: "PasswordCheckUnavailable" });
     vi.doUnmock("@zxcvbn-ts/language-en");
     expect(await attempt()).toMatchObject({ _tag: "PasswordTooWeak" });

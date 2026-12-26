@@ -16,6 +16,7 @@ import {
   wrapWithRecoveryKey,
   type JournalKey,
 } from "../src/index";
+import { runSlow, SLOW } from "./slow";
 import {
   DEVICE_KEY_BYTES,
   DEVICE_SLOT,
@@ -40,8 +41,8 @@ const tag = <A, E extends { readonly _tag: string }>(effect: Effect.Effect<A, E>
 
 let password: Effect.Success<ReturnType<typeof deriveFromPassword>>;
 beforeAll(async () => {
-  password = await runTest(deriveFromPassword(EMAIL, Redacted.make(PASSWORD)));
-});
+  password = await runSlow(deriveFromPassword(EMAIL, Redacted.make(PASSWORD)));
+}, SLOW);
 
 describe("slots already stored still open", () => {
   it("with the password", () =>
