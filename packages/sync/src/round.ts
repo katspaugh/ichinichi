@@ -5,6 +5,7 @@ import {
   RecordStore,
   Rejected,
   RemoteJournal,
+  sameEnvelope,
   StoreDamaged,
   type BlobId,
   type JournalId,
@@ -161,7 +162,19 @@ export const makeRound = Effect.fnUntraced(function* (journalId: JournalId) {
       yield* uploadBlobs;
       const reply = yield* remote
         .push(journalId, recordId, job.baseSeq, job.envelope)
-        .pipe(within("1 minute"));
+        .pipe(
+          within("1 minute"),
+          Effect.tapErrorTag("Rejected", () => records.abandonPush(recordId, job.envelope)),
+          Effect.catchTag("Rejected", (refusal) =>
+            Effect.flatMap(records.get(recordId), (record) =>
+              // Edited since, so the newer version may well be accepted.
+              sameEnvelope(record?.local ?? job.envelope, job.envelope)
+                ? Effect.fail(refusal)
+                : Effect.succeed(null),
+            ),
+          ),
+        );
+      if (!reply) return void triedRecords.delete(recordId);
       if (reply._tag === "Accepted") return yield* records.settlePush(reply.record);
       if (!reply.current || reply.current.seq <= job.baseSeq) {
         return { _tag: "LostByServer", item: recordId };

@@ -232,6 +232,17 @@ const make = Effect.gen(function* () {
         };
       }),
 
+    // Not announced: the engine would take it for an edit, and send it again at once.
+    abandonPush: (recordId, envelope) =>
+      database.change(["records"], async (transaction) => {
+        const record = await load(transaction, recordId);
+        const isCurrent = record?.inFlight && sameEnvelope(record.inFlight, envelope);
+        return {
+          result: undefined,
+          writes: isCurrent ? [save(changed(record, { inFlight: null }))] : [],
+        };
+      }),
+
     settlePush: (pushed) =>
       database.change(["records"], async (transaction) => {
         const record = await load(transaction, pushed.recordId);
