@@ -203,10 +203,72 @@ read. Report the size of the built bundle in the pull request.
 
 ---
 
-## Later tasks
+## Second wave
 
-5. Sync enrollment, sign-in and password reset (needs 1, 3, 4).
-6. Import of existing local and cloud journals under a fresh key (needs 1, 2, 3).
-7. Weather, habits, search, auto-tags, Tauri (needs 4).
-8. Two-profile end-to-end tests, a privacy test over captured traffic, and the
-   cutover, which the owner must approve.
+Each task owns its folders alone. The app shell from Task 4 offers slots (header
+actions, settings sections, calendar cell marks, day view extras, overlays); a
+feature joins by exporting from its `index.ts` and adding one line to the slot
+list. If a slot is missing, add it in a commit of its own. A feature never edits
+another feature. Match the look and behaviour of the same feature in `src/`.
+
+### Task 5: Account and sync
+
+**Owns:** `apps/web/src/features/account`, `apps/web/src/platform/webLocks.ts`.
+Needs 1, 3 and 4.
+
+Sign-up, sign-in, sign-out, enrollment with recovery key confirmation, unlocking
+an account's journal on a new device, forgotten password, sync indicator.
+
+- The app works fully without an account, and with no Supabase settings it hides
+  sync instead of failing.
+- `RESET_WARNING` is shown before the recovery key is confirmed and on the reset
+  screen. Sync cannot start before confirmation, also after a reload halfway.
+- Signing out never deletes unsynced writing silently.
+- Signing in on a device that already has notes merges both journals or asks;
+  it never discards one.
+- No request contains the password, the recovery key, note text or a date.
+
+### Task 6: Import of existing journals
+
+**Owns:** `packages/legacy-import`, `apps/web/src/features/import`. Needs 1 and 2;
+its screen needs 4.
+
+Reads old local databases and old cloud rows, and writes them through `Journal`.
+
+- Strictly read-only towards old databases, tables and buckets. A test fails if a
+  write, delete or version upgrade is attempted.
+- Fixtures only. Never run it against real data.
+- Reads everything back, compares, and lists every note or image that failed. A
+  second run adds nothing.
+- Covers the old formats that `src/storage` can read, wrong keys, damaged rows,
+  weather and images.
+
+### Task 7: Search, habits, activity tags
+
+**Owns:** `apps/web/src/features/{search,habits,autotags}`. Needs 4.
+
+- Search text and tag filters, snippets and keyboard use as in the current app.
+- Pinned habits, streaks and calendar dots come from section types.
+- Activity tags keep the model, its pinned revision and the opt-in. Their cache is
+  derived from notes, so it is stored encrypted or not at all.
+
+### Task 8: Weather, settings, export
+
+**Owns:** `apps/web/src/features/{weather,settings,export}`. Needs 4.
+
+- Weather is saved with a note and is never erased by a text edit. Location is
+  used only after the user agrees.
+- Settings sidebar with the current options, theme and export formats.
+
+### Task 9: Whole-app tests, desktop shell, status
+
+**Owns:** `apps/web/e2e`, `STATUS.md`. Needs the rest.
+
+- Two browser profiles syncing against a throwaway local Supabase.
+- A captured-traffic test for the privacy claims.
+- Bug cases handed over by the stream that repairs the current app.
+- Tauri builds from `apps/web` only behind a separate config; the current shell
+  keeps working.
+- `STATUS.md`: what works, what is missing, how to try it.
+
+Cutover, deployment and production migrations are not part of any task.
