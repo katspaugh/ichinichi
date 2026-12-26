@@ -2043,6 +2043,20 @@ __metadata:
   languageName: unknown
   linkType: soft
 
+"@ichinichi/crypto@workspace:packages/crypto":
+  version: 0.0.0-use.local
+  resolution: "@ichinichi/crypto@workspace:packages/crypto"
+  dependencies:
+    "@ichinichi/contracts": "workspace:*"
+    "@ichinichi/testing": "workspace:*"
+    "@zxcvbn-ts/core": "npm:4.3.0"
+    "@zxcvbn-ts/language-common": "npm:4.2.0"
+    "@zxcvbn-ts/language-en": "npm:4.1.2"
+    effect: "npm:4.2.2"
+    hash-wasm: "npm:4.13.0"
+  languageName: unknown
+  linkType: soft
+
 "@ichinichi/journal@workspace:*, @ichinichi/journal@workspace:packages/journal":
   version: 0.0.0-use.local
   resolution: "@ichinichi/journal@workspace:packages/journal"
@@ -4118,6 +4132,40 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@zxcvbn-ts/core@npm:4.3.0":
+  version: 4.3.0
+  resolution: "@zxcvbn-ts/core@npm:4.3.0"
+  dependencies:
+    fastest-levenshtein: "npm:1.0.16"
+  checksum: 10c0/08540098992cdf75dc068bdb355a92932131c72254c11f29f861a7215f61b8d335f15f27920564d310c2df8fdb6f95c20d30f998fd61f8faade435c9b37d6806
+  languageName: node
+  linkType: hard
+
+"@zxcvbn-ts/dictionary-compression@npm:^3.0.1":
+  version: 3.0.1
+  resolution: "@zxcvbn-ts/dictionary-compression@npm:3.0.1"
+  checksum: 10c0/77654331119eaeb2fb31f71974448f39b950a8a58a36e95d50e4e9324cab5304d6392efc5b2adb50dcbb7e6cf280de93e087c087252ba9473327bce6dff777de
+  languageName: node
+  linkType: hard
+
+"@zxcvbn-ts/language-common@npm:4.2.0":
+  version: 4.2.0
+  resolution: "@zxcvbn-ts/language-common@npm:4.2.0"
+  dependencies:
+    "@zxcvbn-ts/dictionary-compression": "npm:^3.0.1"
+  checksum: 10c0/7bdc78b09559b4d76c7e28b62e9d86c165af85f8a790a957efd6d506d758dd42e416e391e8417aedffede7d612794074a1a1391fbd83c2a48dde9884d7afe105
+  languageName: node
+  linkType: hard
+
+"@zxcvbn-ts/language-en@npm:4.1.2":
+  version: 4.1.2
+  resolution: "@zxcvbn-ts/language-en@npm:4.1.2"
+  dependencies:
+    "@zxcvbn-ts/dictionary-compression": "npm:^3.0.1"
+  checksum: 10c0/26906280615dc3ee69fd905c5e522400b41899ff28b3a0938e189a12dd918b2910d04b48b3153440abd98d2efcae10f91515beca8612d13a84d290e3b08319d5
+  languageName: node
+  linkType: hard
+
 "abbrev@npm:^4.0.0":
   version: 4.0.0
   resolution: "abbrev@npm:4.0.0"
@@ -5651,6 +5699,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"fastest-levenshtein@npm:1.0.16":
+  version: 1.0.16
+  resolution: "fastest-levenshtein@npm:1.0.16"
+  checksum: 10c0/7e3d8ae812a7f4fdf8cad18e9cde436a39addf266a5986f653ea0d81e0de0900f50c0f27c6d5aff3f686bcb48acbd45be115ae2216f36a6a13a7dbbf5cad878b
+  languageName: node
+  linkType: hard
+
 "fastq@npm:^1.6.0":
   version: 1.20.1
   resolution: "fastq@npm:1.20.1"
@@ -6150,6 +6205,13 @@ __metadata:
   dependencies:
     has-symbols: "npm:^1.0.3"
   checksum: 10c0/a8b166462192bafe3d9b6e420a1d581d93dd867adb61be223a17a8d6dad147aa77a8be32c961bb2f27b3ef893cae8d36f564ab651f5e9b7938ae86f74027c48c
+  languageName: node
+  linkType: hard
+
+"hash-wasm@npm:4.13.0":
+  version: 4.13.0
+  resolution: "hash-wasm@npm:4.13.0"
+  checksum: 10c0/9dd3e8a360b4c333b5d59bf54d592c496a79b6d7ce25092d5509917e739dd1391fe3a92a22834828c69e87e5e97b4b7dad84e81378a80e92d1ae438d620ad305
   languageName: node
   linkType: hard
 
