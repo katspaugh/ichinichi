@@ -29,3 +29,21 @@ test("the built app stores notes, but nothing of them in the clear", async ({ pa
   expect(stored).not.toContain("precious");
   expect(stored).not.toContain(TODAY);
 });
+
+test("the built app opens and stores notes offline, within its security policy", async ({ page, context }) => {
+  const refused: string[] = [];
+  page.on("console", (message) => {
+    if (/security policy/i.test(message.text())) refused.push(message.text());
+  });
+  const reply = await page.goto(`${BUILT}/?date=${TODAY}`);
+  expect(reply?.headers()["content-security-policy"]).toContain("default-src 'self'");
+  await composer(page).pressSequentially("online");
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  await context.setOffline(true);
+  await page.reload();
+  await expect(entries(page)).toHaveText("online");
+  await composer(page).pressSequentially("offline");
+  await page.reload();
+  await expect(page.getByText("offline")).toHaveCount(1);
+  expect(refused).toEqual([]);
+});
