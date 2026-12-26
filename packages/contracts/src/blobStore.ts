@@ -7,9 +7,13 @@ import type { StoreError } from "./recordStore";
 export class BlobStore extends Context.Service<
   BlobStore,
   {
-    /** Stores a blob. `uploaded` is true when it came from the server. */
+    /**
+     * Stores a blob. `uploaded` is true when it came from the server. A repeated id
+     * keeps the first version, and an uploaded blob never becomes pending again.
+     */
     put(blobId: BlobId, envelope: Envelope, uploaded: boolean): Effect.Effect<void, StoreError>;
     get(blobId: BlobId): Effect.Effect<Envelope | null, StoreError>;
+    /** Blobs the server does not have yet. */
     readonly listPending: Effect.Effect<ReadonlyArray<BlobId>, StoreError>;
     markUploaded(blobId: BlobId): Effect.Effect<void, StoreError>;
   }
