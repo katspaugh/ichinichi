@@ -1,0 +1,19 @@
+{
+  "name": "@ichinichi/store",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@ichinichi/contracts": "workspace:*",
+    "effect": "4.2.2"
+  },
+  "devDependencies": {
+    "@ichinichi/testing": "workspace:*",
+    "@vitest/browser-playwright": "4.1.0",
+    "playwright": "1.57.0",
+    "vitest": "^4.1.0"
+  }
+}
