@@ -76,6 +76,8 @@ describe("checkPassword", () => {
     ["a common password", "password1234", "PasswordTooWeak"],
     ["one character repeated", "aaaaaaaaaaaaaaaa", "PasswordTooWeak"],
     ["a keyboard run", "qwertyuiop[]", "PasswordTooWeak"],
+    ["a password of score 2", "velvetkettle", "PasswordTooWeak"],
+    ["a password of score 3", "violet kettle", "ok"],
     ["a passphrase", PASSWORD, "ok"],
   ])("%s", async (_name, password, expected) => expect(await check(password)).toBe(expected));
 
@@ -85,6 +87,16 @@ describe("checkPassword", () => {
     expect(await check("zbigniewkrol", email)).toBe("PasswordTooWeak");
     expect(await check("ZbigniewKrol1", email)).toBe("PasswordTooWeak");
     expect(await check(email, email)).toBe("PasswordTooWeak");
+  });
+
+  it.each([
+    ["zbigniew.krolowski", "zbigniew.krolowski@example.com"],
+    ["krolowski1987", "zbigniew.krolowski@example.com"],
+    ["jo.li.xu.ed.wu", "jo.li.xu.ed.wu@example.com"],
+    ["qx-vb-zt-wk.example", "ada@qx-vb-zt-wk.example"],
+  ])("rejects %s for %s", async (password, email) => {
+    expect(await check(password)).toBe("ok");
+    expect(await check(password, email)).toBe("PasswordTooWeak");
   });
 
   it("says so when the word lists cannot be loaded, and works once they can", async () => {

@@ -91,7 +91,13 @@ export const checkPassword = Effect.fn("checkPassword")(function* (
     catch: (cause) => new PasswordCheckUnavailable({ cause }),
   });
   const address = normaliseEmail(email);
-  const known = ["ichinichi", address, ...address.split(/[^\p{L}\p{N}]+/u)];
+  // Whole parts too: pieces such as "jo" and "li" are too short to be matched alone.
+  const known = [
+    "ichinichi",
+    address,
+    ...address.split("@"),
+    ...address.split(/[^\p{L}\p{N}]+/u),
+  ];
   const { score } = estimator.check(
     text,
     known.filter((word) => word.length > 2),
