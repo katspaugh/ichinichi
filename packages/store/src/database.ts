@@ -17,7 +17,7 @@ const PATIENCE_MS = 1_000;
 /** Databases of the app this one replaces. They hold the user's only copy. */
 const RESERVED = /^(ichinichi|dailynotes?|rxdb-dexie)-/i;
 
-export type StoreName = "records" | "blobs" | "blobsToUpload" | "values";
+export type StoreName = "records" | "damagedRecords" | "blobs" | "blobsToUpload" | "values";
 
 /** One request that writes, such as a put. */
 export type Write = (transaction: IDBTransaction) => void;
@@ -75,6 +75,8 @@ function toStoreError(cause: unknown): StoreError {
 
 function createStores(db: IDBDatabase): void {
   db.createObjectStore("records", { keyPath: "recordId" }).createIndex("pending", "pending");
+  // Only ever added to, so that nothing in it can be lost.
+  db.createObjectStore("damagedRecords", { autoIncrement: true });
   db.createObjectStore("blobs");
   // Kept apart from `blobs`, so an upload can be settled without rewriting an image.
   db.createObjectStore("blobsToUpload");

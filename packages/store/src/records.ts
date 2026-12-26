@@ -57,8 +57,15 @@ function settled(record: LocalRecord, pushed: ServerRecord): Partial<LocalRecord
   return { base: pushed, incoming: isSuperseded ? null : record.incoming, inFlight: null };
 }
 
+const loadRaw = (transaction: IDBTransaction, recordId: RecordId) =>
+  answer(transaction.objectStore("records").get(recordId));
+
 const load = async (transaction: IDBTransaction, recordId: RecordId) =>
-  decodeRow(recordId, await answer(transaction.objectStore("records").get(recordId)));
+  decodeRow(recordId, await loadRaw(transaction, recordId));
+
+/** Null instead of an error for a damaged value. */
+const decodeIfWhole = <A>(decode: () => A): A | null =>
+  Result.getOrElse(Result.try(decode), () => null);
 
 const changed = (record: LocalRecord, change: Partial<LocalRecord>): LocalRecord => ({
   ...record,
@@ -149,23 +156,41 @@ const make = Effect.gen(function* () {
         ({ incoming }) => incoming && { local, base: incoming, incoming: null },
       ),
 
-    receive: (records, cursor) =>
-      database.change(["records", "values"], async (transaction) => {
-        const updates = new Map<RecordId, LocalRecord>();
-        for (const server of records) {
-          const { recordId } = server;
-          const record =
-            updates.get(recordId) ?? (await load(transaction, recordId)) ?? blank(recordId);
-          const update = received(record, server);
-          if (update) updates.set(recordId, changed(record, update));
-        }
-        const writes = [...updates.values()].map(save);
-        if (cursor !== undefined) {
-          writes.push((transaction) => transaction.objectStore("values").put(cursor, "cursor"));
-        }
-        if (updates.size > 0) writes.push(announce([...updates.keys()]));
-        return { result: undefined, writes };
-      }),
+    // A damaged row makes way here, unlike anywhere else: the server has a healthy
+    // version, and refusing it would stop every later page as well.
+    receive: Effect.fnUntraced(function* (records, cursor) {
+      const setAside = yield* database.change(
+        ["records", "damagedRecords", "values"],
+        async (transaction) => {
+          const updates = new Map<RecordId, LocalRecord>();
+          const damaged = new Map<RecordId, unknown>();
+          for (const server of records) {
+            const { recordId } = server;
+            let record = updates.get(recordId);
+            if (!record) {
+              const raw = await loadRaw(transaction, recordId);
+              const whole = decodeIfWhole(() => decodeRow(recordId, raw));
+              if (!whole && raw !== undefined) damaged.set(recordId, raw);
+              record = whole ?? blank(recordId);
+            }
+            const update = received(record, server);
+            if (update) updates.set(recordId, changed(record, update));
+          }
+          const writes: Write[] = [...damaged.values()].map(
+            (raw) => (transaction) => transaction.objectStore("damagedRecords").add(raw),
+          );
+          writes.push(...[...updates.values()].map(save));
+          if (cursor !== undefined) {
+            writes.push((transaction) => transaction.objectStore("values").put(cursor, "cursor"));
+          }
+          if (updates.size > 0) writes.push(announce([...updates.keys()]));
+          return { result: [...damaged.keys()], writes };
+        },
+      );
+      if (setAside.length > 0) {
+        yield* Effect.logWarning("Damaged records set aside for the server's version", setAside);
+      }
+    }),
 
     startPush: (recordId) =>
       database.change(["records"], async (transaction) => {
@@ -191,9 +216,11 @@ const make = Effect.gen(function* () {
         };
       }),
 
-    cursor: database.read(["values"], async (transaction) =>
-      decodeCursor("cursor", await answer(transaction.objectStore("values").get("cursor"))),
-    ),
+    // Without a readable cursor the download starts again, which changes nothing twice.
+    cursor: database.read(["values"], async (transaction) => {
+      const raw = await answer(transaction.objectStore("values").get("cursor"));
+      return decodeIfWhole(() => decodeCursor("cursor", raw));
+    }),
     changes: Stream.fromPubSub(bus),
   });
 });

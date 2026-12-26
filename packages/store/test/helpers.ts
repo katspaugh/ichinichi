@@ -51,3 +51,12 @@ export const getRaw = (name: string, storeName: string, key: IDBValidKey) =>
       Effect.promise(() => answer<unknown>(db.transaction(storeName).objectStore(storeName).get(key))),
     ),
   );
+
+export const getAllRaw = (name: string, storeName: string) =>
+  Effect.scoped(
+    Effect.flatMap(openRaw(name), (db) =>
+      Effect.promise(() =>
+        answer<unknown[]>(db.transaction(storeName).objectStore(storeName).getAll()),
+      ),
+    ),
+  );

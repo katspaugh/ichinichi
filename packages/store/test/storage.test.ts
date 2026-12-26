@@ -4,7 +4,7 @@ import { envelope, runTest } from "@ichinichi/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { openDatabase } from "../src/database";
 import { layer } from "../src/index";
-import { freshName, getRaw, openRaw, openTab, putRaw, serverRecord } from "./helpers";
+import { freshName, getAllRaw, getRaw, openRaw, openTab, putRaw, serverRecord } from "./helpers";
 
 const id = RecordId.make("r1");
 const blobId = BlobId.make("b1");
@@ -31,6 +31,24 @@ describe("storage", () => {
       expect(yield* records.cursor).toBe("c1");
       expect(yield* blobs.get(blobId)).toEqual(image);
       expect(yield* blobs.listPending).toEqual([blobId]);
+    })));
+
+  it("stores nothing of a page that does not fit", () =>
+    runTest(Effect.gen(function* () {
+      const { records } = yield* openTab(freshName());
+      const original: (...args: never[]) => IDBRequest = IDBObjectStore.prototype.put;
+      let puts = 0;
+      vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (
+        this: IDBObjectStore,
+        ...args: unknown[]
+      ) {
+        if (++puts === 2) throw new DOMException("no space", "QuotaExceededError");
+        return Reflect.apply(original, this, args);
+      });
+      const page = [serverRecord("r1"), serverRecord("r2")];
+      expect(yield* Effect.flip(records.receive(page, "c1"))).toMatchObject({ _tag: "StoreFull" });
+      expect(yield* records.list).toEqual([]);
+      expect(yield* records.cursor).toBeNull();
     })));
 
   // Firefox was seen to store half a page when a tab was closed between two writes.
@@ -112,35 +130,48 @@ describe("damaged rows", () => {
       expect(error).toMatchObject({ _tag: "StoreDamaged", id: "bad" });
     })));
 
-  it("are never written over", () =>
+  it("are not written over by an edit or a push", () =>
     runTest(Effect.gen(function* () {
       const { name, records } = yield* withDamage;
       const badId = RecordId.make("bad");
       const errors = [
         yield* Effect.flip(records.writeLocal(badId, envelope(), 0)),
-        yield* Effect.flip(records.receive([serverRecord("bad", 9)])),
         yield* Effect.flip(records.startPush(badId)),
         yield* Effect.flip(records.settlePush(serverRecord("bad", 9))),
       ];
-      expect(errors.map((error) => error._tag)).toEqual(Array(4).fill("StoreDamaged"));
+      expect(errors.map((error) => error._tag)).toEqual(Array(3).fill("StoreDamaged"));
       expect(yield* getRaw(name, "records", "bad")).toEqual(bad);
     })));
 
-  it("stop a page from being stored in part", () =>
+  it("make way for the healthy version from the server, but are kept", () =>
     runTest(Effect.gen(function* () {
-      const { records } = yield* withDamage;
-      yield* Effect.flip(records.receive([serverRecord("r2"), serverRecord("bad")], "c1"));
-      expect(yield* records.get(RecordId.make("r2"))).toBeNull();
+      const { name, records } = yield* withDamage;
+      const page = [serverRecord("bad"), serverRecord("r2")];
+      yield* records.receive(page, "c1");
+      const restored = yield* records.get(RecordId.make("bad"));
+      expect(restored).toMatchObject({ local: null, incoming: page[0] });
+      expect((yield* records.get(RecordId.make("r2")))?.incoming).toEqual(page[1]);
+      expect(yield* records.cursor).toBe("c1");
+      expect(yield* records.damaged).toEqual([]);
+      expect(yield* getAllRaw(name, "damagedRecords")).toEqual([bad]);
+
+      yield* records.receive(page, "c1");
+      expect(yield* records.get(RecordId.make("bad"))).toEqual(restored);
+      expect(yield* getAllRaw(name, "damagedRecords")).toEqual([bad]);
+    })));
+
+  it("start the download again if it is the cursor", () =>
+    runTest(Effect.gen(function* () {
+      const { name, records } = yield* withDamage;
+      yield* putRaw(name, "values", 7, "cursor");
       expect(yield* records.cursor).toBeNull();
     })));
 
-  it("are reported for blobs and the cursor", () =>
+  it("are reported for blobs", () =>
     runTest(Effect.gen(function* () {
-      const { name, records, blobs } = yield* withDamage;
+      const { name, blobs } = yield* withDamage;
       yield* putRaw(name, "blobs", { v: 9 }, blobId);
-      yield* putRaw(name, "values", 7, "cursor");
       expect(yield* Effect.flip(blobs.get(blobId))).toMatchObject({ _tag: "StoreDamaged", id: "b1" });
-      expect(yield* Effect.flip(records.cursor)).toMatchObject({ _tag: "StoreDamaged", id: "cursor" });
     })));
 });
 
