@@ -58,3 +58,38 @@ export const deriveAesKey = (secret: Uint8Array, label: string): Effect.Effect<C
       crypto.subtle.importKey("raw", bytes, "AES-GCM", false, ["encrypt", "decrypt"]),
     ),
   );
+
+const NONCE_LENGTH = 12;
+const TAG_LENGTH = 16;
+
+/** AES-256-GCM under a random nonce. `context` is authenticated but not included. */
+export const encrypt = (key: CryptoKey, plaintext: Bytes, context: Bytes) =>
+  Effect.promise(async () => {
+    const nonce = randomBytes(NONCE_LENGTH);
+    const params = { name: "AES-GCM", iv: nonce, additionalData: context };
+    const ciphertext = await crypto.subtle.encrypt(params, key, plaintext);
+    return { nonce, ciphertext: new Uint8Array(ciphertext) };
+  });
+
+/** Null when the key, the context or any byte differs from what was encrypted. */
+export const decrypt = (
+  key: CryptoKey,
+  nonce: Uint8Array,
+  ciphertext: Uint8Array,
+  context: Bytes,
+): Effect.Effect<Bytes | null> =>
+  Effect.promise(async () => {
+    if (nonce.length !== NONCE_LENGTH || ciphertext.length < TAG_LENGTH) return null;
+    const params = { name: "AES-GCM", iv: new Uint8Array(nonce), additionalData: context };
+    try {
+      return new Uint8Array(await crypto.subtle.decrypt(params, key, new Uint8Array(ciphertext)));
+    } catch (error) {
+      // The sizes are right, so this can only be the authentication check.
+      if (error instanceof DOMException && error.name === "OperationError") return null;
+      throw error;
+    }
+  });
+
+/** Joins the parts so that different parts never give the same bytes. */
+export const contextOf = (...parts: ReadonlyArray<string | number>): Bytes =>
+  utf8(JSON.stringify(parts));

@@ -6,3 +6,25 @@ export {
   PasswordTooShort,
   PasswordTooWeak,
 } from "./password";
+export {
+  createDeviceKey,
+  createJournalKey,
+  createRecoveryKey,
+  InvalidRecoveryKey,
+  parseRecoveryKey,
+  type JournalKey,
+  type RecoveryKey,
+} from "./keys";
+export {
+  KeySlot,
+  NewerSlotFormat,
+  unwrapForDevice,
+  unwrapWithPassword,
+  unwrapWithRecoveryKey,
+  wrapForDevice,
+  wrapWithPassword,
+  wrapWithRecoveryKey,
+  WrongSecret,
+} from "./keySlots";
+export { layer } from "./journalCrypto";
+export { confirmRecoveryKey, RecoveryKeyMismatch } from "./confirmation";
