@@ -1,6 +1,6 @@
 /**
- * Seed script to generate test notes in CLOUD mode.
- * Run once with: yarn test:e2e:seed
+ * Creates the notes that cloud-notes.spec.ts reads. The file name makes it run
+ * first in CI, where there is one worker. To run it alone: yarn test:e2e:seed
  */
 
 import { test, expect } from './fixtures';
@@ -12,7 +12,9 @@ const TEST_EMAIL = process.env.TEST_USER_EMAIL || '';
 const TEST_PASSWORD = process.env.TEST_USER_PASSWORD || '';
 
 const SEED_YEAR = new Date().getFullYear() - 1;
-const SEEDED_DAYS = [1, 5, 10, 15];
+// Not 1, 5, 10 and 15: for 2025 the test account has notes on those days whose
+// encryption keys are lost, and the app cannot replace them.
+const SEEDED_DAYS = [2, 6, 11, 16];
 const SEEDED_DATES = SEEDED_DAYS.map(
   (day) => `${String(day).padStart(2, '0')}-01-${SEED_YEAR}`
 );
