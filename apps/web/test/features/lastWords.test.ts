@@ -4,7 +4,7 @@ import { Journal, layer as journalLayer } from "@ichinichi/journal";
 import { FakeCrypto, MemoryRecordStore, runTest } from "@ichinichi/testing";
 import { Context, Effect, Layer, SubscriptionRef } from "effect";
 import { beforeEach, expect, it, vi } from "vitest";
-import { LastWords } from "../../src/features/editor/lastWords";
+import { LastWords, restoreLastWords } from "../../src/features/editor/lastWords";
 import { Notices } from "../../src/features/notices";
 
 const day = dayFromDate(new Date());
@@ -119,5 +119,50 @@ it("says so when it cannot read them, and does not delete them", () =>
       while (!(yield* SubscriptionRef.get(notices.state)).problem) yield* Effect.sleep(5);
       expect((yield* SubscriptionRef.get(notices.state)).problem?._tag).toBe("Tampered");
       expect(items()).toEqual([item]);
+    }),
+  ));
+
+it("can store the words of a journal that is not open any more", () =>
+  runTest(
+    Effect.gen(function* () {
+      const disk = yield* device;
+      const { journal, lastWords } = yield* page(disk);
+      lastWords.keep([{ day, blocks: [p("precious")], base: null, sent: null }]);
+      expect(yield* restoreLastWords(journal, disk.crypto)).toEqual([]);
+      expect((yield* journal.read(day))?.blocks).toEqual([p("precious")]);
+      expect(items()).toEqual([]);
+    }),
+  ));
+
+it("leaves the words of a page that is still open, without waiting for it", () =>
+  runTest(
+    Effect.gen(function* () {
+      const disk = yield* device;
+      const { journal, lastWords } = yield* page(disk);
+      lastWords.keep([{ day, blocks: [p("precious")], base: null, sent: null }]);
+      vi.stubGlobal("navigator", {
+        locks: {
+          request: (_: string, options: LockOptions, run: (lock: Lock | null) => unknown) =>
+            options.ifAvailable ? Promise.resolve(run(null)) : new Promise(() => undefined),
+        },
+      });
+      expect(yield* restoreLastWords(journal, disk.crypto)).toEqual([]);
+      expect(yield* journal.read(day)).toBeNull();
+      expect(items()).toHaveLength(1);
+    }),
+  ));
+
+it("reports words it cannot read, and still stores the others", () =>
+  runTest(
+    Effect.gen(function* () {
+      const disk = yield* device;
+      const { journal, lastWords } = yield* page(disk);
+      lastWords.keep([{ day, blocks: [p("fine")], base: null, sent: null }]);
+      const damaged = `${items()[0]}-damaged`;
+      kept = new Map([[damaged, "?"], ...kept]);
+      const problems = yield* restoreLastWords(journal, disk.crypto);
+      expect(problems.map(({ _tag }) => _tag)).toEqual(["MalformedNote"]);
+      expect((yield* journal.read(day))?.blocks).toEqual([p("fine")]);
+      expect(items()).toEqual([damaged]);
     }),
   ));

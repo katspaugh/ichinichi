@@ -387,3 +387,17 @@ test("keeps the text on screen when a newer version took over the storage", asyn
   await expect(page.getByText(/newer version of the app/)).toBeVisible();
   await expect(composer(page)).toHaveText("still here");
 });
+
+test("a feature begins a section, and typing goes on in it", async ({ page }) => {
+  await open(page, `/?date=${TODAY}`);
+  await composer(page).pressSequentially("first");
+  await page.getByRole("button", { name: "Open settings" }).focus();
+  await page.evaluate(() =>
+    window.harness.addToNewEntry([
+      '<div data-section-type="run">+run</div>',
+      "<div><br></div>",
+    ]),
+  );
+  await page.keyboard.type("5 km");
+  await stored(page, TODAY, '<div>first</div><div data-section-type="run">+run</div><div>5 km</div>');
+});

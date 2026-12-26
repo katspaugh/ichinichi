@@ -5,7 +5,7 @@ import { xchacha20poly1305 } from "@noble/ciphers/chacha.js";
 import { randomBytes } from "@noble/ciphers/utils.js";
 import { Context, Effect, Layer, Schema } from "effect";
 import { Base64 } from "effect/encoding";
-import { lock } from "../../platform/locks";
+import { lock, tryLock } from "../../platform/locks";
 import { keepSetting, readSetting, settingsWith, writeSetting } from "../../platform/storage";
 import { Notices } from "../notices";
 import type { Blocks } from "./entries";
@@ -68,45 +68,22 @@ export class LastWords extends Context.Service<
       const journal = yield* Journal;
       const crypto = yield* JournalCrypto;
       const notices = yield* Notices;
-      const recordId = yield* crypto.recordIdFor("last-words");
-      // The id differs between journals, and their words must not mix.
-      const prefix = `${PREFIX}${recordId}:`;
-      const own = prefix + (yield* crypto.randomId);
+      const recordId = yield* crypto.recordIdFor(NAME);
+      const own = prefixOf(recordId) + (yield* crypto.randomId);
       const key = randomBytes(32);
       const secret = yield* crypto.seal(recordId, Base64.encode(key));
-
-      const restore = Effect.fnUntraced(function* ({ day, blocks, base, sent }: Unsaved) {
-        const current = yield* journal.read(day);
-        // The save that was running got there, so the text continues from it.
-        const isStored = current !== null && sent !== null && same(current.blocks, sent);
-        yield* journal.write(day, { blocks }, isStored ? current : base);
-      });
-
-      const restoreAll = Effect.fnUntraced(function* (item: string) {
-        const text = readSetting(item);
-        // Another tab was faster.
-        if (text === null) return;
-        for (const words of yield* open(crypto, recordId, item, text)) yield* restore(words);
-        writeSetting(item, null);
-      });
 
       // Held as long as this page lives, so that no other tab takes its words.
       yield* Effect.acquireRelease(lock(own), (release) => Effect.sync(release)).pipe(
         Effect.forkScoped({ startImmediately: true }),
       );
-      yield* Effect.forEach(
-        settingsWith(prefix),
-        (item) =>
-          Effect.acquireUseRelease(
-            lock(item),
-            () => restoreAll(item),
-            (release) => Effect.sync(release),
-          ).pipe(
-            // They stay on the device: after an update they may be readable.
-            Effect.catch((error) => notices.send({ _tag: "Problem", error })),
-          ),
-        { concurrency: "unbounded", discard: true },
-      ).pipe(Effect.forkScoped);
+      // They stay on the device if it fails: after an update they may be readable.
+      yield* restoreAll(journal, crypto, lock).pipe(
+        Effect.flatMap((problems) =>
+          Effect.forEach(problems, (error) => notices.send({ _tag: "Problem", error })),
+        ),
+        Effect.forkScoped,
+      );
 
       return LastWords.of({
         keep: (unsaved) => {
@@ -128,7 +105,7 @@ export class LastWords extends Context.Service<
 const bind = (item: string) => new TextEncoder().encode(item);
 
 const open = Effect.fnUntraced(function* (
-  crypto: JournalCrypto["Service"],
+  crypto: Crypto,
   recordId: RecordId,
   item: string,
   text: string,
@@ -149,3 +126,59 @@ const open = Effect.fnUntraced(function* (
   });
   return yield* Schema.decodeUnknownEffect(Words)(words).pipe(malformed);
 });
+
+type Crypto = JournalCrypto["Service"];
+type TakeLock = (name: string) => Effect.Effect<(() => void) | null>;
+
+const NAME = "last-words";
+/** The id differs between journals, and their words must not mix. */
+const prefixOf = (recordId: RecordId) => `${PREFIX}${recordId}:`;
+
+const restore = Effect.fnUntraced(function* (
+  journal: Journal["Service"],
+  { day, blocks, base, sent }: Unsaved,
+) {
+  const current = yield* journal.read(day);
+  // The save that was running got there, so the text continues from it.
+  const isStored = current !== null && sent !== null && same(current.blocks, sent);
+  yield* journal.write(day, { blocks }, isStored ? current : base);
+});
+
+/** Stores what closed pages have left for a journal. Returns what went wrong. */
+const restoreAll = Effect.fnUntraced(function* (
+  journal: Journal["Service"],
+  crypto: Crypto,
+  takeLock: TakeLock,
+) {
+  const recordId = yield* crypto.recordIdFor(NAME);
+  const restoreItem = Effect.fnUntraced(function* (item: string) {
+    const text = readSetting(item);
+    // Another tab was faster.
+    if (text === null) return;
+    const words = yield* open(crypto, recordId, item, text);
+    yield* Effect.forEach(words, (unsaved) => restore(journal, unsaved), { discard: true });
+    writeSetting(item, null);
+  });
+  const problems = yield* Effect.forEach(
+    settingsWith(prefixOf(recordId)),
+    (item) =>
+      Effect.acquireUseRelease(
+        takeLock(item),
+        (release) => (release ? restoreItem(item) : Effect.void),
+        (release) => Effect.sync(() => release?.()),
+      ).pipe(
+        Effect.as([]),
+        Effect.catch((error) => Effect.succeed([error])),
+      ),
+    { concurrency: "unbounded" },
+  );
+  return problems.flat();
+});
+
+/**
+ * Stores what closed pages have left for a journal that is not the open one, and
+ * returns what went wrong. What could not be stored stays on the device, and so
+ * do the words of a page that is still open. It does not wait for that page.
+ */
+export const restoreLastWords = (journal: Journal["Service"], crypto: Crypto) =>
+  restoreAll(journal, crypto, tryLock);
