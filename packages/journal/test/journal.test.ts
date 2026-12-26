@@ -90,6 +90,27 @@ describe("one device", () => {
     expect(yield* phone.journal.days).toEqual([]);
   }));
 
+  test("can restore a deleted note, also on another device", Effect.fnUntraced(function* ({ phone, laptop, settle }) {
+    yield* phone.type("hello");
+    expect(yield* phone.journal.removed(today)).toBeNull();
+    yield* phone.type("");
+    yield* settle;
+    const text = yield* laptop.journal.removed(today);
+    expect(text).toEqual(["hello"]);
+    yield* laptop.type(...(text ?? []));
+    yield* settle;
+    expect(yield* phone.blocks).toEqual(["hello"]);
+    expect(yield* phone.journal.removed(today)).toBeNull();
+  }));
+
+  test("returns every note for search, but not deleted ones", Effect.fnUntraced(function* ({ phone }) {
+    const yesterday = parseDay("25-12-2026") as Day;
+    yield* phone.type("today");
+    yield* phone.journal.write(yesterday, { blocks: ["gone"] }, null);
+    yield* phone.journal.write(yesterday, { blocks: [] }, yield* phone.journal.read(yesterday));
+    expect((yield* phone.journal.notes).map((note) => note.blocks)).toEqual([["today"]]);
+  }));
+
   test("keeps weather when only the text changes, and clears it when asked", Effect.fnUntraced(function* ({ phone: { journal } }) {
     const first = yield* journal.write(today, { blocks: ["a"], weather: sun }, null);
     const second = yield* journal.write(today, { blocks: ["b"] }, first);
