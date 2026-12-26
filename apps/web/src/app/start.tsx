@@ -2,32 +2,14 @@ import type { StoreError } from "@ichinichi/contracts";
 import { Cause, Exit, ManagedRuntime } from "effect";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { AppRuntime } from "../platform/runtime";
-import { Button } from "../ui/Button";
+import { AppRuntime } from "../platform/AppRuntime";
 import { ErrorBoundary } from "../ui/ErrorBoundary";
-import styles from "../ui/ErrorBoundary.module.css";
 import type { Feature } from "../ui/feature";
-import { explain } from "../ui/problems";
 import "../styles/theme.css";
 import "../styles/reset.css";
 import { App } from "./App";
+import { CannotStart } from "./CannotStart";
 import { mainLayer, type MainServices, type StorageLayer } from "./layer";
-
-function CannotStart({ error }: { readonly error: StoreError | { readonly _tag: "Crashed" } }) {
-  return (
-    <div className={styles.container}>
-      <div className={styles.boundary} role="alert">
-        <div className={styles.title}>Ichinichi cannot start</div>
-        <div className={styles.description}>{explain(error)}</div>
-        <div className={styles.actions}>
-          <Button variant="primary" onClick={() => window.location.reload()}>
-            Reload
-          </Button>
-        </div>
-      </div>
-    </div>
-  );
-}
 
 /** Starts the app in `element`. Notes are kept in `storage`. */
 export async function start(

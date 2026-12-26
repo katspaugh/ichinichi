@@ -3,8 +3,9 @@
 Taken from the current app's code and tests (`src/`, `tests/`) at `3504b01`, not
 from `docs/app-spec.md`. This is the checklist for the rewrite.
 
-- `[x]` covered by this task (Task 4 of the rewrite plan)
-- `[ ]` left for a later task, named in brackets
+- `[x]` works in the new app and is covered by its tests
+- `[ ]` not there yet; the brackets name the task of the rewrite plan that adds it.
+  "4b" is the second part of Task 4, which comes in its own pull request
 - **Differs** marks a deliberate change, with the reason
 
 ## Days and editing rules
@@ -39,7 +40,7 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
 - [x] Clearing a note removes its dot. *(Broken today: `tests/note-editing.spec.ts`
       expects this to fail.)*
 - [ ] Coloured dots for pinned habits. [Task 7]
-- [ ] Calendar drawn into the HTML at build time, before scripts load. [Task 8]
+- [ ] Calendar drawn into the HTML at build time, before scripts load. [Task 9]
 
 ## Addresses and navigation
 
@@ -53,7 +54,7 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
 - [x] The logo returns from a day to its year.
 - [x] Left and right arrow keys, and the arrow buttons, move between days that have
       a note, plus today. The keys do nothing while text is being edited.
-- [x] On touch screens, pulling past the top or bottom of a day does the same.
+- [ ] On touch screens, pulling past the top or bottom of a day does the same. [Task 4b]
 - [x] A month sidebar beside the day: other months (this month leads to today,
       others to their latest note), back to the year, and collapse, which is
       remembered.
@@ -87,21 +88,21 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
       entry is finished. Then the day becomes free-form, like any yesterday.
 - [x] **Differs:** Escape leaves an entry and keeps its text. Today it leaves the text
       on screen but does not save it.
-- [ ] Deleted notes with a Restore button. The new journal keeps no text for a
-      deleted note, so this needs a decision first. [Later]
+- [ ] Deleted notes with a Restore button. [Task 4b, with `Journal.removed`]
 
 ## Editor
 
-- [x] Cmd/Ctrl with B, I, U; with Shift+X strikethrough; with Shift+M inline code.
+- [x] Cmd/Ctrl with B, I, U.
+- [ ] Cmd/Ctrl with Shift+X for strikethrough, with Shift+M for inline code. [Task 4b]
 - [x] Shift+Enter makes a line break.
-- [x] An address becomes a link once a space or Enter follows it, and the caret stays
+- [ ] An address becomes a link once a space or Enter follows it, and the caret stays
       where it was. Links open in a new tab. Known sites get a small icon that is
-      built in, not fetched.
-- [x] A line `+name` followed by Enter becomes a coloured section header with a new
-      line under it. The colour depends only on the name.
-- [x] This also works in the first entry of an empty day. *(Broken today:
-      `tests/section-transform.spec.ts`.)*
-- [x] In free-form text, a header that no longer reads `+name` becomes plain again.
+      built in, not fetched. [Task 4b]
+- [ ] A line `+name` followed by Enter becomes a coloured section header with a new
+      line under it. The colour depends only on the name. [Task 4b]
+- [ ] This also works in the first entry of an empty day. *(Broken today:
+      `tests/section-transform.spec.ts`.)* [Task 4b]
+- [ ] In free-form text, a header that no longer reads `+name` becomes plain again. [Task 4b]
 - [x] A change from elsewhere is applied around the caret.
 - [x] **Differs:** it is applied while typing too, and both texts are kept. Today it is
       ignored for two seconds and then overwritten.
@@ -110,29 +111,30 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
 
 ## Images
 
-- [x] Added by the toolbar button, by pasting, or by dropping a file.
-- [x] An image above 2 MB is scaled to at most 3000 px and compressed: PNG if it has
-      transparency, else JPEG.
-- [x] Width and height are stored, so text does not jump while an image loads.
-- [x] An image that cannot be read shows "Failed to load image".
-- [x] Opening the phone's camera or picker does not disturb the entry being written.
-- [x] **Differs:** an image appears on its own line after the caret's line once it is
+- [ ] Added by the toolbar button, by pasting, or by dropping a file. [Task 4b]
+- [ ] An image above 2 MB is scaled to at most 3000 px and compressed: PNG if it has
+      transparency, else JPEG. [Task 4b]
+- [ ] Width and height are stored, so text does not jump while an image loads. [Task 4b]
+- [ ] An image that cannot be read shows "Failed to load image". [Task 4b]
+- [ ] Opening the phone's camera or picker does not disturb the entry being written. [Task 4b]
+- [ ] **Differs:** an image appears on its own line after the caret's line once it is
       safely stored. There is no placeholder, so closing the browser halfway leaves
-      no broken image in the note.
-- [x] **Differs:** formats that can carry scripts, such as SVG, are converted to PNG.
+      no broken image in the note. [Task 4b]
+- [ ] **Differs:** formats that can carry scripts, such as SVG, are converted to PNG. [Task 4b]
 - [ ] A line that shows where a dragged image will land. [Later]
-- [ ] Photos shared from other apps on the phone. [Task 7, with the PWA]
+- [ ] Photos shared from other apps on the phone. [Task 9, with the PWA]
 
 ## Saving
 
 - [x] There is no save button for the note. **Differs:** a save starts at once, not
       after half a second. One save runs at a time, and later typing goes into the next.
 - [x] Leaving a day or hiding the page does not lose the last words.
+- [x] **Differs:** if the page is closed within the few milliseconds that storing takes,
+      the browser asks first. Phones do not ask, so there the last letters can be lost.
 - [x] Editing text keeps the day's weather. *(Listed as a bug by the revamp stream.)*
 - [x] A note that cannot be read says so, cannot be overwritten, and is tried again when
       it changes. *(Rows that cannot be decrypted are skipped for good today.)*
-- [x] **Differs:** a save that fails says so and keeps the text on screen, is retried, and
-      warns before the page is closed. Today the failure is not shown on today's page.
+- [x] **Differs:** a save that fails says so, keeps the text on screen and is retried. Today the failure is not shown on today's page.
 - [x] **Differs:** if two devices changed the same place, both versions stay and the app
       says so.
 
@@ -142,17 +144,19 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
 - [x] Settings slide in from the menu button and close with Escape, the cross, or a
       click outside.
 - [x] Week start, privacy policy, about, and the version, which links to its commit.
+      **Differs:** privacy policy and about open the website instead of a dialog.
 - [x] The first visit without parameters shows an introduction once. It fills the
       screen on phones.
-- [x] The shell never scrolls. On phones it stays in place above the keyboard.
+- [ ] The introduction's small preview of a calendar and a note. [Task 4b]
+- [x] The shell never scrolls.
+- [ ] On iPhones it stays in place above the keyboard. [Task 4b]
 - [x] A crash in one part shows a message there, with a way to try again.
 - [x] Preferences keep their current names in `localStorage`. They hold no note text.
-- [ ] Weather, location and temperature unit. [Task 7]
+- [ ] Weather, location and temperature unit. [Task 8]
 - [ ] Pinned habits, streaks and habit chips. [Task 7]
 - [ ] Search (Cmd/Ctrl+K), tags and on-device auto tags. [Task 7]
-- [ ] Export as Markdown. [Later; not in the plan yet]
-- [ ] Update prompt, offline installation, share target. [Task 7; the plan names only
-      Tauri]
+- [ ] Export as Markdown. [Task 8]
+- [ ] Update prompt, offline installation, share target. [Task 9]
 - [ ] Debug mode and the key inspector. [Not planned]
 
 ## Account and sync

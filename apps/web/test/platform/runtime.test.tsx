@@ -3,7 +3,8 @@ import { spawn, type Actor, type Machine } from "@ichinichi/machine";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { Context, Effect, Layer, ManagedRuntime } from "effect";
 import { afterEach, expect, it } from "vitest";
-import { AppRuntime, useActor, useService } from "../../src/platform/runtime";
+import { AppRuntime } from "../../src/platform/AppRuntime";
+import { useActor, useService } from "../../src/platform/runtime";
 
 class Counter extends Context.Service<Counter, Actor<number, "Up">>()("test/Counter") {}
 const machine: Machine<number, "Up", never> = {

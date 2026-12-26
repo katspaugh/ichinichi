@@ -14,8 +14,10 @@ import header from "./Header.module.css";
 
 type Features = ReadonlyArray<Feature>;
 
-/** Dots of all features. The list of features never changes, so the hooks keep their order. */
+/** Dots of all features. */
 function useMarksOf(features: Features): MarksFor {
+  // The list of features never changes, so the hooks keep their order.
+  // eslint-disable-next-line react-hooks/rules-of-hooks
   const sources = features.flatMap(({ useMarks }) => (useMarks ? [useMarks()] : []));
   return (day, types) => sources.flatMap((marksFor) => marksFor(day, types));
 }

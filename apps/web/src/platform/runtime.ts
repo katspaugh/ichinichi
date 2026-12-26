@@ -2,20 +2,10 @@ import { useAtomValue } from "@effect/atom-react";
 import type { Actor } from "@ichinichi/machine";
 import { Context as Services, Effect, type SubscriptionRef } from "effect";
 import { Atom } from "effect/reactivity";
-import { createContext, useCallback, useContext, type ReactNode } from "react";
+import { createContext, useCallback, useContext } from "react";
 
-const Current = createContext<Services.Context<never> | null>(null);
-
-/** Gives components the services of the app's one runtime. */
-export function AppRuntime({
-  services,
-  children,
-}: {
-  readonly services: Services.Context<never>;
-  readonly children: ReactNode;
-}) {
-  return <Current value={services}>{children}</Current>;
-}
+/** The services of the running app. Set by `AppRuntime`. */
+export const Current = createContext<Services.Context<never> | null>(null);
 
 /** A service from the runtime. Throws if no layer provides it. */
 export function useService<Id, Service>(key: Services.Key<Id, Service>): Service {

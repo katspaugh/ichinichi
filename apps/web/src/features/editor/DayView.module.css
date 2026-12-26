@@ -96,6 +96,17 @@
   }
 }
 
+/* Desktop: the date stands in the row of the app's header. */
+@media (min-width: 769px) {
+  .header {
+    position: fixed;
+    top: var(--spacing-md);
+    left: calc(var(--spacing-md) + var(--sidebar-width, 30%) + var(--spacing-md) + var(--editor-h-padding, var(--spacing-xl)));
+    margin: 3px var(--header-margin, 0) 0;
+    z-index: 5;
+  }
+}
+
 @media (min-width: 769px) and (max-width: 930px) {
   .header {
     left: 160px;

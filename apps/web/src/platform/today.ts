@@ -43,8 +43,8 @@ export class Today extends Context.Service<
 
   /** Only real changes, without the day it is now. */
   static readonly changes = Stream.unwrap(
-    Today.use(({ day }) =>
-      Effect.succeed(SubscriptionRef.changes(day).pipe(Stream.changes, Stream.drop(1))),
+    Effect.map(Today, ({ day }) =>
+      SubscriptionRef.changes(day).pipe(Stream.changes, Stream.drop(1)),
     ),
   );
 }

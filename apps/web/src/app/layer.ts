@@ -1,6 +1,6 @@
 import type { JournalCrypto, RecordStore, StoreError } from "@ichinichi/contracts";
 import { Journal, layer as journalLayer } from "@ichinichi/journal";
-import { Layer } from "effect";
+import { Effect, Layer } from "effect";
 import { Calendar } from "../features/calendar";
 import { Editors } from "../features/editor";
 import { Navigation } from "../features/navigation";
@@ -16,7 +16,7 @@ export type Storage = RecordStore | JournalCrypto;
 export function appLayer(features: ReadonlyArray<Feature>) {
   const extra = features.flatMap(({ layer }) => (layer ? [layer] : []));
   // Runs last, when everyone who listens to the journal has subscribed.
-  const absorb = Layer.effectDiscard(Journal.use(({ absorb }) => absorb));
+  const absorb = Layer.effectDiscard(Effect.flatMap(Journal, (journal) => journal.absorb));
   return absorb.pipe(
     Layer.provideMerge(Layer.mergeAll(Calendar.layer, Editors.layer, Preferences.layer, ...extra)),
     Layer.provideMerge(Layer.mergeAll(Navigation.layer, Notices.layer)),

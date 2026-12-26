@@ -17,6 +17,7 @@
   -webkit-backdrop-filter: var(--glass-blur);
   box-shadow: var(--glass-shadow), var(--glass-highlight);
   pointer-events: auto;
+  outline: none;
 }
 
 .card[data-max-width="sm"] {

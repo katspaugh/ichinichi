@@ -49,22 +49,20 @@ export function useConnection<E extends HTMLElement, Value>(
   value: Value,
 ) {
   const connection = useRef<Connection<Value> | null>(null);
-  const [first, current] = [useRef(connect), useRef(value)];
+  const latestConnect = useRef(connect);
+  const latestValue = useRef(value);
   useLayoutEffect(() => {
-    first.current = connect;
-    current.current = value;
+    latestConnect.current = connect;
+    latestValue.current = value;
     connection.current?.show(value);
   });
-  return useCallback(
-    (element: E) => {
-      const made = first.current(element);
-      connection.current = made;
-      made.show(current.current);
-      return () => {
-        connection.current = null;
-        made.disconnect();
-      };
-    },
-    [first, current],
-  );
+  return useCallback((element: E) => {
+    const made = latestConnect.current(element);
+    connection.current = made;
+    made.show(latestValue.current);
+    return () => {
+      connection.current = null;
+      made.disconnect();
+    };
+  }, []);
 }
