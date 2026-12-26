@@ -38,7 +38,7 @@ export class StoreOutdated extends Schema.TaggedError<StoreOutdated>()("StoreOut
 /** Another tab still runs an older app version. The user must close it first. */
 export class StoreBlocked extends Schema.TaggedError<StoreBlocked>()("StoreBlocked", {}) {}
 
-/** Something stored cannot be understood. It is kept as it is, never written over. */
+/** Something stored cannot be understood. It is kept, never written over. */
 export class StoreDamaged extends Schema.TaggedError<StoreDamaged>()("StoreDamaged", {
   /** The record, blob or value concerned. */
   id: Schema.String,
@@ -84,7 +84,8 @@ export class RecordStore extends Context.Service<
      * Record server versions as `incoming` and, in the same step, move the cursor.
      * Never touches `local`. Versions no newer than `base` or `incoming` are ignored.
      * A version identical to `inFlight` or `local` is our own write coming back: it
-     * becomes `base` directly. Any other version clears `inFlight`.
+     * becomes `base` directly. Any other version clears `inFlight`. A damaged record
+     * is set aside, not deleted, and starts over from the server's version.
      */
     receive(records: ReadonlyArray<ServerRecord>, cursor?: string): Effect.Effect<void, StoreError>;
 
