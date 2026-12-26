@@ -12,6 +12,7 @@
     "effect": "4.2.2"
   },
   "devDependencies": {
+    "@ichinichi/sync": "workspace:*",
     "@ichinichi/testing": "workspace:*"
   }
 }

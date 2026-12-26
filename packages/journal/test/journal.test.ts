@@ -1,20 +1,44 @@
 import { Context, Effect, Fiber, Layer, Stream, type Scope } from "effect";
-import { JournalCrypto, JournalId, KeyId, RecordStore } from "@ichinichi/contracts";
+import {
+  BlobStore,
+  JournalCrypto,
+  JournalId,
+  KeyId,
+  RecordStore,
+  RemoteJournal,
+  type SyncPermit,
+} from "@ichinichi/contracts";
 import { encodeNote, parseDay, type Day, type Note, type Weather } from "@ichinichi/core";
 import {
   FakeCrypto,
   makeMemoryServer,
   MemoryRecordStore,
   runTest,
-  syncOnce,
   type MemoryServer,
 } from "@ichinichi/testing";
+import { layer as syncLayer, SyncEngine, unsharedLock } from "@ichinichi/sync";
 import { describe, expect, it } from "vitest";
 import { Journal, layer, type JournalEvent } from "../src/index";
 
 const today = parseDay("26-12-2026") as Day;
 const journalId = JournalId.make("journal");
 const sun: Weather = { icon: "sun", temperatureHigh: 4, temperatureLow: -2, unit: "C", city: "Berlin" };
+
+/** Runs the sync engine until it has nothing left to do, then stops it. */
+const syncOnce = (store: RecordStore["Service"], server: MemoryServer) =>
+  SyncEngine.use((engine) => engine.syncNow).pipe(
+    Effect.provide(
+      // Only crypto may create a permit. This pretends the recovery key was confirmed.
+      syncLayer({ journalId } as SyncPermit).pipe(
+        Layer.provide([
+          Layer.succeed(RecordStore, store),
+          Layer.succeed(RemoteJournal, server.remote),
+          Layer.mock(BlobStore, { listPending: Effect.succeed([]) }),
+          unsharedLock,
+        ]),
+      ),
+    ),
+  );
 
 const makeDevice = Effect.fnUntraced(function* (server: MemoryServer) {
   const services = yield* Layer.build(
@@ -41,7 +65,7 @@ const makeDevice = Effect.fnUntraced(function* (server: MemoryServer) {
         record ? Effect.succeed(record) : Effect.die("no record"),
       ),
     ),
-    sync: Effect.andThen(syncOnce(store, server.remote, journalId), journal.absorb),
+    sync: Effect.andThen(syncOnce(store, server), journal.absorb),
   };
 });
 type Device = Effect.Success<ReturnType<typeof makeDevice>>;
@@ -204,6 +228,36 @@ describe("two devices", () => {
     expect(yield* laptop.blocks).toEqual(["offline"]);
   }));
 });
+
+it("reports damaged records instead of letting their days vanish", () =>
+  runTest(
+    Effect.gen(function* () {
+      const services = yield* Layer.build(
+        Layer.mergeAll(MemoryRecordStore.layer, FakeCrypto.layer()),
+      );
+      const store = Context.get(services, RecordStore);
+      const withDamage = Layer.succeed(RecordStore, {
+        ...store,
+        damaged: Effect.succeed(["damaged-row"]),
+      });
+      const journal = Context.get(
+        yield* Layer.build(
+          layer.pipe(Layer.provide(Layer.merge(Layer.succeedContext(services), withDamage))),
+        ),
+        Journal,
+      );
+      const told = yield* journal.events.pipe(
+        Stream.filter((event) => event._tag === "Problem"),
+        Stream.runHead,
+        Effect.forkChild({ startImmediately: true }),
+      );
+      yield* journal.write(today, { blocks: ["healthy"] }, null);
+      expect(yield* journal.days).toHaveLength(1);
+      expect(yield* Fiber.join(told)).toMatchObject({
+        value: { error: { _tag: "StoreDamaged", id: "damaged-row" } },
+      });
+    }),
+  ));
 
 it("reports a merge that was left over from the last run", () =>
   runTest(

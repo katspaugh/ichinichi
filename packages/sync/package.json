@@ -1,0 +1,19 @@
+{
+  "name": "@ichinichi/sync",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@ichinichi/contracts": "workspace:*",
+    "@ichinichi/machine": "workspace:*",
+    "effect": "4.2.2"
+  },
+  "devDependencies": {
+    "@ichinichi/core": "workspace:*",
+    "@ichinichi/journal": "workspace:*",
+    "@ichinichi/testing": "workspace:*"
+  }
+}
