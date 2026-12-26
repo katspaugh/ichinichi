@@ -52,7 +52,6 @@ function stateForDate(date: string): NoteRepoState {
     noteDates: new Set<string>(),
     noteSections: new Map<string, string[]>(),
     isSoftDeleted: false,
-    repositoryVersion: 0,
     emptyNoteDate: null,
   } as unknown as NoteRepoState;
   return noteRepoReducer(base, makeInputsAction({ date }));

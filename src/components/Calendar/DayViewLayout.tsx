@@ -41,7 +41,6 @@ interface DayViewLayoutProps {
   isSaving: boolean;
   isDecrypting: boolean;
   isContentReady: boolean;
-  isOfflineStub: boolean;
   isSoftDeleted?: boolean;
   onRestore?: () => void;
   noteError?: { type: string; message: string } | null;
@@ -70,7 +69,6 @@ export function DayViewLayout({
   isSaving,
   isDecrypting,
   isContentReady,
-  isOfflineStub,
   isSoftDeleted,
   onRestore,
   noteError,
@@ -88,7 +86,7 @@ export function DayViewLayout({
   const showLog =
     !!selectedDate &&
     !isSoftDeleted &&
-    (selectedIsToday || (!selectedCanEdit && !isOfflineStub && !noteError));
+    (selectedIsToday || (!selectedCanEdit && !noteError));
 
   useOverscrollNavigation(editorPaneEl, {
     onOverscrollUp: canNavigatePrev ? onNavigatePrev : undefined,
@@ -212,7 +210,6 @@ export function DayViewLayout({
                 isSaving={isSaving}
                 isDecrypting={isDecrypting}
                 isContentReady={isContentReady}
-                isOfflineStub={isOfflineStub}
                 isSoftDeleted={isSoftDeleted}
                 onRestore={onRestore}
                 error={noteError}

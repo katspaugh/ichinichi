@@ -100,6 +100,13 @@ export class RecordStore extends Context.Service<
     startPush(recordId: RecordId): Effect.Effect<PushJob | null, StoreError>;
 
     /**
+     * The server refused `envelope`, so the next push sends what is `local` by then.
+     * Does nothing if another version is `inFlight`, and is not announced in `changes`.
+     * Not for a missing answer: that version may have arrived.
+     */
+    abandonPush(recordId: RecordId, envelope: Envelope): Effect.Effect<void, StoreError>;
+
+    /**
      * The server accepted `pushed`. It becomes `base` and clears `inFlight`; `local`
      * stays as it is, so an edit made during the push remains pending. Drops an
      * `incoming` that is not newer.

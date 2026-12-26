@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import type { DragEvent } from "react";
 import { formatDateDisplay, getTodayString, isToday } from "../../utils/date";
 import { canEditNote } from "../../utils/noteRules";
@@ -12,9 +12,7 @@ import { useDropIndicator } from "./useDropIndicator";
 import { useShareTarget } from "../../hooks/useShareTarget";
 import { useWeatherContext } from "../../contexts/weatherContext";
 import { useNoteRepositoryContext } from "../../contexts/noteRepositoryContext";
-import type { SavedWeather } from "../../types";
 import type { DailyWeatherData } from "../../domain/weather/WeatherRepository";
-import { useDebugNoteKeyId } from "../../hooks/useDebugNoteKeyId";
 
 interface NoteEditorProps {
   date: string;
@@ -25,7 +23,6 @@ interface NoteEditorProps {
   isSaving: boolean;
   isDecrypting?: boolean;
   isContentReady: boolean;
-  isOfflineStub?: boolean;
   isSoftDeleted?: boolean;
   onRestore?: () => void;
   error?: { type: string; message: string } | null;
@@ -37,7 +34,6 @@ export function NoteEditor({
   onChange,
   isDecrypting = false,
   isContentReady,
-  isOfflineStub = false,
   isSoftDeleted = false,
   onRestore,
   error,
@@ -45,7 +41,6 @@ export function NoteEditor({
   // Stored weather + backfill latch from note document via RxDB
   const {
     weather: storedWeather,
-    setWeather: setNoteWeather,
     emptyNoteDate,
   } = useNoteRepositoryContext();
 
@@ -66,12 +61,9 @@ export function NoteEditor({
   const placeholderText = getPlaceholderText({
     isContentReady,
     isDecrypting,
-    isOfflineStub,
     isEditable,
     date,
   });
-
-  const debugKeyId = useDebugNoteKeyId(date, isContentReady);
 
   const { navigateToDate } = useRoutingContext();
   const handleJumpToToday = useCallback(() => {
@@ -82,19 +74,7 @@ export function NoteEditor({
   const weather = useWeatherContext();
   const { state: weatherState } = weather;
 
-  // Push live weather into note for today's notes so it gets persisted
   const liveWeather = weatherState.dailyWeather;
-  useEffect(() => {
-    if (!isToday(date) || !weatherState.showWeather || !liveWeather) return;
-    const saved: SavedWeather = {
-      icon: liveWeather.icon,
-      temperatureHigh: liveWeather.temperatureHigh,
-      temperatureLow: liveWeather.temperatureLow,
-      unit: liveWeather.unit,
-      city: liveWeather.city,
-    };
-    setNoteWeather(saved);
-  }, [date, liveWeather, weatherState.showWeather, setNoteWeather]);
 
   // Display: live weather for today, stored weather for past notes
   const displayWeather: DailyWeatherData | null = useMemo(() => {
@@ -192,7 +172,6 @@ export function NoteEditor({
       dropIndicatorPosition={indicatorPosition}
       footer={null}
       weatherLabel={weatherLabel}
-      debugKeyId={debugKeyId}
     />
   );
 }
