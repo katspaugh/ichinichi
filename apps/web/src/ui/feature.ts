@@ -3,6 +3,8 @@ import type { Day, Note } from "@ichinichi/core";
 import type { Journal } from "@ichinichi/journal";
 import type { Layer } from "effect";
 import type { ComponentType } from "react";
+import type { ActiveJournal, DeviceJournals } from "../features/account/journals";
+import type { DeviceRegistry } from "../features/account/registry";
 import type { Navigation } from "../features/navigation";
 import type { Notices } from "../features/notices";
 import type { RemoteImages } from "../platform/remoteImages";
@@ -31,6 +33,9 @@ export type AppServices =
   | RecordStore
   | BlobStore
   | JournalCrypto
+  | ActiveJournal
+  | DeviceJournals
+  | DeviceRegistry
   | RemoteImages
   | Today
   | Navigation

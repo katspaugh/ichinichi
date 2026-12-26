@@ -5,7 +5,7 @@ import { makeMemoryServer, MemoryRecordStore, syncOnce } from "@ichinichi/testin
 import { Effect, Layer, ManagedRuntime, Stream } from "effect";
 import { features } from "../../src/app/features";
 import { start } from "../../src/app/start";
-import { openStorage } from "../../src/app/storage";
+import { storage as realStorage } from "../../src/app/storage";
 
 declare global {
   interface Window {
@@ -41,7 +41,7 @@ const storage = Layer.effect(
       changes: Stream.filter(store.changes, () => !trouble.isDeaf),
     }),
   ),
-).pipe(Layer.provideMerge(openStorage("dev")));
+).pipe(Layer.provideMerge(realStorage));
 
 const element = document.getElementById("root") as HTMLElement;
 const runtime = await start(element, storage, features);
