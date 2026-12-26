@@ -11,20 +11,28 @@ test.describe('Note Editing', () => {
     const todayDate = helpers.getTodayDate();
     await helpers.openNote(todayDate);
 
-    await expect(getComposer(page)).toBeVisible();
+    const composer = getComposer(page);
+    await expect(composer).toBeVisible();
+    await expect(composer).toHaveAttribute('contenteditable', 'true');
 
     await helpers.addEntry('Hello, this is my daily note!');
     await helpers.waitForSave();
 
+    // Close and reopen to verify persistence
+    await helpers.closeNoteModal();
+    await helpers.openNote(todayDate);
+    await expect(getEntries(page).first()).toContainText('Hello, this is my daily note!');
+
     // Reload to verify the entry was stored, not just kept in memory
     await helpers.openNoteWithReload(todayDate);
-
     await expect(getEntries(page).first()).toContainText('Hello, this is my daily note!');
   });
 
-  // FIXME: emptied notes are no longer deleted since the RxDB migration (#68):
-  // nothing calls NoteRepository.delete, so the day keeps its "has note" mark.
-  test.fixme('empty note gets deleted', async ({ page, helpers }) => {
+  // Known bug, expected to fail: emptied notes are no longer deleted since the
+  // RxDB migration (#68). Nothing calls NoteRepository.delete, so the day keeps
+  // its "has note" mark. Remove test.fail() with the fix.
+  test('empty note gets deleted', async ({ page, helpers }) => {
+    test.fail();
     const todayDate = helpers.getTodayDate();
     await helpers.openNote(todayDate);
 

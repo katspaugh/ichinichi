@@ -3,7 +3,7 @@
  * These notes were seeded: Jan 1, 5, 10, 15 of last year
  */
 
-import { test, expect } from './fixtures';
+import { test, expect, getEntries } from './fixtures';
 
 // Cloud tests need extra time for PBKDF2 key derivation (especially webkit)
 test.setTimeout(180000);
@@ -68,7 +68,7 @@ test.describe('Cloud Notes', () => {
     await helpers.clickDay(1, SEED_MONTH_NAME);
 
     // Editor should appear with content
-    const editor = page.locator('[data-note-editor="content"]');
+    const editor = getEntries(page).first();
     await expect(editor).toBeVisible({ timeout: 10000 });
 
     // Should have content (not empty)
@@ -82,7 +82,7 @@ test.describe('Cloud Notes', () => {
     await helpers.clickDay(1, SEED_MONTH_NAME);
 
     // Editor should appear
-    const editor = page.locator('[data-note-editor="content"]');
+    const editor = getEntries(page).first();
     await expect(editor).toBeVisible({ timeout: 10000 });
 
     // Editor should be read-only (contenteditable=false)
@@ -94,7 +94,7 @@ test.describe('Cloud Notes', () => {
     await helpers.navigateToYear(SEED_YEAR);
     await helpers.clickDay(5, SEED_MONTH_NAME);
 
-    const editor = page.locator('[data-note-editor="content"]');
+    const editor = getEntries(page).first();
     await expect(editor).toBeVisible({ timeout: 10000 });
 
     // Should have navigation arrows

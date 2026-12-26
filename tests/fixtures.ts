@@ -363,16 +363,12 @@ export const test = base.extend<{ helpers: TestHelpers }>({
         if (month) {
           selector = `[role="button"][aria-label*="${month}"][aria-label*="${day},"]`;
         }
-        const editor = page.locator('[data-note-editor="content"]');
-        await expect
-          .poll(
-            async () => {
-              await page.locator(selector).first().click();
-              return editor.isVisible();
-            },
-            { timeout: 15000 }
-          )
-          .toBe(true);
+        // Editable and read-only days render different views, so wait for the
+        // URL rather than for one of them.
+        await expect(async () => {
+          await page.locator(selector).first().click();
+          await expect(page).toHaveURL(/[?&]date=/, { timeout: 1000 });
+        }).toPass({ timeout: 15000 });
       },
     };
 

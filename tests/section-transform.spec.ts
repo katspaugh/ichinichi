@@ -23,16 +23,18 @@ test.describe('Section transform (+typename)', () => {
     await expect(header).toHaveText('+trumpet');
   }
 
+  // Known bug, expected to fail: on an empty day the composer mounts after
+  // useSectionTransform's effect has run, so its beforeinput listener is never
+  // attached. Remove test.fail() with the fix.
   test('typing +trumpet and pressing Enter creates a section header', async ({ page, helpers }) => {
+    test.fail();
     await helpers.openNote(helpers.getTodayDate());
-    await helpers.addEntry('An earlier entry');
     await expectTrumpetHeader(page);
   });
 
-  // FIXME: on an empty day the composer mounts after useSectionTransform's
-  // effect has run, so its beforeinput listener is never attached.
-  test.fixme('creates a section header in the first entry of the day', async ({ page, helpers }) => {
+  test('creates a section header when the day already has an entry', async ({ page, helpers }) => {
     await helpers.openNote(helpers.getTodayDate());
+    await helpers.addEntry('An earlier entry');
     await expectTrumpetHeader(page);
   });
 });
