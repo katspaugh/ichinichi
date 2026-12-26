@@ -1,8 +1,8 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { findViolations, findWorkspaces, type Graph } from "../src/index";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -12,6 +12,7 @@ const graph: Graph = JSON.parse(
 
 function project(files: Record<string, string>): string {
   const dir = mkdtempSync(join(tmpdir(), "boundaries-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
   for (const [path, text] of Object.entries(files)) {
     mkdirSync(dirname(join(dir, path)), { recursive: true });
     writeFileSync(join(dir, path), text);
