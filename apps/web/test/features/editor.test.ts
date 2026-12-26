@@ -63,7 +63,7 @@ describe("opening a day", () => {
 
   it("does not let an unreadable note be overwritten, and reads it again when it changes", () => {
     const e = run();
-    e.send({ _tag: "ReadFailed", error: new UnknownKey({ keyId: "k" as KeyId }), epoch: 0 });
+    e.send({ _tag: "ReadFailed", error: new UnknownKey({ keyId: "k" as KeyId }) });
     expect(e.state()._tag).toBe("Unreadable");
     expect(e.type([], [p("over")])).toEqual([]);
     expect(e.send({ _tag: "Changed" })).toEqual([{ _tag: "Read", key: "read", epoch: 0 }]);
@@ -73,7 +73,7 @@ describe("opening a day", () => {
 
   it("can be asked to read again", () => {
     const e = run();
-    e.send({ _tag: "ReadFailed", error: new StoreFull(), epoch: 0 });
+    e.send({ _tag: "ReadFailed", error: new StoreFull() });
     expect(e.send({ _tag: "Retry" })).toHaveLength(1);
     expect(e.state()._tag).toBe("Loading");
   });
@@ -262,7 +262,7 @@ describe("a change from elsewhere", () => {
     const e = run();
     e.load(note([p("a")], 1));
     const before = e.state();
-    e.send({ _tag: "ReadFailed", error: new StoreFull(), epoch: 0 });
+    e.send({ _tag: "ReadFailed", error: new StoreFull() });
     expect(e.state()).toBe(before);
   });
 

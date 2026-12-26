@@ -1,9 +1,5 @@
-import { dayFromParts, dayParts, daysInMonth, type Day } from "@ichinichi/core";
-
-export const dateOf = (day: Day): Date => {
-  const { year, month, day: date } = dayParts(day);
-  return new Date(year, month - 1, date);
-};
+import { dayFromParts, daysInMonth, type Day } from "@ichinichi/core";
+import { dayName } from "../../ui/dates";
 
 /** Weeks of a month, with null before the first and after the last day. */
 export function weeksOf(year: number, month: number, weekStart: number): (Day | null)[][] {
@@ -25,16 +21,6 @@ export function weekdays(
     return { index, label: name.format(new Date(Date.UTC(1970, 0, 4 + index))) };
   });
 }
-
-const long = new Intl.DateTimeFormat("en-US", {
-  weekday: "long",
-  year: "numeric",
-  month: "long",
-  day: "numeric",
-});
-
-/** "Saturday, December 26, 2026" */
-export const dayName = (day: Day): string => long.format(dateOf(day));
 
 export function cellLabel(day: Day, hasNote: boolean, habits: ReadonlyArray<string>): string {
   return [

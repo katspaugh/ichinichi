@@ -27,7 +27,7 @@ it.each([
   ["script links", `<a href="javascript:alert(1)">x</a>`, `<a>x</a>`],
   ["styles", `<div style="position:fixed" class="x">a</div>`, `<div>a</div>`],
   ["style sheets", `<style>*{display:none}</style>`, ""],
-  ["pictures from elsewhere", `<img src="https://example.com/track.png">`, "<img>"],
+  ["pictures from elsewhere", `<img src="https://example.com/track.png">`, ""],
   ["vector images", `<svg><script>alert(1)</script></svg>`, ""],
   ["forms", `<form action="https://example.com"><input name="a">hi</form>`, "hi"],
 ])("drops %s", (_, html, expected) => {

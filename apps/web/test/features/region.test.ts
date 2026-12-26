@@ -117,6 +117,15 @@ describe("a change from elsewhere", () => {
   });
 });
 
+it("says when it is empty, for the placeholder", () => {
+  expect(element.hasAttribute("data-empty")).toBe(true);
+  region.show({ blocks: [p("a")], seen: 0 });
+  expect(element.hasAttribute("data-empty")).toBe(false);
+  element.innerHTML = "<div><br></div>";
+  element.dispatchEvent(new Event("input"));
+  expect(element.hasAttribute("data-empty")).toBe(true);
+});
+
 it("stops listening when it is disconnected", () => {
   const listener = vi.fn();
   const other = document.createElement("div");

@@ -1,0 +1,213 @@
+.layout {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
+}
+
+.sidebar {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow), var(--glass-highlight);
+  border-radius: var(--radius-lg);
+  padding: var(--spacing-lg);
+}
+
+.sidebarHeader {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+}
+
+.monthLabel {
+  flex: 1;
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-semibold);
+  text-align: center;
+  background: transparent;
+  border: none;
+  color: var(--color-text);
+  cursor: pointer;
+  padding: var(--spacing-xs) var(--spacing-sm);
+  border-radius: var(--radius-sm);
+  transition: background-color 0.2s;
+}
+
+.monthLabel:hover {
+  background-color: var(--color-surface-hover);
+}
+
+.sidebarNavButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: none;
+  background: transparent;
+  color: var(--color-text-muted);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition:
+    background-color var(--transition-fast),
+    color var(--transition-fast);
+}
+
+.sidebarNavButton:hover {
+  background-color: var(--color-surface-hover);
+  color: var(--color-text);
+}
+
+.sidebarNavIcon {
+  width: 18px;
+  height: 18px;
+}
+
+.monthGridWrap {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.monthNav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 var(--spacing-sm);
+}
+
+.editorPane {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow), var(--glass-highlight);
+  border-radius: var(--radius-lg);
+  padding: var(--spacing-lg) var(--spacing-xl);
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.expandButton {
+  display: none;
+}
+
+.emptyState {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.emptyText {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-base);
+}
+
+/* Mobile: contained scroll in editor pane */
+@media (max-width: 768px) {
+  .layout {
+    flex: 1;
+    gap: 0;
+  }
+
+  .sidebar {
+    display: none;
+  }
+
+  .expandButton {
+    display: none;
+  }
+
+  .editorPane {
+    flex: 1;
+    border: none;
+    border-radius: 0;
+    padding: var(--spacing-md);
+    padding-bottom: max(var(--spacing-md), var(--keyboard-inset-bottom, 0px));
+    overflow-y: auto;
+  }
+}
+
+/* Desktop: side-by-side layout */
+@media (min-width: 769px) {
+  .layout {
+    flex-direction: row;
+    --sidebar-width: 33%;
+    --header-margin: 0;
+    --editor-h-padding: var(--spacing-xl);
+  }
+
+  .layout[data-sidebar-collapsed] {
+    --sidebar-width: 0px;
+    --header-margin: auto;
+  }
+
+  .sidebar {
+    flex: 0 0 auto;
+    height: 100%;
+    width: 33%;
+    max-width: 480px;
+    min-width: 280px;
+    overflow: hidden;
+  }
+
+  .editorPane {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .layout[data-sidebar-collapsed] .editorPane {
+    align-items: center;
+  }
+
+  .expandButton {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: absolute;
+    left: var(--spacing-sm);
+    top: var(--spacing-sm);
+    width: 32px;
+    height: 32px;
+    border: none;
+    background: transparent;
+    color: var(--color-text-muted);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    transition:
+      background-color var(--transition-fast),
+      color var(--transition-fast);
+    z-index: 1;
+  }
+
+  .expandButton:hover {
+    background-color: var(--color-surface-hover);
+    color: var(--color-text);
+  }
+}
+
+/* Large desktop: better proportions */
+@media (min-width: 1200px) {
+  .layout {
+    --editor-h-padding: var(--spacing-2xl);
+  }
+
+  .monthGridWrap {
+    min-height: 440px;
+    max-height: 60vh;
+  }
+
+  .editorPane {
+    padding: var(--spacing-lg) var(--spacing-2xl);
+  }
+}

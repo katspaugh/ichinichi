@@ -1,0 +1,49 @@
+import type { JournalCrypto, RecordStore, StoreError } from "@ichinichi/contracts";
+import type { Day, Note } from "@ichinichi/core";
+import type { Journal } from "@ichinichi/journal";
+import type { Layer } from "effect";
+import type { ComponentType } from "react";
+import type { Navigation } from "../features/navigation";
+import type { Notices } from "../features/notices";
+import type { Today } from "../platform/today";
+
+/** A coloured dot on a day of the calendar. */
+export interface DayMark {
+  readonly label: string;
+  /** One of the eight colours of section headers. */
+  readonly hue: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
+}
+
+export type MarksFor = (day: Day, sectionTypes: ReadonlyArray<string>) => ReadonlyArray<DayMark>;
+
+export interface DayExtraProps {
+  readonly day: Day;
+  /** The stored note, or null while there is none. */
+  readonly note: Note | null;
+}
+
+/** Services that the app provides to a feature's layer. */
+export type AppServices = Journal | RecordStore | JournalCrypto | Today | Navigation | Notices;
+
+/**
+ * What a feature adds to the app. Everything is optional. Each part is drawn in
+ * its own error boundary, so a crash in one does not take the app down.
+ */
+export interface Feature {
+  /** Must be unique. */
+  readonly name: string;
+  /** The feature's services. Components reach them with `useService`. */
+  readonly layer?: Layer.Layer<never, StoreError, AppServices>;
+  /** Buttons at the right of the header. */
+  readonly HeaderAction?: ComponentType;
+  /** A section of the settings panel. */
+  readonly SettingsSection?: ComponentType;
+  /** A hook that returns the dots for a day. The calendar calls it on every draw. */
+  readonly useMarks?: () => MarksFor;
+  /** Beside the date of the open day. */
+  readonly DayHeader?: ComponentType<DayExtraProps>;
+  /** Under the box for a new entry, or under the text of an older day. */
+  readonly DayExtra?: ComponentType<DayExtraProps>;
+  /** Dialogs and messages above everything else. Always drawn, so it can be opened. */
+  readonly Overlay?: ComponentType;
+}

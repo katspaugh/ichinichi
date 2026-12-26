@@ -1,0 +1,34 @@
+import type { JournalCrypto, RecordStore, StoreError } from "@ichinichi/contracts";
+import { Journal, layer as journalLayer } from "@ichinichi/journal";
+import { Layer } from "effect";
+import { Calendar } from "../features/calendar";
+import { Editors } from "../features/editor";
+import { Navigation } from "../features/navigation";
+import { Notices } from "../features/notices";
+import { Preferences } from "../features/preferences";
+import { Today } from "../platform/today";
+import type { Feature } from "../ui/feature";
+
+/** Where sealed notes are kept, and what seals them. */
+export type Storage = RecordStore | JournalCrypto;
+
+/** Everything the app runs on, except where notes are stored. */
+export function appLayer(features: ReadonlyArray<Feature>) {
+  const extra = features.flatMap(({ layer }) => (layer ? [layer] : []));
+  // Runs last, when everyone who listens to the journal has subscribed.
+  const absorb = Layer.effectDiscard(Journal.use(({ absorb }) => absorb));
+  return absorb.pipe(
+    Layer.provideMerge(Layer.mergeAll(Calendar.layer, Editors.layer, Preferences.layer, ...extra)),
+    Layer.provideMerge(Layer.mergeAll(Navigation.layer, Notices.layer)),
+    Layer.provideMerge(Today.layer),
+    Layer.provideMerge(journalLayer),
+  );
+}
+
+export type StorageLayer = Layer.Layer<Storage, StoreError>;
+
+/** Builds the app's one runtime from these. */
+export const mainLayer = (storage: StorageLayer, features: ReadonlyArray<Feature>) =>
+  appLayer(features).pipe(Layer.provideMerge(storage));
+
+export type MainServices = Layer.Success<ReturnType<typeof mainLayer>>;

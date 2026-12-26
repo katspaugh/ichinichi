@@ -66,7 +66,7 @@ export type Region =
 
 export type EditorEvent =
   | { readonly _tag: "Read"; readonly note: Note | null; readonly epoch: number }
-  | { readonly _tag: "ReadFailed"; readonly error: EditorError; readonly epoch: number }
+  | { readonly _tag: "ReadFailed"; readonly error: EditorError }
   /** `before` is what the screen showed, which may be behind `text`. */
   | {
       readonly _tag: "Edited";

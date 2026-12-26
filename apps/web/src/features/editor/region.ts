@@ -1,3 +1,4 @@
+import { isBlank } from "@ichinichi/core";
 import type { Blocks } from "./entries";
 import { sanitize } from "./html";
 
@@ -123,6 +124,9 @@ export function connectRegion(element: HTMLElement, onEdit: (edit: RegionEdit) =
   const listeners = new AbortController();
   const { signal } = listeners;
 
+  // Lets the style sheet show the placeholder.
+  const markEmpty = () => element.toggleAttribute("data-empty", isBlank(shown));
+
   function update() {
     // Older than the page, or in the middle of a character: a later one will come.
     if (isComposing || latest.seen < sent || same(latest.blocks, shown)) return;
@@ -140,6 +144,7 @@ export function connectRegion(element: HTMLElement, onEdit: (edit: RegionEdit) =
       }),
     );
     shown = latest.blocks;
+    markEmpty();
     caret?.();
   }
 
@@ -149,9 +154,28 @@ export function connectRegion(element: HTMLElement, onEdit: (edit: RegionEdit) =
     sent = ++edits;
     onEdit({ before: shown, after, seq: sent });
     shown = after;
+    markEmpty();
   };
 
+  /** Pasted text is cleaned before it reaches the page. */
+  const paste = (event: ClipboardEvent) => {
+    const html = event.clipboardData?.getData("text/html");
+    if (!html && !event.clipboardData?.files.length) return;
+    event.preventDefault();
+    if (!html) return;
+    const box = document.createElement("div");
+    box.append(sanitize(html));
+    // The only way to insert that the browser can undo.
+    document.execCommand("insertHTML", false, box.innerHTML);
+  };
+  const drop = (event: DragEvent) => {
+    if (event.dataTransfer?.files.length) event.preventDefault();
+  };
+
+  markEmpty();
   element.addEventListener("input", edited, { signal });
+  element.addEventListener("paste", paste, { signal });
+  element.addEventListener("drop", drop, { signal });
   element.addEventListener("compositionstart", () => void (isComposing = true), { signal });
   element.addEventListener(
     "compositionend",

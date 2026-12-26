@@ -15,8 +15,12 @@ const allowed = {
 };
 
 /**
- * The only way HTML gets onto the page: stored, received or pasted. Images lose
- * their address, which is set only from this device's own store.
+ * The only way HTML gets onto the page: stored, received or pasted. Pictures are
+ * kept only if they are this journal's own, and never with an address: that is
+ * set from this device's store.
  */
-export const sanitize = (html: string): DocumentFragment =>
-  DOMPurify.sanitize(html, { ...allowed, RETURN_DOM_FRAGMENT: true });
+export function sanitize(html: string): DocumentFragment {
+  const clean = DOMPurify.sanitize(html, { ...allowed, RETURN_DOM_FRAGMENT: true });
+  for (const image of clean.querySelectorAll("img:not([data-image-id])")) image.remove();
+  return clean;
+}
