@@ -1,0 +1,227 @@
+import {
+  BlobId,
+  sameEnvelope,
+  type JournalId,
+  type LocalRecord,
+  type OpenError,
+  type StoreDamaged,
+  type StoreError,
+} from "@ichinichi/contracts";
+import { decodeNote, includes, isBlank, type MalformedNote, type NewerFormat, type Note } from "@ichinichi/core";
+import type { Journal, JournalError } from "@ichinichi/journal";
+import { Effect, type Scope } from "effect";
+import { DeviceJournals, notesOf, type OpenJournal } from "./journals";
+import { DeviceRegistry, infoOf, withInfo, type Account, type JournalInfo } from "./registry";
+
+type Notes = Journal["Service"];
+type Copied = JournalInfo["copied"];
+
+export interface CopyResult {
+  readonly copied: Copied;
+  /** Records and images that could not be read. They stay where they are. */
+  readonly left: ReadonlyArray<string>;
+}
+
+type Unreadable = OpenError | MalformedNote | NewerFormat;
+
+/** The storage itself fails, so going on makes no sense. */
+type StoreFailure = Exclude<StoreError, StoreDamaged>;
+const isStoreFailure = (error: JournalError): error is StoreFailure =>
+  ["StoreUnavailable", "StoreFull", "StoreOutdated", "StoreBlocked"].includes(error._tag);
+
+const openNote = (
+  journal: OpenJournal,
+  { recordId, local }: LocalRecord,
+): Effect.Effect<Note | null, Unreadable> =>
+  local ? Effect.flatMap(journal.crypto.open(recordId, local), decodeNote) : Effect.succeed(null);
+
+/** Images named in the text, as the editor writes them. */
+const imageIds = (blocks: ReadonlyArray<string>) =>
+  blocks.flatMap((block) =>
+    [...block.matchAll(/<img\b[^>]*\bdata-image-id="([^"]+)"/gi)].map(([, id]) => BlobId.make(id)),
+  );
+
+/**
+ * Seals the image again for the other journal. The id stays, because notes name it.
+ * False if it is not here or cannot be read.
+ */
+const copyBlob = Effect.fnUntraced(function* (from: OpenJournal, to: OpenJournal, id: BlobId) {
+  if (yield* to.blobs.get(id)) return true;
+  const envelope = yield* from.blobs.get(id);
+  if (!envelope) return false;
+  const bytes = yield* Effect.option(from.crypto.openBlob(id, envelope));
+  if (bytes._tag === "None") return false;
+  yield* to.blobs.put(id, yield* to.crypto.sealBlob(id, bytes.value), false);
+  return true;
+}, Effect.catchTag("StoreDamaged", () => Effect.succeed(false)));
+
+const copyNote = Effect.fnUntraced(function* (note: Note, notes: Notes) {
+  if (!isBlank(note.blocks)) {
+    // Based on itself: the note there then remembers this version. Copying it again
+    // changes nothing, even if the text has been edited or deleted there meanwhile.
+    return yield* notes.write(note.day, { blocks: note.blocks, weather: note.weather }, note);
+  }
+  // A deleted note. Its text can still be restored, so it moves as well, unless the
+  // other journal has something of its own for that day.
+  const text = note.removed;
+  if (!text) return;
+  const there = yield* notes.read(note.day);
+  // The app was stopped between the two writes below.
+  const isHalfDone =
+    there !== null &&
+    includes(there.version, note.version) &&
+    JSON.stringify(there.blocks) === JSON.stringify(text);
+  if (!isHalfDone && (there || (yield* notes.removed(note.day)))) return;
+  const written =
+    there ??
+    (yield* notes.write(note.day, { blocks: text, weather: note.weather }, { ...note, blocks: text }));
+  yield* notes.write(note.day, { blocks: [] }, written);
+});
+
+/**
+ * Copies what is new in one journal into another. It only reads `from`. It may stop
+ * at any step and run again: whatever is there already is recognised.
+ */
+export const copyJournal = Effect.fn("copyJournal")(function* (
+  from: OpenJournal,
+  to: OpenJournal,
+  notes: Notes,
+  before: Copied,
+): Effect.fn.Return<CopyResult, StoreError> {
+  const copied: Record<string, number> = { ...before };
+  const left = new Set<string>(yield* from.records.damaged);
+  // First, so that no note there ever names an image that is missing.
+  for (const id of yield* from.blobs.listPending) {
+    if (!(yield* copyBlob(from, to, id))) left.add(id);
+  }
+  for (const record of yield* from.records.list) {
+    const { recordId, revision } = record;
+    if (copied[recordId] === revision) continue;
+    const isCopied = yield* Effect.gen(function* () {
+      const note = yield* openNote(from, record);
+      if (!note) return true;
+      let isWhole = true;
+      for (const id of imageIds(note.blocks)) {
+        if (yield* copyBlob(from, to, id)) continue;
+        left.add(id);
+        isWhole = false;
+      }
+      yield* copyNote(note, notes);
+      return isWhole;
+    }).pipe(
+      // Something is wrong with this note alone. The others can still be copied.
+      Effect.catch((error) => {
+        if (isStoreFailure(error)) return Effect.fail(error);
+        left.add(recordId);
+        return Effect.succeed(false);
+      }),
+    );
+    if (isCopied) copied[recordId] = revision;
+  }
+  return { copied, left: [...left] };
+});
+
+/** Notes that the server does not have yet, as far as this device knows. */
+export const countUnsynced = Effect.fnUntraced(function* ({ records, blobs }: OpenJournal) {
+  const behind = (yield* records.list).filter(
+    ({ local, base }) => local && !sameEnvelope(local, base?.envelope ?? null),
+  );
+  const damaged = yield* records.damaged;
+  const images = yield* blobs.listPending;
+  // An image always belongs to a note. It counts only when its note is there already.
+  return Math.max(behind.length + damaged.length, images.length > 0 ? 1 : 0);
+});
+
+const countNotes = Effect.fnUntraced(function* (journal: OpenJournal) {
+  let count = (yield* journal.records.damaged).length;
+  for (const record of yield* journal.records.list) {
+    const note = yield* Effect.option(openNote(journal, record));
+    // One that cannot be read counts: nobody can say that it is empty.
+    if (note._tag === "None" || (note.value && !isBlank(note.value.blocks))) count++;
+  }
+  return count;
+});
+
+/** What has to happen to the journal on screen before another one takes its place. */
+export type Relation =
+  | { readonly _tag: "Same" }
+  /** Nothing is written in it. */
+  | { readonly _tag: "Empty" }
+  /** An older journal of the same account. */
+  | { readonly _tag: "Older" }
+  /** Notes that belong to no account yet. The user has to agree before they join one. */
+  | { readonly _tag: "Local"; readonly notes: number }
+  /** The journal of someone else. It is put aside, never joined. */
+  | { readonly _tag: "Foreign"; readonly email: string; readonly unsynced: number };
+
+export const relate = Effect.fn("relate")(function* (
+  active: OpenJournal,
+  target: JournalId,
+  account: Account,
+): Effect.fn.Return<Relation, StoreError, DeviceRegistry> {
+  if (active.id === target) return { _tag: "Same" };
+  const owner = infoOf(yield* (yield* DeviceRegistry).read, active.id).account;
+  if (owner && owner.id !== account.id) {
+    return { _tag: "Foreign", email: owner.email, unsynced: yield* countUnsynced(active) };
+  }
+  if (owner) return { _tag: "Older" };
+  const notes = yield* countNotes(active);
+  if (notes > 0) return { _tag: "Local", notes };
+  // Deleted notes can be restored, so a journal that has only those is joined too.
+  return (yield* active.records.list).length > 0 ? { _tag: "Older" } : { _tag: "Empty" };
+});
+
+/** Shows `target` from the next start on. With `join`, the notes on screen come along. */
+export const moveTo = Effect.fn("moveTo")(function* (
+  active: OpenJournal,
+  target: OpenJournal,
+  join: boolean,
+): Effect.fn.Return<void, StoreError, DeviceRegistry | Scope.Scope> {
+  const registry = yield* DeviceRegistry;
+  if (!join) {
+    yield* registry.change((now) => ({ ...now, active: target.id }));
+    return;
+  }
+  const { copied } = yield* copyJournal(active, target, yield* notesOf(target), {});
+  // Only now does anything change for the user. Until here both are as they were.
+  yield* registry.change((now) => {
+    // What had joined the old one follows it.
+    const journals = now.journals.map((journal) =>
+      journal.joinedTo === active.id ? { ...journal, joinedTo: target.id } : journal,
+    );
+    const moved = withInfo({ active: target.id, journals }, active.id, {
+      joinedTo: target.id,
+      copied,
+    });
+    return withInfo(moved, target.id, { joinedTo: null });
+  });
+});
+
+/**
+ * Brings over what was written into joined journals later, by a tab that did not know
+ * yet. Runs at every start, because a tab can sleep for days. Returns how many notes
+ * and images could not be read.
+ */
+export const catchUp = Effect.fn("catchUp")(function* (
+  active: OpenJournal,
+  notes: Notes,
+): Effect.fn.Return<number, StoreError, DeviceRegistry | DeviceJournals> {
+  const registry = yield* DeviceRegistry;
+  const journals = yield* DeviceJournals;
+  let left = 0;
+  for (const { id, joinedTo, copied } of (yield* registry.read).journals) {
+    if (joinedTo !== active.id || id === active.id) continue;
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const from = yield* journals.open(id);
+        if (!from) return;
+        const result = yield* copyJournal(from, active, notes, copied);
+        left += result.left.length;
+        if (Object.entries(result.copied).some(([key, revision]) => copied[key] !== revision)) {
+          yield* registry.change((now) => withInfo(now, id, { copied: result.copied }));
+        }
+      }),
+    );
+  }
+  return left;
+});
