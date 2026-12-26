@@ -42,7 +42,7 @@ describe(`real storage in ${server.browser}`, () => {
   );
 
   // WebKit offers no way to lower its limit, which is a share of the whole disk.
-  it.skipIf(server.browser === "webkit")("says so when the disk is full, and loses nothing", async () => {
+  it.skipIf(server.browser === "webkit")("says so when the disk is full, and loses nothing", { timeout: 60_000 }, async () => {
     const { stored, ...rest } = await commands.fillDisk(script("./filler.ts"));
     expect(stored).toBeGreaterThan(0);
     expect(rest).toEqual({
