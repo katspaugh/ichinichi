@@ -205,7 +205,6 @@ describe("getPlaceholderText", () => {
   const base = {
     isContentReady: true,
     isDecrypting: false,
-    isOfflineStub: false,
     isEditable: false,
     date: "15-01-2020",
   };
@@ -220,14 +219,6 @@ describe("getPlaceholderText", () => {
     expect(
       getPlaceholderText({ ...base, isDecrypting: true }),
     ).toBe("Loading...");
-  });
-
-  it("returns offline message when offline stub", () => {
-    expect(
-      getPlaceholderText({ ...base, isOfflineStub: true }),
-    ).toBe(
-      "This note can't be loaded while offline. Go online to view it.",
-    );
   });
 
   it("returns a journaling prompt when editable (today)", () => {

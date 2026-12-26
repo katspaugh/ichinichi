@@ -5,6 +5,7 @@ import type { RepositoryError } from "../domain/errors";
 export interface NoteRepository {
   // Core CRUD
   get(date: string): Promise<Result<Note | null, RepositoryError>>;
+  /** Omit `weather` to keep the stored value; pass null to clear it. */
   save(
     date: string,
     content: string,

@@ -84,7 +84,7 @@ function Journal({ auth, pendingPassword }: Parameters<typeof useAppController>[
     routing;
 
   const online = useConnectivity();
-  const canSync = online && notes.capabilities.canSync;
+  const canSync = online && notes.canSync;
   const isDayView = date !== null;
   const commitHash = __COMMIT_HASH__;
 
@@ -203,7 +203,7 @@ function Journal({ auth, pendingPassword }: Parameters<typeof useAppController>[
       : undefined;
 
   const handleSyncClick = useCallback(() => {
-    notes.triggerSync({ immediate: true });
+    notes.triggerSync();
   }, [notes]);
 
   const signOutHandler =
@@ -342,7 +342,6 @@ function Journal({ auth, pendingPassword }: Parameters<typeof useAppController>[
                       isSaving={notes.isSaving}
                       isDecrypting={notes.isDecrypting}
                       isContentReady={notes.isContentReady}
-                      isOfflineStub={notes.isOfflineStub}
                       isSoftDeleted={notes.isSoftDeleted}
                       onRestore={notes.restoreNote}
                       noteError={notes.noteError}

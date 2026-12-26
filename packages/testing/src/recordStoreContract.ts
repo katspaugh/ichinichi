@@ -112,6 +112,19 @@ export function describeRecordStore<E>(name: string, layer: Layer.Layer<RecordSt
       expect((yield* store.startPush(id))?.envelope).toEqual(first);
     }));
 
+    test("sends what the user has now once an older version was refused", Effect.fnUntraced(function* () {
+      const store = yield* RecordStore;
+      const refused = yield* write("a");
+      yield* store.startPush(id);
+      const second = yield* write("b");
+      yield* store.abandonPush(id, envelope("another one"));
+      expect((yield* store.startPush(id))?.envelope).toEqual(refused);
+      yield* store.abandonPush(id, refused);
+      expect(yield* read).toMatchObject({ local: second, base: null, inFlight: null });
+      expect((yield* store.startPush(id))?.envelope).toEqual(second);
+      yield* store.abandonPush(RecordId.make("none"), refused);
+    }));
+
     test("keeps an edit made during a push pending", Effect.fnUntraced(function* () {
       const store = yield* RecordStore;
       const first = yield* write("a");

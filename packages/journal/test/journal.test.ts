@@ -1,12 +1,8 @@
 import { Context, Effect, Fiber, Layer, Stream, type Scope } from "effect";
 import {
-  BlobStore,
   JournalCrypto,
-  JournalId,
   KeyId,
   RecordStore,
-  RemoteJournal,
-  type SyncPermit,
 } from "@ichinichi/contracts";
 import { encodeNote, parseDay, type Day, type Note, type Weather } from "@ichinichi/core";
 import {
@@ -16,59 +12,11 @@ import {
   runTest,
   type MemoryServer,
 } from "@ichinichi/testing";
-import { layer as syncLayer, SyncEngine, unsharedLock } from "@ichinichi/sync";
 import { describe, expect, it } from "vitest";
-import { Journal, layer, type JournalEvent } from "../src/index";
+import { Journal, layer } from "../src/index";
+import { makeDevice, today, type Device } from "./devices";
 
-const today = parseDay("26-12-2026") as Day;
-const journalId = JournalId.make("journal");
 const sun: Weather = { icon: "sun", temperatureHigh: 4, temperatureLow: -2, unit: "C", city: "Berlin" };
-
-/** Runs the sync engine until it has nothing left to do, then stops it. */
-const syncOnce = (store: RecordStore["Service"], server: MemoryServer) =>
-  SyncEngine.use((engine) => engine.syncNow).pipe(
-    Effect.provide(
-      // Only crypto may create a permit. This pretends the recovery key was confirmed.
-      syncLayer({ journalId } as SyncPermit).pipe(
-        Layer.provide([
-          Layer.succeed(RecordStore, store),
-          Layer.succeed(RemoteJournal, server.remote),
-          Layer.mock(BlobStore, { listPending: Effect.succeed([]) }),
-          unsharedLock,
-        ]),
-      ),
-    ),
-  );
-
-const makeDevice = Effect.fnUntraced(function* (server: MemoryServer) {
-  const services = yield* Layer.build(
-    layer.pipe(Layer.provideMerge(Layer.mergeAll(MemoryRecordStore.layer, FakeCrypto.layer()))),
-  );
-  const journal = Context.get(services, Journal);
-  const store = Context.get(services, RecordStore);
-  const crypto = Context.get(services, JournalCrypto);
-  const events: JournalEvent[] = [];
-  yield* journal.events.pipe(
-    Stream.runForEach((event) => Effect.sync(() => void events.push(event))),
-    Effect.forkScoped({ startImmediately: true }),
-  );
-  return {
-    journal,
-    store,
-    crypto,
-    events,
-    blocks: Effect.map(journal.read(today), (note) => note?.blocks ?? null),
-    type: (...text: string[]) =>
-      Effect.flatMap(journal.read(today), (note) => journal.write(today, { blocks: text }, note)),
-    record: Effect.flatMap(crypto.recordIdFor(`note:${today}`), (id) =>
-      Effect.flatMap(store.get(id), (record) =>
-        record ? Effect.succeed(record) : Effect.die("no record"),
-      ),
-    ),
-    sync: Effect.andThen(syncOnce(store, server), journal.absorb),
-  };
-});
-type Device = Effect.Success<ReturnType<typeof makeDevice>>;
 
 const withDevices = <E>(
   body: (context: {
@@ -172,13 +120,18 @@ describe("one device", () => {
 });
 
 describe("two devices", () => {
-  test("keeps both notes written offline for the same day", Effect.fnUntraced(function* ({ phone, laptop, settle }) {
+  test("keeps both notes written offline for the same day, once", Effect.fnUntraced(function* ({ phone, laptop, server, settle }) {
     yield* phone.type("phone");
     yield* laptop.type("laptop");
     yield* settle;
     expect(yield* phone.blocks).toEqual(["laptop", "phone"]);
     const kept = [...phone.events, ...laptop.events].filter(({ _tag }) => _tag === "KeptBoth");
     expect(kept).toHaveLength(1);
+
+    const pushes = server.seen.length;
+    yield* settle;
+    expect(server.seen).toHaveLength(pushes);
+    expect(yield* phone.blocks).toEqual(["laptop", "phone"]);
   }));
 
   test("combines edits to different paragraphs", Effect.fnUntraced(function* ({ phone, laptop, settle }) {

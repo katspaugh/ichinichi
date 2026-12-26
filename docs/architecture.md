@@ -1,36 +1,34 @@
-# Architecture Boundaries
+# Architecture
 
 ## Layers
 
-- UI (components): presentational React components only.
-- Controllers (hooks): orchestration and view-model composition for UI.
-- Domain (use-cases): business workflows for notes, vault, and sync.
-- Infrastructure (storage/services/lib): persistence, encryption, and backend adapters.
+| Layer | Folders | Role |
+| --- | --- | --- |
+| UI | `src/components` | Views |
+| Orchestration | `src/controllers`, `src/contexts`, `src/hooks` | State, effects, view models |
+| Domain | `src/domain` | Types, interfaces and rules for crypto, vault and weather |
+| Infrastructure | `src/storage`, `src/services` | RxDB, sync, encryption, Supabase |
 
-## Dependency Direction
+`src/contexts/ServiceProvider.tsx` creates the Supabase-backed services and passes
+them down through React context.
 
-- UI depends on controllers and shared types only.
-- Controllers depend on domain and shared hooks.
-- Domain depends on infrastructure adapters and storage.
-- Infrastructure has no dependency on UI/controllers.
+## Import rules
 
-## Encryption Boundary
+ESLint enforces these. Type-only imports are allowed.
 
-- E2EE lives in a dedicated service (`src/services/e2eeService.ts`).
-- Storage repositories persist encrypted envelopes only (ciphertext + metadata).
-- Domain repositories hydrate/dehydrate plaintext at the boundary and pass
-  envelopes to storage/sync.
+- Components do not import from `storage`, `domain` or `lib`.
+- Domain does not import from `components`, `controllers` or `hooks`.
 
-## Error Flow
+Infrastructure should not import from the UI or orchestration layers. Nothing
+checks this automatically.
 
-- Infrastructure adapters return typed error results (see `src/domain/result.ts`).
-- Domain use-cases propagate `Result<T, E>` instead of throwing.
-- Controllers map domain errors to UI-friendly messages.
-- UI components render state and avoid interpreting domain errors directly.
+## Encryption boundary
 
-## Module Organization
+Notes and images are plain on the device and encrypted before upload. The
+replication modifiers in `src/storage/rxdb/replication.ts` are the only place where
+notes cross that boundary. See [data-flow.md](./data-flow.md).
 
-- `src/components`: UI views and view-only components.
-- `src/controllers`: controller hooks that shape UI view models.
-- `src/domain`: use-cases and factories for core workflows.
-- `src/storage`, `src/services`, `src/lib`: data stores, crypto, and backend adapters.
+## Errors
+
+Repositories return `Result<T, E>` (`src/domain/result.ts`) instead of throwing.
+Unexpected errors go to `reportError()` in `src/utils/errorReporter.ts`.

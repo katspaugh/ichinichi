@@ -50,3 +50,9 @@ jobs:
 
       - name: Component tests
         run: yarn test:ct
+
+      - name: Install the other Playwright browsers
+        run: npx playwright install --with-deps firefox webkit
+
+      - name: Storage tests in real browsers
+        run: yarn test:browser

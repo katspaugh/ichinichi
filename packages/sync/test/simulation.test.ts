@@ -4,6 +4,7 @@ import {
   BlobId,
   Offline,
   RecordStore,
+  Rejected,
   RemoteJournal,
   type Envelope,
   type RecordId,
@@ -25,7 +26,7 @@ import { journalId, makeBlobStore, startEngine } from "./support";
 
 /**
  * Devices type while their connection comes and goes, requests and replies get
- * lost or repeated, and the app is killed between any two steps, also while it
+ * lost, repeated or refused, and the app is killed between any two steps, also while it
  * starts. Afterwards every device must show the same text, with every block that
  * ever reached a disk once.
  *
@@ -56,7 +57,7 @@ interface World {
   readonly saved: Set<string>;
   readonly count: Record<Trouble, number>;
 }
-type Trouble = "kills" | "lostRequests" | "lostReplies" | "repeatedRequests" | "repeatedReplies";
+type Trouble = "kills" | "refusals" | "lostRequests" | "lostReplies" | "repeatedRequests" | "repeatedReplies";
 
 /** The fake crypto is readable. */
 const textOf = ({ ciphertext }: Envelope) => new TextDecoder().decode(ciphertext);
@@ -135,6 +136,7 @@ const makeDevice = Effect.fnUntraced(function* (name: string, world: World) {
     absorbIncoming: (...args) => step(disk.absorbIncoming(...args)),
     receive: (...args) => maybeTwice(disk.receive(...args)),
     startPush: (...args) => step(disk.startPush(...args)),
+    abandonPush: (...args) => step(disk.abandonPush(...args)),
     settlePush: (...args) => maybeTwice(disk.settlePush(...args)),
     cursor: step(disk.cursor),
     changes: disk.changes,
@@ -152,9 +154,16 @@ const makeDevice = Effect.fnUntraced(function* (name: string, world: World) {
     pull: (id, after) => request(real.pull(id, after, 2)),
     push: (id, recordId, baseSeq, sealed) =>
       request(
-        Effect.tap(real.push(id, recordId, baseSeq, sealed), (reply) =>
-          reply._tag === "Accepted" ? checkImages(reply.record) : Effect.void,
-        ),
+        Effect.gen(function* () {
+          // Also for a version that arrived earlier, if only its reply was lost.
+          if (world.trouble.on && (yield* chance(0.1))) {
+            world.count.refusals++;
+            return yield* new Rejected({ message: "refused" });
+          }
+          const reply = yield* real.push(id, recordId, baseSeq, sealed);
+          if (reply._tag === "Accepted") yield* checkImages(reply.record);
+          return reply;
+        }),
       ),
     putBlob: (...args) =>
       Effect.tapError(request(real.putBlob(...args)), () =>
@@ -245,7 +254,7 @@ const simulate = Effect.gen(function* () {
     lateImages: [],
     failedUploads: new Map(),
     saved: new Set(),
-    count: { kills: 0, lostRequests: 0, lostReplies: 0, repeatedRequests: 0, repeatedReplies: 0 },
+    count: { kills: 0, refusals: 0, lostRequests: 0, lostReplies: 0, repeatedRequests: 0, repeatedReplies: 0 },
   };
   const devices = yield* Effect.forEach(
     Array.from({ length: DEVICES }, (_, index) => `d${index}`),
@@ -292,6 +301,7 @@ const simulate = Effect.gen(function* () {
 describe("simulated devices", () => {
   const totals = {
     kills: 0,
+    refusals: 0,
     lostRequests: 0,
     lostReplies: 0,
     repeatedRequests: 0,

@@ -6,11 +6,13 @@ import {
   RecordId,
   RecordStore,
   Rejected,
+  sameEnvelope,
   StoreBlocked,
   StoreDamaged,
   StoreFull,
   StoreOutdated,
   Unauthorized,
+  type Envelope,
   type RemoteJournal,
 } from "@ichinichi/contracts";
 import { envelope, makeMemoryServer, MemoryRecordStore } from "@ichinichi/testing";
@@ -161,6 +163,60 @@ describe("a round", () => {
 });
 
 describe("trouble with one item", () => {
+  test("sends the next version of a refused record", Effect.fnUntraced(function* (context) {
+    const refused = yield* context.write(r1);
+    const remote: Remote = {
+      ...context.remote,
+      push: (...args) =>
+        sameEnvelope(args[3], refused)
+          ? Effect.fail(new Rejected({ message: "too large" }))
+          : context.remote.push(...args),
+    };
+    const engine = yield* startEngine({ ...context, remote });
+    yield* engine.syncNow;
+    expect(yield* SubscriptionRef.get(engine.status)).toMatchObject({ unsynced: 1 });
+    const shorter = yield* context.write(r1);
+    yield* settle;
+    expect(yield* context.stored).toMatchObject([{ recordId: r1, envelope: shorter }]);
+    expect(yield* SubscriptionRef.get(engine.status)).toEqual(clean);
+  }));
+
+  test("sends an edit made while an older version is being refused, in the same round", Effect.fnUntraced(function* (context) {
+    yield* context.write(r1);
+    let edit: Envelope | null = null;
+    const remote: Remote = {
+      ...context.remote,
+      push: (...args) =>
+        edit
+          ? context.remote.push(...args)
+          : context.write(r1).pipe(
+              Effect.orDie,
+              Effect.flatMap((written) => {
+                edit = written;
+                return Effect.fail(new Rejected({ message: "too large" }));
+              }),
+            ),
+    };
+    const engine = yield* startEngine({ ...context, remote });
+    yield* engine.syncNow;
+    expect(yield* context.stored).toMatchObject([{ recordId: r1, envelope: edit }]);
+  }));
+
+  test("does not send a refused record again and again", Effect.fnUntraced(function* (context) {
+    yield* context.write(r1);
+    let tries = 0;
+    const remote: Remote = {
+      ...context.remote,
+      push: () => Effect.suspend(() => (tries++, Effect.fail(new Rejected({ message: "no" })))),
+    };
+    const engine = yield* startEngine({ ...context, remote });
+    yield* engine.syncNow;
+    const before = tries;
+    yield* settle;
+    expect(tries).toBe(before);
+    expect(before).toBeLessThanOrEqual(2);
+  }));
+
   test("reports a refused record or blob and still sends the others", Effect.fnUntraced(function* (context) {
     yield* context.blobs.put(b1, envelope(), false);
     yield* context.blobs.put(b2, envelope(), false);

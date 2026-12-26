@@ -1,7 +1,6 @@
-id: no-empty-catch-in-stores
+id: no-empty-catch
 language: typescript
 files:
-  - "src/stores/**/*.ts"
   - "src/storage/**/*.ts"
   - "src/domain/**/*.ts"
 rule:
@@ -21,5 +20,5 @@ message: |
   For genuinely intentional suppressions, add // INTENTIONAL: <reason>.
 severity: warning
 note: |
-  Empty catch blocks hide bugs. All errors in stores, storage, and domain
+  Empty catch blocks hide bugs. All errors in storage and domain
   code should be reported via reportError(context, error).

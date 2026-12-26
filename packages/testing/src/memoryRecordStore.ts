@@ -97,6 +97,14 @@ export const layer = Layer.effect(
           return { recordId, baseSeq: record.base?.seq ?? 0, envelope };
         }),
 
+      abandonPush: (recordId, envelope) =>
+        Effect.sync(() => {
+          const record = records.get(recordId);
+          if (record?.inFlight && sameEnvelope(record.inFlight, envelope)) {
+            update(record, { inFlight: null });
+          }
+        }),
+
       settlePush: Effect.fnUntraced(function* (pushed) {
         const record = records.get(pushed.recordId);
         if (!record || pushed.seq <= (record.base?.seq ?? 0)) return;
