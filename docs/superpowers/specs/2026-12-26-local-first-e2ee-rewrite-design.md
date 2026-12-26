@@ -172,7 +172,10 @@ The merge uses `base` only if the other version demonstrably includes it. A serv
 that shows devices different histories could otherwise make missing text look
 deleted. Without that proof nothing counts as a deletion, and both sides stay.
 
-The merge is three-way over blocks. Changes on one side win; if both sides
+Entries are matched by the time in their rule first, so text never moves to another
+entry. An entry that one side deleted and the other wrote in stays whole.
+
+Within an entry the merge is three-way over blocks. Changes on one side win; if both sides
 changed the same place, **both versions are kept** and the UI says so. An edit
 beats a deletion. The tested property: a block that is not in `base` but is in
 either side is always in the result.
