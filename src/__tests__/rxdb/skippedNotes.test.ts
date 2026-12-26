@@ -157,6 +157,21 @@ describe("createNotesPullHandler paging", () => {
     expect(requests.count).toBe(1);
   });
 
+  it("keeps text written locally while the server's note was unreadable", async () => {
+    const keys: string[] = [];
+    const local = new Map<string, string>();
+    const handler = createNotesPullHandler(
+      fakeSupabase([noteRow(1, "late")]),
+      createPullModifier({ ...cryptoWith(), decrypt: (record) => cryptoWith(...keys).decrypt(record) }),
+      async () => local,
+    );
+    const first = await handler(undefined, 100);
+
+    local.set("01-01-2024", "2024-02-01T00:00:00.000Z");
+    keys.push("late");
+    expect((await handler(first.checkpoint, 100)).documents).toEqual([]);
+  });
+
   it("does not replace a local note that is newer than the server's", async () => {
     const rows = [noteRow(1)];
     const handler = createNotesPullHandler(

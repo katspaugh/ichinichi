@@ -512,9 +512,17 @@ export function createNotesPullHandler(
     return (data ?? []) as Record<string, unknown>[];
   }
 
+  async function outdatedCheck() {
+    const local = await getLocalNotes();
+    return (date: string, serverTime: string) => {
+      const localTime = local.get(date);
+      return localTime === undefined || Date.parse(localTime) < Date.parse(serverTime);
+    };
+  }
+
   /** Finds notes on the server that are missing or outdated on this device. */
   async function findSkipped(): Promise<string[]> {
-    const local = await getLocalNotes();
+    const isOutdated = await outdatedCheck();
     const dates: string[] = [];
     for (let from = 0; ; from += DATE_PAGE_SIZE) {
       const { data, error } = await supabase
@@ -526,9 +534,7 @@ export function createNotesPullHandler(
       if (error) throw error;
       const rows = data ?? [];
       for (const { date, updated_at } of rows) {
-        const localTime = local.get(date);
-        const isCurrent = localTime !== undefined && Date.parse(localTime) >= Date.parse(updated_at);
-        if (!isCurrent && !seen.has(date)) dates.push(date);
+        if (isOutdated(date, updated_at) && !seen.has(date)) dates.push(date);
       }
       if (rows.length < DATE_PAGE_SIZE) return dates;
     }
@@ -542,7 +548,10 @@ export function createNotesPullHandler(
         .select("*")
         .in("date", dates.slice(i, i + FETCH_CHUNK_SIZE));
       if (error) throw error;
-      documents.push(...(await decryptRows(data ?? [])));
+      const fetched = await decryptRows(data ?? []);
+      // The user may have written a note here while the server's was unreadable
+      const isOutdated = await outdatedCheck();
+      documents.push(...fetched.filter((doc) => isOutdated(doc.date, doc.updatedAt)));
     }
   }
 
