@@ -1,0 +1,80 @@
+import { sectionTypes, type Note } from "@ichinichi/core";
+import { Journal } from "@ichinichi/journal";
+import { spawn, type Actor } from "@ichinichi/machine";
+import { Context, Effect, Layer, Stream } from "effect";
+import { crashed } from "../../platform/crashed";
+import { wakes } from "../../platform/wake";
+import { Navigation } from "../navigation";
+import { textOf, type SearchNote } from "./find";
+import { machine, type SearchCommand, type SearchEvent, type SearchState } from "./machine";
+
+/** How long notes are prepared, in milliseconds, before the page may draw again. */
+const SLICE = 12;
+
+const prepare = ({ day, blocks }: Note): SearchNote => ({
+  day,
+  text: textOf(blocks),
+  types: sectionTypes(blocks),
+});
+
+const prepareAll = Effect.fnUntraced(function* (notes: ReadonlyArray<Note>) {
+  const prepared: SearchNote[] = [];
+  let began = performance.now();
+  for (const note of notes) {
+    prepared.push(prepare(note));
+    if (performance.now() - began < SLICE) continue;
+    yield* Effect.sleep(0);
+    began = performance.now();
+  }
+  return prepared;
+});
+
+/** Finds notes by text and tag. Nothing it knows is stored or leaves the device. */
+export class Search extends Context.Service<Search, Actor<SearchState, SearchEvent>>()(
+  "@ichinichi/web/Search",
+) {
+  static readonly layer = Layer.effect(
+    Search,
+    Effect.gen(function* () {
+      const journal = yield* Journal;
+      const navigation = yield* Navigation;
+
+      const run = (command: SearchCommand): Effect.Effect<SearchEvent | void> => {
+        switch (command._tag) {
+          case "Read":
+            return journal.notes.pipe(
+              Effect.flatMap(prepareAll),
+              Effect.map((notes): SearchEvent => ({ _tag: "Listed", notes })),
+              Effect.catch((error) => Effect.succeed<SearchEvent>({ _tag: "ListFailed", error })),
+            );
+          case "Look": {
+            const { day } = command;
+            return journal.read(day).pipe(
+              Effect.map(
+                (note): SearchEvent => ({ _tag: "Looked", day, note: note && prepare(note) }),
+              ),
+              // It is still found by its last text. Opening the day shows what is wrong.
+              Effect.catch(() => Effect.void),
+            );
+          }
+          case "Go":
+            return navigation.send({ _tag: "DayOpened", day: command.day });
+        }
+      };
+
+      const actor = yield* spawn(machine, {
+        run,
+        onCrash: (_, cause): SearchEvent => ({ _tag: "ListFailed", error: crashed(cause) }),
+      });
+      yield* journal.events.pipe(
+        Stream.runForEach((event) => (event._tag === "Changed" ? actor.send(event) : Effect.void)),
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      yield* wakes.pipe(
+        Stream.runForEach(() => actor.send({ _tag: "Woke" })),
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      return Search.of(actor);
+    }),
+  );
+}
