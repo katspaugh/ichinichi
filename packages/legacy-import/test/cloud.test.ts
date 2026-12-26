@@ -183,6 +183,13 @@ describe("read-only", () => {
     expect(requests.length).toBeGreaterThan(8);
   });
 
+  it("refuses other uses of the sign-in address, such as renewing a session", async () => {
+    const { requests } = installServer(account());
+    const url = `${SERVER.url}/auth/v1/token?grant_type=refresh_token`;
+    await expect(readOnlyFetch(url, { method: "POST" })).rejects.toThrow("Refused");
+    expect(requests).toEqual([]);
+  });
+
   it.each(["POST", "PUT", "PATCH", "DELETE"])("refuses to send %s at all", async (method) => {
     const { requests } = installServer(account());
     await expect(readOnlyFetch(`${SERVER.url}/rest/v1/notes`, { method })).rejects.toThrow(

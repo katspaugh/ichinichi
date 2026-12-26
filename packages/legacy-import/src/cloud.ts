@@ -27,7 +27,10 @@ const PAGE = 1000;
  */
 export const readOnlyFetch: typeof fetch = async (input, init) => {
   const request = new Request(input, init);
-  const isSignIn = request.method === "POST" && new URL(request.url).pathname === "/auth/v1/token";
+  const { pathname, search } = new URL(request.url);
+  // The same address with another grant would renew a session, which changes it.
+  const isSignIn =
+    request.method === "POST" && pathname + search === "/auth/v1/token?grant_type=password";
   if (request.method !== "GET" && !isSignIn) {
     throw new Error(`Refused to send ${request.method} to the old app's server`);
   }
@@ -225,7 +228,7 @@ export const readCloud = Effect.fn("readCloud")(function* (
   );
   const images = (yield* readRows(client, "note_images", userId, "id")).map((row): OldImage => {
     const stored = Option.getOrNull(decodeImageRow(row));
-    if (!stored) return damagedImage(row);
+    if (!stored) return damagedImage("cloud", row);
     return {
       id: stored.id,
       name: stored.filename,
@@ -234,6 +237,7 @@ export const readCloud = Effect.fn("readCloud")(function* (
       height: stored.height ?? 0,
       date: stored.note_date,
       isDeleted: stored._deleted ?? stored.deleted ?? false,
+      place: "cloud",
       bytes: readImage(client, userId, keys, stored),
     };
   });

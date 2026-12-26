@@ -46,6 +46,7 @@ export interface OldImage {
   /** The day it was added to, as stored. */
   readonly date: string;
   readonly isDeleted: boolean;
+  readonly place: Place;
   /** Read only when needed, because all images together may not fit in memory. */
   readonly bytes: Effect.Effect<Uint8Array, CannotRead>;
 }
@@ -80,7 +81,10 @@ export type Problem =
       /** Another copy of this day was read. This one may have had other text. */
       readonly hasOtherCopy: boolean;
     }
-  /** Text of an outdated or deleted copy, which the copy that was used does not have. */
+  /**
+   * Text that was not brought over: of an outdated or deleted copy, or of a deleted
+   * note on a day that has another text in the new journal.
+   */
   | {
       readonly _tag: "UnusedText";
       readonly day: Day;
@@ -88,8 +92,15 @@ export type Problem =
       readonly isDeleted: boolean;
       readonly blocks: ReadonlyArray<string>;
     }
+  /** A day has only one weather, and another copy or the new journal had one already. */
+  | {
+      readonly _tag: "UnusedWeather";
+      readonly day: Day;
+      readonly place: Place;
+      readonly weather: Weather;
+    }
   | { readonly _tag: "NoteNotSaved"; readonly day: Day; readonly error: JournalError }
-  /** Reading the note back gave something else than what was in the old app. */
+  /** Reading the note, or a deleted note's text, back gave something else than what was in the old app. */
   | { readonly _tag: "NoteDiffers"; readonly day: Day }
   | {
       readonly _tag: "ImageNotRead";
@@ -97,6 +108,9 @@ export type Problem =
       readonly id: string;
       readonly name: string;
       readonly reason: Unreadable;
+      readonly place: Place;
+      /** Another copy of this image was imported. */
+      readonly hasOtherCopy: boolean;
     }
   | {
       readonly _tag: "ImageNotSaved";
@@ -151,7 +165,7 @@ export const toTime = (text: unknown): number =>
 const decodeId = Schema.decodeUnknownOption(Schema.Struct({ id: Schema.String }));
 
 /** Stands for a row that does not describe an image, so that the image is not forgotten. */
-export const damagedImage = (row: unknown): OldImage => ({
+export const damagedImage = (place: Place, row: unknown): OldImage => ({
   id: Option.match(decodeId(row), { onNone: () => "?", onSome: ({ id }) => id }),
   name: "",
   type: "",
@@ -159,6 +173,7 @@ export const damagedImage = (row: unknown): OldImage => ({
   height: 0,
   date: "?",
   isDeleted: false,
+  place,
   bytes: Effect.fail(new CannotRead({ reason: "Damaged" })),
 });
 

@@ -95,6 +95,19 @@ describe("a device where the old app was used", () => {
     );
   });
 
+  it.each([
+    ["dailynote-2", ACCOUNT],
+    ["dailynote-9", "account 9"],
+  ])("reads the sealed database %s of another account", async (name, owner) => {
+    const { journals } = await read((old) => {
+      old.databases.find((database) => database.name === UNIFIED)!.name = name;
+    });
+    const journal = journals.find(({ notes }) => notes.some(({ day }) => day === "01-03-2026"))!;
+    expect(journal).toMatchObject({ id: owner, unreadNotes: [], unreadDatabases: [] });
+    expect(journal.notes).toHaveLength(5);
+    expect((await runTest(journal.images[0].bytes)).length).toBeGreaterThan(60);
+  });
+
   it("finds nothing on a device without the old app, and creates nothing", async () => {
     await installDevice({ databases: [], localStorage: {} });
     expect(await runTest(readDevice())).toMatchObject({ journals: [], isLocked: false });
@@ -141,6 +154,33 @@ describe("keys", () => {
       old.databases = old.databases.filter(({ name }) => name !== UNIFIED);
     });
     expect(device.isLocked).toBe(false);
+  });
+
+  it("asks for the password when only an image needs it", async () => {
+    const onlyImage = (old: Golden) => {
+      forgetDevice(old);
+      rowsOf(old, UNIFIED, "notes").length = 0;
+    };
+    expect((await read(onlyImage)).isLocked).toBe(true);
+    expect((await read(onlyImage, LOCAL_PASSWORD)).isLocked).toBe(false);
+  });
+
+  it("uses the good keys of a keyring with a damaged one", async () => {
+    const device = await read((old) => {
+      const ring = JSON.parse(old.localStorage.dailynote_keyring_v1);
+      const damaged = { a: 5, b: { wrappedDek: "%", dekIv: "%" } };
+      old.localStorage.dailynote_keyring_v1 = JSON.stringify({ ...damaged, ...ring });
+    });
+    expect(unreadOf(device)).toEqual([]);
+  });
+
+  it("uses the password when the copy for the device key is damaged", async () => {
+    const device = await read((old) => {
+      const meta = JSON.parse(old.localStorage.dailynote_vault_meta_v1);
+      meta.wrapped.device = { iv: 5 };
+      old.localStorage.dailynote_vault_meta_v1 = JSON.stringify(meta);
+    }, LOCAL_PASSWORD);
+    expect(unreadOf(device)).toEqual([]);
   });
 
   it("opens a note that names no key", async () => {
@@ -222,6 +262,16 @@ describe("damaged rows are listed, and hide nothing else", () => {
     expect(notesOf(device).find(({ day }) => day === "10-03-2026")).toMatchObject({
       weather: null,
     });
+  });
+
+  it("an image with an incomplete description, which the old app shows too", async () => {
+    const { journals } = await read((old) => {
+      const [row] = rowsOf(old, UNIFIED, "image_meta");
+      row.value = { id: row.value.id, noteDate: "01-03-2026", width: "4" };
+    });
+    const image = journals.flatMap(({ images }) => images).find(({ name }) => name === "")!;
+    expect(image).toMatchObject({ type: "application/octet-stream", width: 0 });
+    expect((await runTest(image.bytes)).length).toBeGreaterThan(60);
   });
 
   it("an image that is damaged or lost", async () => {

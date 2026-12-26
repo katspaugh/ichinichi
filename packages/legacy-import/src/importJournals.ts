@@ -4,7 +4,7 @@ import { includes, isBlank, Weather, type Day, type Note } from "@ichinichi/core
 import { Journal } from "@ichinichi/journal";
 import { sha256 } from "./hash";
 import { imageIds, withImages, type NewImage } from "./html";
-import type { OldImage, OldJournal, OldNote, Problem, Unreadable } from "./oldJournal";
+import type { OldImage, OldJournal, OldNote, Place, Problem, Unreadable } from "./oldJournal";
 
 export interface Report {
   /** Days that this run added, or added text to. */
@@ -15,6 +15,7 @@ export interface Report {
   readonly keptBoth: ReadonlyArray<Day>;
   /** Notes deleted in the old app. They stay deleted here and can be restored. */
   readonly deleted: ReadonlyArray<Day>;
+  /** Images added by this run and read back. */
   readonly newImages: number;
   /** Empty if everything arrived. */
   readonly problems: ReadonlyArray<Problem>;
@@ -43,17 +44,35 @@ const newestOf = (copies: ReadonlyArray<OldNote>): OldNote =>
  * What makes a block the same as another. Time rules are the same if their time is,
  * even if their label is not: a merge keeps only one of them.
  */
-const identity = (block: string) =>
-  /^<hr\b[^>]*\bdata-timestamp="([^"]*)"/i.exec(block)?.[1] ?? block;
+function identity(block: string): string {
+  const time = Date.parse(/^<hr\b[^>]*\bdata-timestamp="([^"]*)"/i.exec(block)?.[1] ?? "");
+  return Number.isNaN(time) ? block : `time ${time}`;
+}
 
-/** Whether `others` have everything that `note` has. */
-const isCovered = (note: OldNote, ...others: ReadonlyArray<OldNote>) => {
-  const known = new Set(others.flatMap(({ blocks }) => blocks.map(identity)));
-  return (
-    note.blocks.every((block) => isBlank([block]) || known.has(identity(block))) &&
-    (!note.weather || others.some(({ weather }) => weather))
-  );
-};
+/** Without empty lines. Rules stay, because they say when something was written. */
+const contentOf = (blocks: ReadonlyArray<string>) =>
+  blocks.filter((block) => /^<hr\b/i.test(block) || !isBlank([block])).map(identity);
+
+/** Whether `whole` has everything that `part` has, in the same order. */
+function isPartOf(part: ReadonlyArray<string>, whole: ReadonlyArray<string>): boolean {
+  const blocks = contentOf(whole);
+  let at = 0;
+  return contentOf(part).every((block) => (at = blocks.indexOf(block, at) + 1) > 0);
+}
+
+/** As above, but in any order, as after a merge. */
+function isAmong(part: ReadonlyArray<string>, whole: ReadonlyArray<string>): boolean {
+  const left = contentOf(whole);
+  return contentOf(part).every((block) => {
+    const at = left.indexOf(block);
+    return at >= 0 && left.splice(at, 1).length > 0;
+  });
+}
+
+const sameWeather = Schema.toEquivalence(Schema.NullOr(Weather));
+
+const isCovered = (note: OldNote, other: OldNote) =>
+  isPartOf(note.blocks, other.blocks) && (!note.weather || other.weather !== null);
 
 /**
  * Which copies of one day to bring over. The device may keep outdated copies from
@@ -85,9 +104,14 @@ function choose(places: ReadonlyArray<OldJournal>) {
     const used = pick(notes);
     chosen.push(...used.map((note) => ({ note, images })));
     for (const note of notes) {
-      const { day, place, isDeleted, blocks } = note;
-      if (used.includes(note) || isCovered({ ...note, weather: null }, ...used)) continue;
-      problems.push({ _tag: "UnusedText", day, place, isDeleted, blocks });
+      if (used.includes(note)) continue;
+      const { day, place, isDeleted, blocks, weather } = note;
+      if (!used.some((other) => isPartOf(blocks, other.blocks))) {
+        problems.push({ _tag: "UnusedText", day, place, isDeleted, blocks });
+      }
+      if (weather && !isDeleted && !used.some((other) => sameWeather(weather, other.weather))) {
+        problems.push({ _tag: "UnusedWeather", day, place, weather });
+      }
     }
   }
 
@@ -112,9 +136,11 @@ function choose(places: ReadonlyArray<OldJournal>) {
 
   // Deleted in one place only means that nobody knows. So it is listed.
   const shown = new Set(chosen.flatMap(({ note }) => imageIds(note.blocks)));
-  const unused = images.filter(({ id, isDeleted }) => !isDeleted && !shown.has(id));
-  for (const { date, id, name } of new Map(unused.map((image) => [image.id, image])).values()) {
+  for (const { date, id, name, isDeleted } of images) {
+    if (isDeleted || shown.has(id)) continue;
     problems.push({ _tag: "ImageNotUsed", date, id, name });
+    // Once is enough for several copies, but rows without an id are not copies.
+    if (id !== "?") shown.add(id);
   }
   return { chosen, problems };
 }
@@ -122,48 +148,47 @@ function choose(places: ReadonlyArray<OldJournal>) {
 const sameBytes = (a: Uint8Array, b: Uint8Array) =>
   a.length === b.length && a.every((byte, index) => byte === b[index]);
 
-const sameWeather = Schema.toEquivalence(Schema.NullOr(Weather));
+const sameBlocks = (a: ReadonlyArray<string>, b: ReadonlyArray<string>) =>
+  a.length === b.length && a.every((block, index) => block === b[index]);
 
-/** Whether everything in `old` is in `stored`, which `isMerged` with other text or not. */
-function arrived(old: Note, stored: Note | null, isMerged: boolean): boolean {
-  if (!stored) return false;
-  if (isMerged) {
-    const known = new Set(stored.blocks.map(identity));
-    return (
-      old.blocks.every((block) => isBlank([block]) || known.has(identity(block))) &&
-      (!old.weather || stored.weather !== null)
-    );
-  }
-  return (
-    old.blocks.length === stored.blocks.length &&
-    old.blocks.every((block, index) => block === stored.blocks[index]) &&
-    sameWeather(old.weather, stored.weather)
-  );
+/** Whether `stored` is what comes of adding `old` to `before`. */
+function arrived(old: Note, before: Note | null, stored: Note | null): boolean {
+  if (!stored || !sameWeather(stored.weather, before?.weather ?? old.weather)) return false;
+  if (!before) return sameBlocks(old.blocks, stored.blocks);
+  return [old, before].every(({ blocks }) => isAmong(blocks, stored.blocks));
 }
 
 /** Only ever written once: by the import, on a day that had no note. */
 const isUntouched = ({ version }: Note) =>
   Object.values(version).reduce((sum, count) => sum + count, 0) === 2;
 
+type Days = "imported" | "alreadyImported" | "deleted";
+const outcome = (days: Days | null, ...problems: Problem[]) => ({ days, problems });
+
 const make = Effect.gen(function* () {
   const journal = yield* Journal;
   const sealer = yield* JournalCrypto;
   const blobs = yield* BlobStore;
 
-  /** The first copy of an image that can be read, or why there is none. */
+  /** The first copy of an image that can be read, and what is wrong with those before it. */
   const readFirst = Effect.fnUntraced(function* (copies: ReadonlyArray<OldImage>) {
-    let reason: Unreadable = "Missing";
-    for (const { bytes } of copies) {
+    const failures: Array<{ readonly reason: Unreadable; readonly place: Place }> = [];
+    for (const { bytes, place } of copies) {
       const read = yield* Effect.result(bytes);
       // The old app stored an empty file when it had lost the image itself.
-      if (Result.isSuccess(read) && read.success.length > 0) return Result.succeed(read.success);
-      if (Result.isFailure(read) && read.failure.reason !== "Missing") reason = read.failure.reason;
+      if (Result.isSuccess(read) && read.success.length > 0) {
+        return { bytes: read.success, failures };
+      }
+      // The old app did not keep every image in both places. That is no failure.
+      if (Result.isFailure(read) && read.failure.reason !== "Missing") {
+        failures.push({ reason: read.failure.reason, place });
+      }
     }
-    return Result.fail(reason);
+    return { bytes: null, failures };
   });
 
   const importImage = Effect.fnUntraced(function* (
-    day: Day,
+    { day, place }: OldNote,
     id: string,
     copies: ReadonlyArray<OldImage>,
   ) {
@@ -172,7 +197,7 @@ const make = Effect.gen(function* () {
     const details = copies.find(({ type }) => type) ?? null;
     const image: NewImage = { id: blobId, details };
     const about = { day, id, name: details?.name ?? "" };
-    const done = (problem: Problem | null, isNew = false) => ({ image, isNew, problem });
+    const done = (isNew: boolean, ...problems: Problem[]) => ({ image, isNew, problems });
 
     const store = Effect.gen(function* () {
       const open = Effect.flatMap(blobs.get(blobId), (envelope) =>
@@ -180,21 +205,24 @@ const make = Effect.gen(function* () {
           ? Effect.orElseSucceed(sealer.openBlob(blobId, envelope), () => "Damaged" as const)
           : Effect.succeed(null),
       );
-      const stored = yield* open;
-      if (stored === "Damaged") return done({ _tag: "ImageDiffers", ...about });
-      if (stored) return done(null);
+      const before = yield* open;
+      const { bytes, failures } = yield* readFirst(copies);
+      const hasOtherCopy = bytes !== null || before !== null;
+      if (!hasOtherCopy && failures.length === 0) failures.push({ reason: "Missing", place });
+      const problems = failures.map(
+        (failure): Problem => ({ _tag: "ImageNotRead", ...about, ...failure, hasOtherCopy }),
+      );
 
-      const bytes = yield* readFirst(copies);
-      if (Result.isFailure(bytes)) {
-        return done({ _tag: "ImageNotRead", ...about, reason: bytes.failure });
+      if (bytes && !before) {
+        yield* blobs.put(blobId, yield* sealer.sealBlob(blobId, bytes), false);
       }
-      yield* blobs.put(blobId, yield* sealer.sealBlob(blobId, bytes.success), false);
-      const back = yield* open;
-      const isSame = back instanceof Uint8Array && sameBytes(back, bytes.success);
-      return isSame ? done(null, true) : done({ _tag: "ImageDiffers", ...about }, true);
+      const after = before ?? (yield* open);
+      const isWrong = after === "Damaged" || (bytes && !(after && sameBytes(after, bytes)));
+      if (isWrong) problems.push({ _tag: "ImageDiffers", ...about });
+      return done(!before && !isWrong && bytes !== null, ...problems);
     });
     return yield* Effect.catch(store, (error) =>
-      Effect.succeed(done({ _tag: "ImageNotSaved", ...about, error })),
+      Effect.succeed(done(false, { _tag: "ImageNotSaved", ...about, error })),
     );
   });
 
@@ -210,28 +238,42 @@ const make = Effect.gen(function* () {
     return { [`old-app:${yield* sha256(content)}`]: 1 };
   });
 
-  const importDeleted = Effect.fnUntraced(function* (old: Note) {
-    const current = yield* journal.read(old.day);
+  const importDeleted = Effect.fnUntraced(function* (old: Note, { place }: OldNote) {
+    const { day, blocks, version } = old;
+    const current = yield* journal.read(day);
+    const isImported = current !== null && includes(current.version, version);
     // Interrupted between the two writes below in an earlier run.
-    const isHalfDone =
-      current !== null && includes(current.version, old.version) && isUntouched(current);
+    const isHalfDone = isImported && isUntouched(current);
     if (!isHalfDone) {
-      if (current || (yield* journal.removed(old.day))) return "alreadyImported" as const;
+      const text = current?.blocks ?? (yield* journal.removed(day));
+      if (isImported || (text && isPartOf(blocks, text))) return outcome("alreadyImported");
+      // It would show up among other text, or replace what can be restored now.
+      if (text) return outcome(null, { _tag: "UnusedText", day, place, isDeleted: true, blocks });
     }
-    const written = isHalfDone ? current : yield* journal.write(old.day, {}, old);
-    yield* journal.write(old.day, { blocks: [] }, written);
-    return "deleted" as const;
+    const written = isHalfDone ? current : yield* journal.write(day, {}, old);
+    yield* journal.write(day, { blocks: [] }, written);
+    const isRestorable = sameBlocks((yield* journal.removed(day)) ?? [], blocks);
+    return isRestorable && (yield* journal.read(day)) === null
+      ? outcome("deleted")
+      : outcome(null, { _tag: "NoteDiffers", day });
   });
 
-  const importNote = Effect.fnUntraced(function* (old: Note) {
-    const before = yield* journal.read(old.day);
-    if (before && includes(before.version, old.version)) return "alreadyImported" as const;
-    const written = yield* journal.write(old.day, {}, old);
-    // Imported earlier and deleted here since.
-    if (isBlank(written.blocks)) return "alreadyImported" as const;
-    return arrived(old, yield* journal.read(old.day), before !== null)
-      ? ("imported" as const)
-      : ("differs" as const);
+  const importNote = Effect.fnUntraced(function* (old: Note, { place }: OldNote) {
+    const { day, weather, version } = old;
+    const before = yield* journal.read(day);
+    if (before && includes(before.version, version)) return outcome("alreadyImported");
+    const kept = before?.weather;
+    const written = yield* journal.write(day, kept ? { weather: kept } : {}, old);
+    if (isBlank(written.blocks) && (yield* journal.removed(day))) {
+      // Imported earlier and deleted here since.
+      return outcome("alreadyImported");
+    }
+    if (!arrived(old, before, yield* journal.read(day))) {
+      return outcome(null, { _tag: "NoteDiffers", day });
+    }
+    return kept && weather && !sameWeather(kept, weather)
+      ? outcome("imported", { _tag: "UnusedWeather", day, place, weather })
+      : outcome("imported");
   });
 
   return { importImage, asWriter, importDeleted, importNote };
@@ -269,13 +311,13 @@ export const importJournals = Effect.fn("importJournals")(function* (
     // First, so that a note never shows an image that is not there yet.
     for (const id of imageIds(note.blocks)) {
       const result = yield* importImage(
-        day,
+        note,
         id,
         images.filter((image) => image.id === id),
       );
       found.set(id, result.image);
       if (result.isNew) newImages++;
-      if (result.problem) problems.push(result.problem);
+      problems.push(...result.problems);
     }
     const old: Note = {
       day,
@@ -284,14 +326,11 @@ export const importJournals = Effect.fn("importJournals")(function* (
       weather,
       updatedAt: new Date(updatedAt).toISOString(),
     };
-    const outcome = yield* (note.isDeleted ? importDeleted(old) : importNote(old)).pipe(
-      Effect.catch((error) => {
-        problems.push({ _tag: "NoteNotSaved", day, error });
-        return Effect.succeed(null);
-      }),
+    const result = yield* (note.isDeleted ? importDeleted(old, note) : importNote(old, note)).pipe(
+      Effect.catch((error) => Effect.succeed(outcome(null, { _tag: "NoteNotSaved", day, error }))),
     );
-    if (outcome === "differs") problems.push({ _tag: "NoteDiffers", day });
-    else if (outcome) days[outcome].add(day);
+    if (result.days) days[result.days].add(day);
+    problems.push(...result.problems);
   }
   yield* onProgress({ done: chosen.length, total: chosen.length });
   const report: Report = {

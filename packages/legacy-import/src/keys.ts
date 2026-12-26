@@ -94,13 +94,16 @@ const VaultMeta = Schema.fromJsonString(
     kdf: Schema.Struct({ salt: base64, iterations: Iterations }),
     wrapped: Schema.Struct({
       password: Schema.Struct({ iv: base64, data: base64 }),
-      device: Schema.optional(Schema.Struct({ iv: base64, data: base64 })),
+      /** Checked later, because the password works without it. */
+      device: Schema.optional(Schema.Unknown),
     }),
   }),
 );
 const WrappedKey = Schema.Struct({ iv: base64, data: base64 });
-const Keyring = Schema.fromJsonString(
-  Schema.Record(Schema.String, Schema.Struct({ wrappedDek: base64, dekIv: base64 })),
+/** Entries are checked one by one, so that a damaged one does not spoil the others. */
+const Keyring = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown));
+const asKeyringEntry = Schema.decodeUnknownOption(
+  Schema.Struct({ wrappedDek: base64, dekIv: base64 }),
 );
 
 /** The old app's settings. Only ever read. */
@@ -136,9 +139,8 @@ export const openDeviceKeys = Effect.fnUntraced(function* (
 
   const meta = setting("vault_meta_v1", VaultMeta);
   let local: OldKey | null = null;
-  if (meta?.wrapped.device && deviceKey) {
-    local = yield* unwrapWithDeviceKey(deviceKey, sealed(meta.wrapped.device));
-  }
+  const forDevice = Option.getOrNull(asWrappedKey(meta?.wrapped.device));
+  if (forDevice && deviceKey) local = yield* unwrapWithDeviceKey(deviceKey, sealed(forDevice));
   if (meta && !local && password) {
     local = yield* unwrapWithPassword(password, meta.kdf, sealed(meta.wrapped.password));
   }
@@ -146,8 +148,11 @@ export const openDeviceKeys = Effect.fnUntraced(function* (
     found.push(local);
     const cached = setting("cloud_dek_cache_v1", Schema.fromJsonString(WrappedKey));
     if (cached) found.push(yield* unwrapWithKey(local.note, sealed(cached)));
-    for (const { wrappedDek, dekIv } of Object.values(setting("keyring_v1", Keyring) ?? {})) {
-      found.push(yield* unwrapWithKey(local.note, { nonce: dekIv, ciphertext: wrappedDek }));
+    for (const row of Object.values(setting("keyring_v1", Keyring) ?? {})) {
+      const entry = Option.getOrNull(asKeyringEntry(row));
+      if (!entry) continue;
+      const wrapped = { nonce: entry.dekIv, ciphertext: entry.wrappedDek };
+      found.push(yield* unwrapWithKey(local.note, wrapped));
     }
   }
   return { keys: keysOf(found), isLocked: meta !== null && local === null };

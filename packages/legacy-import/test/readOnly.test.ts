@@ -1,3 +1,4 @@
+import { IDBCursor } from "fake-indexeddb";
 import { Effect, Layer, Redacted } from "effect";
 import { beforeEach, describe, expect, it } from "vitest";
 import { importJournals, readCloud, readDevice } from "../src/index";
@@ -22,9 +23,10 @@ import {
  * whole import must not write, delete or upgrade anything there.
  */
 it.each([
-  ["everything can be opened", () => {}],
+  ["everything can be opened", 9, () => {}],
   [
     "keys, rows and files are damaged or gone",
+    7,
     (old: ReturnType<typeof golden>) => {
       rowsOf(old, "dailynotes-vault", "keys").length = 0;
       rowsOf(old, "dailynotes-unified", "images").length = 0;
@@ -35,7 +37,7 @@ it.each([
   ],
 ])(
   "an import changes nothing in the old app when %s",
-  async (_name, change) => {
+  async (_name, days, change) => {
     const old = golden();
     change(old);
     await installDevice(old);
@@ -50,7 +52,12 @@ it.each([
         const cloud = yield* readCloud(SERVER, EMAIL, Redacted.make(CLOUD_PASSWORD), device.keys);
         const services = yield* Layer.build(newJournal());
         for (let run = 0; run < 2; run++) {
-          yield* Effect.provide(importJournals([...device.journals, cloud]), services);
+          const report = yield* Effect.provide(
+            importJournals([...device.journals, cloud]),
+            services,
+          );
+          // Or else this test would be about nothing.
+          expect(report.imported).toHaveLength(run === 0 ? days : 0);
         }
       }),
     );
@@ -91,6 +98,13 @@ describe("the check above notices", () => {
     ["open with a version", () => indexedDB.open("dailynotes-unified", 5)],
     ["setItem", () => localStorage.setItem("a", "b")],
     ["removeItem", () => localStorage.removeItem("a")],
+    ["clear", () => localStorage.clear()],
+    ["createIndex", () => store().createIndex("a", "a")],
+    ["deleteIndex", () => store().deleteIndex("a")],
+    ["update", () => IDBCursor.prototype.update({})],
+    ["delete", () => IDBCursor.prototype.delete()],
+    ["createObjectStore", () => db.createObjectStore("a")],
+    ["deleteObjectStore", () => db.deleteObjectStore("notes")],
   ])("%s", (what, act) => {
     expect(act).toThrow("Forbidden");
     expect(attempts).toEqual([what]);

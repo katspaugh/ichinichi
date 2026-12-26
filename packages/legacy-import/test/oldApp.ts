@@ -20,7 +20,7 @@ export type Loose = any;
  * Written by the current app's own code (its vault, encryption, RxDB storage and
  * push code at commit 3cd9268) from invented notes, then dumped. So these tests do
  * not merely check that the reader agrees with somebody's idea of the format.
- * The keys were made for this file and open nothing else.
+ * The keys were made for this file and open nothing else. See `golden.md`.
  */
 export interface Golden {
   databases: Array<{
@@ -311,6 +311,7 @@ export const oldImage = (id: string, bytes: OldImage["bytes"]): OldImage => ({
   height: 3,
   date: "01-03-2026",
   isDeleted: false,
+  place: "device",
   bytes,
 });
 

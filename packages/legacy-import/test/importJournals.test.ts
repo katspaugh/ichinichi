@@ -1,12 +1,12 @@
 import { BlobStore, JournalCrypto, JournalId, RecordStore, StoreFull } from "@ichinichi/contracts";
-import { parseDay, type Day } from "@ichinichi/core";
+import { parseDay, type Day, type Note, type Weather } from "@ichinichi/core";
 import { createJournalKey, layer as realCrypto } from "@ichinichi/crypto";
 import { Journal } from "@ichinichi/journal";
 import { makeMemoryServer, runTest, syncOnce } from "@ichinichi/testing";
 import { Context, Effect, Layer, Redacted, type Scope } from "effect";
 import { describe, expect, it } from "vitest";
 import { importJournals, readCloud, readDevice, type Problem } from "../src/index";
-import { CannotRead, type OldImage, type OldJournal } from "../src/oldJournal";
+import { CannotRead, damagedImage, type OldImage, type OldJournal } from "../src/oldJournal";
 import {
   CLOUD_PASSWORD,
   EMAIL,
@@ -300,6 +300,8 @@ describe("a second run", () => {
             id: "i",
             name: "i.png",
             reason: "Unreachable",
+            place: "device",
+            hasOtherCopy: false,
           },
         ]);
         const before = yield* stored;
@@ -401,11 +403,42 @@ describe("copies of one day", () => {
     });
   });
 
+  it.each<[string, string, string, string[]]>([
+    ["a repeated paragraph", "<p>a</p><p>a</p>", "<p>a</p>", ["<p>a</p>", "<p>a</p>"]],
+    [
+      "the time of an entry",
+      '<hr data-timestamp="2026-03-01T09:00:00.000Z"><p>a</p>',
+      '<hr data-timestamp="2026-03-01T10:00:00.000Z"><p>a</p>',
+      [
+        '<hr data-timestamp="2026-03-01T09:00:00.000Z">',
+        '<hr data-timestamp="2026-03-01T10:00:00.000Z">',
+        "<p>a</p>",
+        "<p>a</p>",
+      ],
+    ],
+  ])("does not lose %s that only one copy has", async (_name, mine, theirs, blocks) => {
+    for (const [one, other] of [
+      [1, 2],
+      [2, 1],
+    ]) {
+      const result = await outcome(device(mine, one), cloud(theirs, other));
+      expect(result).toMatchObject({ blocks, problems: [] });
+    }
+  });
+
+  it("says that both were kept when paragraphs are in another order", async () => {
+    const result = await outcome(device("<p>a</p><p>b</p>", 1), cloud("<p>b</p><p>a</p>", 2));
+    expect(result).toEqual({ blocks: ["<p>a</p>", "<p>b</p>"], problems: [], keptBoth: [FIRST] });
+  });
+
   it("takes time rules of the same time for the same, whatever their label", async () => {
     const rule = (label: string) =>
       `<hr data-timestamp="2026-03-01T09:00:00.000Z" data-label="${label}">`;
     const mine = `${rule("9:00 AM")}<p>a</p>`;
-    const same = await outcome(device(mine, 1), cloud(`${rule("09:00")}<p>a</p>`, 2));
+    const same = await outcome(
+      device(mine, 1),
+      cloud(`${rule("09:00").replace(".000Z", "Z")}<p>a</p>`, 2),
+    );
     expect(same).toMatchObject({ problems: [], keptBoth: [] });
     const other = await outcome(device(mine, 1), cloud(`${rule("09:00")}<p>b</p>`, 2));
     expect(other).toMatchObject({ problems: [], keptBoth: [FIRST] });
@@ -522,13 +555,161 @@ describe("what goes wrong is listed, and the rest arrives", () => {
     }
   });
 
-  it("uses another copy of an image if the first cannot be read", async () => {
+  it("uses another copy of an image if the first cannot be read, and lists the first", async () => {
     const bad = Effect.fail(new CannotRead({ reason: "Damaged" }));
+    const inCloud = { ...oldImage("i", good), place: "cloud" as const };
+    const report = await withJournal(importJournals([picture([oldImage("i", bad), inCloud])]));
+    expect(report.newImages).toBe(1);
+    expect(report.problems).toEqual([
+      {
+        _tag: "ImageNotRead",
+        day: FIRST,
+        id: "i",
+        name: "i.png",
+        reason: "Damaged",
+        place: "device",
+        hasOtherCopy: true,
+      },
+    ]);
+  });
+
+  it("is silent about an image that one place never had, if the other has it", async () => {
+    const none = Effect.fail(new CannotRead({ reason: "Missing" }));
     const report = await withJournal(
-      importJournals([picture([oldImage("i", bad), oldImage("i", good)])]),
+      importJournals([picture([oldImage("i", none), oldImage("i", good)])]),
     );
     expect(report).toMatchObject({ newImages: 1, problems: [] });
   });
+
+  it("an image that differs from the stored one of the same id, in every run", () =>
+    withJournal(
+      Effect.gen(function* () {
+        yield* importJournals([picture([oldImage("i", good)])]);
+        const other = picture([oldImage("i", Effect.succeed(Uint8Array.of(9)))]);
+        for (let run = 0; run < 2; run++) {
+          const report = yield* importJournals([other]);
+          expect(report).toMatchObject({
+            newImages: 0,
+            problems: [{ _tag: "ImageDiffers", id: "i" }],
+          });
+        }
+      }),
+    ));
+
+  it("every damaged image row without an id", async () => {
+    const rows = [damagedImage("device", {}), damagedImage("cloud", {})];
+    const report = await withJournal(importJournals([oldJournal({ images: rows })]));
+    expect(tags(report.problems)).toEqual(["ImageNotUsed", "ImageNotUsed"]);
+  });
+
+  const weather = (city: string): Weather => ({
+    icon: "☀️",
+    temperatureHigh: 1,
+    temperatureLow: 0,
+    unit: "C",
+    city,
+  });
+
+  /** Imports `simple`'s first note over "mine" while the journal spoils what it reads. */
+  const spoiled = (spoil: (note: Note) => Note) =>
+    withJournal(
+      Effect.gen(function* () {
+        const journal = yield* Journal;
+        yield* journal.write(FIRST, { blocks: ["<p>mine</p>"], weather: weather("a") }, null);
+        const spoiling = Journal.of({
+          ...journal,
+          read: (one) =>
+            Effect.map(journal.read(one), (note) => {
+              return note && note.blocks.length > 1 ? spoil(note) : note;
+            }),
+        });
+        const old = oldJournal({ notes: [simple.notes[0]] });
+        const report = yield* Effect.provideService(importJournals([old]), Journal, spoiling);
+        return tags(report.problems);
+      }),
+    );
+
+  it("a merge that loses text from either side, or changes the weather", async () => {
+    const without = (lost: string) => (note: Note) => ({
+      ...note,
+      blocks: note.blocks.filter((block) => block !== lost),
+    });
+    expect(await spoiled((note) => note)).toEqual([]);
+    expect(await spoiled(without("<p>one</p>"))).toEqual(["NoteDiffers"]);
+    expect(await spoiled(without("<p>mine</p>"))).toEqual(["NoteDiffers"]);
+    expect(await spoiled((note) => ({ ...note, weather: weather("b") }))).toEqual(["NoteDiffers"]);
+    expect(await spoiled((note) => ({ ...note, weather: null }))).toEqual(["NoteDiffers"]);
+  });
+
+  it("a deleted note that cannot be restored afterwards, or is still there", () =>
+    withJournal(
+      Effect.gen(function* () {
+        const journal = yield* Journal;
+        const old = (date: string) =>
+          oldJournal({ notes: [oldNote(date, "<p>gone</p>", { isDeleted: true })] });
+        const forgetful = Journal.of({ ...journal, removed: () => Effect.succeed(null) });
+        const first = yield* Effect.provideService(
+          importJournals([old(FIRST)]),
+          Journal,
+          forgetful,
+        );
+        expect(first).toMatchObject({
+          deleted: [],
+          problems: [{ _tag: "NoteDiffers", day: FIRST }],
+        });
+        const stubborn = Journal.of({
+          ...journal,
+          write: (one, change, basedOn) => journal.write(one, change.blocks ? {} : change, basedOn),
+        });
+        const second = yield* Effect.provideService(
+          importJournals([old(SECOND)]),
+          Journal,
+          stubborn,
+        );
+        expect(second).toMatchObject({
+          deleted: [],
+          problems: [{ _tag: "NoteDiffers", day: SECOND }],
+        });
+      }),
+    ));
+
+  it("the text of a deleted note, if the day has other text here or had some", () =>
+    withJournal(
+      Effect.gen(function* () {
+        yield* write(FIRST, "<p>mine</p>");
+        yield* write(SECOND, "<p>mine</p>");
+        yield* write(SECOND);
+        const before = yield* stored;
+        const old = (date: string) => oldNote(date, "<p>gone</p>", { isDeleted: true });
+        const report = yield* importJournals([oldJournal({ notes: [old(FIRST), old(SECOND)] })]);
+        expect(yield* stored).toEqual(before);
+        expect(report).toMatchObject({ deleted: [], alreadyImported: [] });
+        const problem = {
+          _tag: "UnusedText",
+          place: "device",
+          isDeleted: true,
+          blocks: ["<p>gone</p>"],
+        };
+        expect(report.problems).toEqual([
+          { ...problem, day: FIRST },
+          { ...problem, day: SECOND },
+        ]);
+      }),
+    ));
+
+  it("weather that gives way to the weather already there", () =>
+    withJournal(
+      Effect.gen(function* () {
+        const journal = yield* Journal;
+        yield* journal.write(FIRST, { blocks: ["<p>mine</p>"], weather: weather("a") }, null);
+        const old = oldNote(FIRST, "<p>old</p>", { weather: weather("z") });
+        const report = yield* importJournals([oldJournal({ notes: [old] })]);
+        expect((yield* read(FIRST))?.weather?.city).toBe("a");
+        expect(report.problems).toEqual([
+          { _tag: "UnusedWeather", day: FIRST, place: "device", weather: weather("z") },
+        ]);
+      }),
+    ));
 
   it("an image that no note shows, once, and not if it was deleted", async () => {
     const shown = picture([oldImage("i", good), oldImage("lost", good)]);

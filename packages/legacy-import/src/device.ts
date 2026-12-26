@@ -30,14 +30,15 @@ const PLAIN = /^rxdb-dexie-ichinichi-(.+)--\d+--(notes|images)$/;
 
 const optionalText = Schema.optional(Schema.NullOr(Schema.String));
 
+/** Only the id is needed to find an image. The old app made up for the rest too. */
 const ImageDetails = Schema.Struct({
   id: Schema.String,
-  filename: Schema.String,
-  mimeType: Schema.String,
-  width: Schema.Finite,
-  height: Schema.Finite,
-  noteDate: Schema.String,
-  isDeleted: Schema.optional(Schema.Boolean),
+  filename: Schema.optional(Schema.Unknown),
+  mimeType: Schema.optional(Schema.Unknown),
+  width: Schema.optional(Schema.Unknown),
+  height: Schema.optional(Schema.Unknown),
+  noteDate: Schema.optional(Schema.Unknown),
+  isDeleted: Schema.optional(Schema.Unknown),
   /** As for notes below. */
   _deleted: Schema.optional(Schema.Unknown),
 });
@@ -77,11 +78,16 @@ const decodeAttachment = Schema.decodeUnknownOption(Attachment);
 
 const Accounts = Schema.fromJsonString(Schema.Record(Schema.String, Schema.String));
 
+const decodeKeyId = Schema.decodeUnknownOption(Schema.Struct({ keyId: Schema.String }));
+
 const missing = () => new CannotRead({ reason: "Missing" });
 
 /** An old database, whose images are read later, is read again for each of them. */
 const later = (row: Effect.Effect<unknown, OldDataUnavailable>) =>
   Effect.mapError(row, () => new CannotRead({ reason: "Unreachable" }));
+
+const textOr = (fallback: string, value: unknown) => (typeof value === "string" ? value : fallback);
+const sizeOf = (value: unknown) => (typeof value === "number" ? value : 0);
 
 function makeImages(
   rows: ReadonlyArray<unknown>,
@@ -89,10 +95,19 @@ function makeImages(
 ): OldImage[] {
   return rows.map((row) => {
     const details = Option.getOrNull(decodeDetails(row));
-    if (!details) return damagedImage(row);
-    const { id, filename: name, mimeType: type, width, height, noteDate: date } = details;
-    const isDeleted = details.isDeleted === true || details._deleted === "1";
-    return { id, name, type, width, height, date, isDeleted, bytes: bytes(id) };
+    if (!details) return damagedImage("device", row);
+    const { id } = details;
+    return {
+      id,
+      name: textOr("", details.filename),
+      type: textOr("application/octet-stream", details.mimeType),
+      width: sizeOf(details.width),
+      height: sizeOf(details.height),
+      date: textOr("?", details.noteDate),
+      isDeleted: details.isDeleted === true || details._deleted === "1",
+      place: "device",
+      bytes: bytes(id),
+    };
   });
 }
 
@@ -128,7 +143,12 @@ const readSealed = Effect.fnUntraced(function* (name: string, id: string, keys: 
       return yield* openText(keys, "image", stored.keyId, stored);
     }),
   );
-  return { id, notes, images, unreadNotes, unreadDatabases: [] } satisfies OldJournal;
+  const hasSealedImage = details.some((row) =>
+    Option.match(decodeKeyId(row), { onNone: () => true, onSome: ({ keyId }) => !keys.has(keyId) }),
+  );
+  const needsKey = hasSealedImage || unreadNotes.some(({ reason }) => reason === "NoKey");
+  const journal: OldJournal = { id, notes, images, unreadNotes, unreadDatabases: [] };
+  return { journal, needsKey };
 });
 
 /** The storage since April 2026: RxDB on Dexie, one database per collection, not sealed. */
@@ -190,27 +210,20 @@ export const readDevice = Effect.fn("readDevice")(function* (
   );
 
   const journals: OldJournal[] = [];
+  let needsKey = false;
   for (const name of names) {
     const sealed = SEALED.exec(name);
     const plain = PLAIN.exec(name);
     if (!sealed && !plain) continue;
     const id = plain ? plain[1] : ownerOf(sealed?.[1] ?? "1");
-    const journal = plain ? readPlain(name, id, plain[2]) : readSealed(name, id, keys);
-    journals.push(
-      yield* Effect.orElseSucceed(
-        journal,
-        (): OldJournal => ({
-          id,
-          notes: [],
-          images: [],
-          unreadNotes: [],
-          unreadDatabases: [name],
-        }),
-      ),
-    );
+    const nothing = { id, notes: [], images: [], unreadNotes: [], unreadDatabases: [name] };
+    const found = yield* (
+      plain
+        ? Effect.map(readPlain(name, id, plain[2]), (journal) => ({ journal, needsKey: false }))
+        : readSealed(name, id, keys)
+    ).pipe(Effect.orElseSucceed(() => ({ journal: nothing, needsKey: false })));
+    journals.push(found.journal);
+    needsKey ||= found.needsKey;
   }
-  const needsKey = journals.some(({ unreadNotes }) =>
-    unreadNotes.some(({ reason }) => reason === "NoKey"),
-  );
   return { journals, keys, isLocked: isLocked && needsKey };
 });
