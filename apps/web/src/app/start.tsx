@@ -2,6 +2,7 @@ import type { StoreError } from "@ichinichi/contracts";
 import { Cause, Exit, ManagedRuntime } from "effect";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { applyStoredTheme } from "../features/preferences";
 import { AppRuntime } from "../platform/AppRuntime";
 import { ErrorBoundary } from "../ui/ErrorBoundary";
 import type { Feature } from "../ui/feature";
@@ -17,6 +18,7 @@ export async function start(
   storage: StorageLayer,
   features: ReadonlyArray<Feature>,
 ): Promise<ManagedRuntime.ManagedRuntime<MainServices, StoreError>> {
+  applyStoredTheme();
   const runtime = ManagedRuntime.make(mainLayer(storage, features));
   const root = createRoot(element);
   const built = await runtime.runPromiseExit(runtime.contextEffect);

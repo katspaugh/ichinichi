@@ -7,6 +7,7 @@ import {
   type PreferencesCommand,
   type PreferencesEvent,
   type PreferencesState,
+  type Theme,
 } from "./machine";
 
 /** The first day of the week where the user lives. Some browsers do not know it. */
@@ -18,13 +19,23 @@ function localWeekStart(): number {
   return ((locale.getWeekInfo?.() ?? locale.weekInfo)?.firstDay ?? 0) % 7;
 }
 
+const stored = () => preferencesFrom(readSetting, localWeekStart());
+
+function applyTheme(theme: Theme) {
+  const { dataset } = document.documentElement;
+  if (theme === "system") delete dataset.theme;
+  else dataset.theme = theme;
+}
+
+/** For the first paint, which does not wait until the services are built. */
+export const applyStoredTheme = () => applyTheme(stored().theme);
+
 const run = (command: PreferencesCommand) =>
-  Effect.sync(() => {
-    if (command._tag === "Store") return writeSetting(command.key, command.value);
-    const { dataset } = document.documentElement;
-    if (command.theme === "system") delete dataset.theme;
-    else dataset.theme = command.theme;
-  });
+  Effect.sync(() =>
+    command._tag === "Store"
+      ? writeSetting(command.key, command.value)
+      : applyTheme(command.theme),
+  );
 
 export class Preferences extends Context.Service<
   Preferences,
@@ -33,7 +44,7 @@ export class Preferences extends Context.Service<
   static readonly layer = Layer.effect(
     Preferences,
     Effect.suspend(() =>
-      spawn(machine(preferencesFrom(readSetting, localWeekStart())), {
+      spawn(machine(stored()), {
         run,
         onCrash: (): PreferencesEvent => ({ _tag: "PanelClosed" }),
       }),

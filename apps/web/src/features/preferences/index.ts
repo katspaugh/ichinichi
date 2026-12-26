@@ -1,2 +1,2 @@
-export { Preferences } from "./service";
+export { applyStoredTheme, Preferences } from "./service";
 export { SettingsPanel } from "./SettingsPanel";
