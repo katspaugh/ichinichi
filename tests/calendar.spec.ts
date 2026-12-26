@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures';
+import { test, expect, getComposer } from './fixtures';
 
 test.describe('Calendar Navigation', () => {
   test.describe.configure({ mode: 'serial' });
@@ -42,6 +42,6 @@ test.describe('Calendar Navigation', () => {
       `[role="button"][aria-label*="${dayOfWeek}"][aria-label*="${month} ${day}"]`
     );
     await todayCell.click();
-    await expect(page.locator('[data-note-editor="content"]')).toBeVisible();
+    await expect(getComposer(page)).toBeVisible();
   });
 });
