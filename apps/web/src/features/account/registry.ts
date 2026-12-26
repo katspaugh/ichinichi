@@ -60,6 +60,21 @@ export class DeviceRegistry extends Context.Service<
   }
 >()("@ichinichi/web/DeviceRegistry") {}
 
+/** The journal belongs to another account, so its notes may not go to this one. */
+export class OwnedByOther extends Schema.TaggedError<OwnedByOther>()("OwnedByOther", {}) {}
+
+/**
+ * Gives a journal to an account, before any of its notes leave this device or join
+ * others. One that somebody has already keeps its owner.
+ */
+export const claim = Effect.fnUntraced(function* (id: JournalId, account: Account) {
+  const registry = yield* DeviceRegistry;
+  const now = yield* registry.change((before) =>
+    infoOf(before, id).account ? before : withInfo(before, id, { account }),
+  );
+  if (infoOf(now, id).account?.id !== account.id) return yield* new OwnedByOther();
+});
+
 /** Unlike any name of the current app or of `@ichinichi/store`. */
 const DATABASE = "journals-of-this-device";
 const STORE = "registry";

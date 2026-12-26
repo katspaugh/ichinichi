@@ -11,7 +11,15 @@ import { decodeNote, includes, isBlank, type MalformedNote, type NewerFormat, ty
 import type { Journal, JournalError } from "@ichinichi/journal";
 import { Effect, type Scope } from "effect";
 import { DeviceJournals, notesOf, type OpenJournal } from "./journals";
-import { DeviceRegistry, infoOf, withInfo, type Account, type JournalInfo } from "./registry";
+import {
+  claim,
+  DeviceRegistry,
+  infoOf,
+  withInfo,
+  type Account,
+  type JournalInfo,
+  type OwnedByOther,
+} from "./registry";
 
 type Notes = Journal["Service"];
 type Copied = JournalInfo["copied"];
@@ -132,14 +140,17 @@ export const countUnsynced = Effect.fnUntraced(function* ({ records, blobs }: Op
   return Math.max(behind.length + damaged.length, images.length > 0 ? 1 : 0);
 });
 
+/** Notes with text, and deleted ones that can still be restored. */
 const countNotes = Effect.fnUntraced(function* (journal: OpenJournal) {
-  let count = (yield* journal.records.damaged).length;
+  let notes = (yield* journal.records.damaged).length;
+  let deleted = 0;
   for (const record of yield* journal.records.list) {
     const note = yield* Effect.option(openNote(journal, record));
     // One that cannot be read counts: nobody can say that it is empty.
-    if (note._tag === "None" || (note.value && !isBlank(note.value.blocks))) count++;
+    if (note._tag === "None" || (note.value && !isBlank(note.value.blocks))) notes++;
+    else if (note.value?.removed) deleted++;
   }
-  return count;
+  return { notes, deleted };
 });
 
 /** What has to happen to the journal on screen before another one takes its place. */
@@ -150,7 +161,7 @@ export type Relation =
   /** An older journal of the same account. */
   | { readonly _tag: "Older" }
   /** Notes that belong to no account yet. The user has to agree before they join one. */
-  | { readonly _tag: "Local"; readonly notes: number }
+  | { readonly _tag: "Local"; readonly notes: number; readonly deleted: number }
   /** The journal of someone else. It is put aside, never joined. */
   | { readonly _tag: "Foreign"; readonly email: string; readonly unsynced: number };
 
@@ -165,23 +176,27 @@ export const relate = Effect.fn("relate")(function* (
     return { _tag: "Foreign", email: owner.email, unsynced: yield* countUnsynced(active) };
   }
   if (owner) return { _tag: "Older" };
-  const notes = yield* countNotes(active);
-  if (notes > 0) return { _tag: "Local", notes };
-  // Deleted notes can be restored, so a journal that has only those is joined too.
-  return (yield* active.records.list).length > 0 ? { _tag: "Older" } : { _tag: "Empty" };
+  const count = yield* countNotes(active);
+  return count.notes + count.deleted > 0 ? { _tag: "Local", ...count } : { _tag: "Empty" };
 });
 
-/** Shows `target` from the next start on. With `join`, the notes on screen come along. */
+/**
+ * Shows `target`, the journal of `account`, from the next start on. With `join`, the
+ * notes on screen come along. From then on they belong to that account as well.
+ */
 export const moveTo = Effect.fn("moveTo")(function* (
   active: OpenJournal,
   target: OpenJournal,
+  account: Account,
   join: boolean,
-): Effect.fn.Return<void, StoreError, DeviceRegistry | Scope.Scope> {
+): Effect.fn.Return<void, StoreError | OwnedByOther, DeviceRegistry | Scope.Scope> {
   const registry = yield* DeviceRegistry;
   if (!join) {
     yield* registry.change((now) => ({ ...now, active: target.id }));
     return;
   }
+  yield* claim(target.id, account);
+  yield* claim(active.id, account);
   const { copied } = yield* copyJournal(active, target, yield* notesOf(target), {});
   // Only now does anything change for the user. Until here both are as they were.
   yield* registry.change((now) => {
@@ -208,9 +223,13 @@ export const catchUp = Effect.fn("catchUp")(function* (
 ): Effect.fn.Return<number, StoreError, DeviceRegistry | DeviceJournals> {
   const registry = yield* DeviceRegistry;
   const journals = yield* DeviceJournals;
+  const known = yield* registry.read;
+  const owner = infoOf(known, active.id).account?.id;
   let left = 0;
-  for (const { id, joinedTo, copied } of (yield* registry.read).journals) {
+  for (const { id, account, joinedTo, copied } of known.journals) {
     if (joinedTo !== active.id || id === active.id) continue;
+    // Joining made them one owner's. Anything else would be a mix-up, so hands off.
+    if (!owner || account?.id !== owner) continue;
     yield* Effect.scoped(
       Effect.gen(function* () {
         const from = yield* journals.open(id);

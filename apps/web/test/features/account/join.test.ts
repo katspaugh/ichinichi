@@ -1,4 +1,4 @@
-import { BlobId } from "@ichinichi/contracts";
+import { BlobId, type JournalId } from "@ichinichi/contracts";
 import { createJournalKey } from "@ichinichi/crypto";
 import { runTest } from "@ichinichi/testing";
 import { Effect, Exit, type Scope } from "effect";
@@ -74,11 +74,11 @@ const localTexts = {
   "02-03-2024": p(`both, local ${picture}`),
 };
 
-const join = (ids: { local: typeof BlobId.Type | string; cloud: string }) =>
+const join = (ids: { readonly local: JournalId; readonly cloud: JournalId }) =>
   Effect.gen(function* () {
     const active = yield* openActive;
     if (active.id === ids.cloud) return;
-    yield* moveTo(active, yield* openJournal(ids.cloud as never), true);
+    yield* moveTo(active, yield* openJournal(ids.cloud), account, true);
   });
 
 describe("databases of a device", () => {
@@ -249,7 +249,7 @@ describe("joining the notes on this device with those of an account", () => {
         const newest = yield* device.run(
           Effect.gen(function* () {
             const next = yield* addJournal();
-            yield* moveTo(yield* openActive, next, true);
+            yield* moveTo(yield* openActive, next, account, true);
             yield* write(yield* openJournal(local), "08-03-2024", "very late");
             return next.id;
           }),
@@ -298,7 +298,18 @@ describe("what happens to the journal on screen", () => {
 
   it("notes of nobody need the user's word", async () => {
     const written = Effect.flatMap(openActive, (journal) => write(journal, "01-03-2024", "mine"));
-    expect(await relation(written)).toEqual({ _tag: "Local", notes: 1 });
+    expect(await relation(written)).toEqual({ _tag: "Local", notes: 1, deleted: 0 });
+  });
+
+  it("so do deleted notes, since their text can be restored", async () => {
+    const deleted = Effect.gen(function* () {
+      const active = yield* openActive;
+      yield* write(active, "01-03-2024", "secret");
+      const notes = yield* notesOf(active);
+      const first = day("01-03-2024");
+      yield* notes.write(first, { blocks: [] }, yield* notes.read(first));
+    });
+    expect(await relation(deleted)).toEqual({ _tag: "Local", notes: 0, deleted: 1 });
   });
 
   it("a journal of someone else is put aside, with its unsynced notes counted", async () => {
@@ -318,6 +329,33 @@ describe("what happens to the journal on screen", () => {
     expect(await relation(older)).toEqual({ _tag: "Older" });
   });
 
+  it("notes of another account are never copied, whoever asks", () =>
+    runTest(
+      Effect.gen(function* () {
+        const device = yield* makeDevice;
+        const { local, cloud } = yield* prepare(device);
+        yield* device.run(
+          Effect.gen(function* () {
+            const registry = yield* DeviceRegistry;
+            // Another tab gave the notes to somebody else after this one had looked.
+            yield* registry.change((now) => withInfo(now, local, { account: other }));
+            const target = yield* openJournal(cloud);
+            const error = yield* Effect.flip(moveTo(yield* openActive, target, account, true));
+            expect(error._tag).toBe("OwnedByOther");
+            expect(Object.keys(yield* textsOf(target))).toEqual(["02-03-2024", "04-03-2024"]);
+            expect((yield* registry.read).active).toBe(local);
+
+            yield* registry.change((now) => ({
+              ...withInfo(now, local, { joinedTo: cloud }),
+              active: cloud,
+            }));
+            yield* catchUp(target, yield* notesOf(target));
+            expect(Object.keys(yield* textsOf(target))).toHaveLength(2);
+          }),
+        );
+      }),
+    ));
+
   it("putting one aside changes nothing in it", () =>
     runTest(
       Effect.gen(function* () {
@@ -325,7 +363,7 @@ describe("what happens to the journal on screen", () => {
         const { local, cloud } = yield* prepare(device);
         yield* device.run(
           Effect.gen(function* () {
-            yield* moveTo(yield* openActive, yield* openJournal(cloud), false);
+            yield* moveTo(yield* openActive, yield* openJournal(cloud), account, false);
             expect((yield* openActive).id).toBe(cloud);
             expect(yield* textsOf(yield* openJournal(local))).toEqual(localTexts);
             expect(infoOf(yield* (yield* DeviceRegistry).read, local).joinedTo).toBeNull();
