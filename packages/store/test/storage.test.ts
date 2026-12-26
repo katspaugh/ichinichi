@@ -1,0 +1,175 @@
+import { Cause, Effect, Exit, Layer } from "effect";
+import { BlobId, RecordId } from "@ichinichi/contracts";
+import { envelope, runTest } from "@ichinichi/testing";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { openDatabase } from "../src/database";
+import { layer } from "../src/index";
+import { freshName, getRaw, openRaw, openTab, putRaw, serverRecord } from "./helpers";
+
+const id = RecordId.make("r1");
+const blobId = BlobId.make("b1");
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe("storage", () => {
+  it("is still there after a restart", () =>
+    runTest(Effect.gen(function* () {
+      const name = freshName();
+      const [local, image, theirs] = [envelope("text"), envelope("image"), serverRecord("r2")];
+      yield* Effect.scoped(Effect.gen(function* () {
+        const { records, blobs } = yield* openTab(name);
+        yield* records.writeLocal(id, local, 0);
+        yield* records.receive([theirs], "c1");
+        yield* blobs.put(blobId, image, false);
+      }));
+      const { records, blobs } = yield* openTab(name);
+      expect(yield* records.list).toMatchObject([{ local }, { incoming: theirs }]);
+      expect(yield* records.listPending).toEqual([id]);
+      expect(yield* records.cursor).toBe("c1");
+      expect(yield* blobs.get(blobId)).toEqual(image);
+      expect(yield* blobs.listPending).toEqual([blobId]);
+    })));
+
+  // A tab closed between two writes would leave a page half stored in Firefox.
+  it("finishes reading before it writes a page", () =>
+    runTest(Effect.gen(function* () {
+      const { records } = yield* openTab(freshName());
+      const calls: string[] = [];
+      for (const method of ["get", "put"] as const) {
+        const original: (...args: never[]) => IDBRequest = IDBObjectStore.prototype[method];
+        vi.spyOn(IDBObjectStore.prototype, method).mockImplementation(function (
+          this: IDBObjectStore,
+          ...args: unknown[]
+        ) {
+          calls.push(method);
+          return Reflect.apply(original, this, args);
+        });
+      }
+      yield* records.receive(["r1", "r2", "r3"].map((name) => serverRecord(name)), "c1");
+      expect(calls).toEqual(["get", "get", "get", "put", "put", "put", "put"]);
+    })));
+
+  it("keeps what a newer app sealed", () =>
+    runTest(Effect.gen(function* () {
+      const { records, blobs } = yield* openTab(freshName());
+      const newer = { ...envelope(), v: 2 };
+      yield* records.receive([{ recordId: id, seq: 1, envelope: newer }]);
+      yield* blobs.put(blobId, newer, true);
+      expect((yield* records.get(id))?.incoming?.envelope).toEqual(newer);
+      expect(yield* blobs.get(blobId)).toEqual(newer);
+      expect(yield* records.damaged).toEqual([]);
+    })));
+
+  it.each(["ichinichi-user", "dailynotes-unified", "dailynote-user", "rxdb-dexie-ichinichi-user"])(
+    "never opens %s, which belongs to the current app",
+    (name) =>
+      runTest(Effect.gen(function* () {
+        const exit = yield* Effect.exit(Layer.build(layer(name)));
+        expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true);
+        const databases = yield* Effect.promise(() => indexedDB.databases());
+        expect(databases.map((database) => database.name)).not.toContain(name);
+      })),
+  );
+
+  it("says so when it is unavailable", () =>
+    runTest(Effect.gen(function* () {
+      vi.stubGlobal("indexedDB", undefined);
+      expect(yield* Effect.flip(openTab(freshName()))).toMatchObject({ _tag: "StoreUnavailable" });
+    })));
+
+  it("says so when it is full, and keeps what was there", () =>
+    runTest(Effect.gen(function* () {
+      const { records } = yield* openTab(freshName());
+      const { local } = yield* records.writeLocal(id, envelope("old"), 0);
+      vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => {
+        throw new DOMException("no space", "QuotaExceededError");
+      });
+      const error = yield* Effect.flip(records.writeLocal(id, envelope("new"), 1));
+      expect(error._tag).toBe("StoreFull");
+      expect((yield* records.get(id))?.local).toEqual(local);
+    })));
+});
+
+describe("damaged rows", () => {
+  const bad = { recordId: "bad", revision: 1, local: "not an envelope", pending: 1 };
+  const withDamage = Effect.gen(function* () {
+    const name = freshName();
+    const tab = yield* openTab(name);
+    yield* tab.records.writeLocal(id, envelope(), 0);
+    yield* putRaw(name, "records", bad);
+    return { name, ...tab };
+  });
+
+  it("are named, and do not hide the others", () =>
+    runTest(Effect.gen(function* () {
+      const { records } = yield* withDamage;
+      expect((yield* records.list).map((record) => record.recordId)).toEqual([id]);
+      expect(yield* records.damaged).toEqual(["bad"]);
+      const error = yield* Effect.flip(records.get(RecordId.make("bad")));
+      expect(error).toMatchObject({ _tag: "StoreDamaged", id: "bad" });
+    })));
+
+  it("are never written over", () =>
+    runTest(Effect.gen(function* () {
+      const { name, records } = yield* withDamage;
+      const badId = RecordId.make("bad");
+      const errors = [
+        yield* Effect.flip(records.writeLocal(badId, envelope(), 0)),
+        yield* Effect.flip(records.receive([serverRecord("bad", 9)])),
+        yield* Effect.flip(records.startPush(badId)),
+        yield* Effect.flip(records.settlePush(serverRecord("bad", 9))),
+      ];
+      expect(errors.map((error) => error._tag)).toEqual(Array(4).fill("StoreDamaged"));
+      expect(yield* getRaw(name, "records", "bad")).toEqual(bad);
+    })));
+
+  it("stop a page from being stored in part", () =>
+    runTest(Effect.gen(function* () {
+      const { records } = yield* withDamage;
+      yield* Effect.flip(records.receive([serverRecord("r2"), serverRecord("bad")], "c1"));
+      expect(yield* records.get(RecordId.make("r2"))).toBeNull();
+      expect(yield* records.cursor).toBeNull();
+    })));
+
+  it("are reported for blobs and the cursor", () =>
+    runTest(Effect.gen(function* () {
+      const { name, records, blobs } = yield* withDamage;
+      yield* putRaw(name, "blobs", { v: 9 }, blobId);
+      yield* putRaw(name, "values", 7, "cursor");
+      expect(yield* Effect.flip(blobs.get(blobId))).toMatchObject({ _tag: "StoreDamaged", id: "b1" });
+      expect(yield* Effect.flip(records.cursor)).toMatchObject({ _tag: "StoreDamaged", id: "cursor" });
+    })));
+});
+
+describe("app versions", () => {
+  it("does not touch storage written by a newer version", () =>
+    runTest(Effect.gen(function* () {
+      const name = freshName();
+      yield* Effect.scoped(openRaw(name, 99));
+      expect(yield* Effect.flip(openTab(name))).toMatchObject({ _tag: "StoreOutdated" });
+    })));
+
+  it("makes way for a newer version, and says so afterwards", () =>
+    runTest(Effect.gen(function* () {
+      const name = freshName();
+      const { records } = yield* openTab(name);
+      const { local } = yield* records.writeLocal(id, envelope(), 0);
+      yield* openRaw(name, 99);
+      expect(yield* Effect.flip(records.writeLocal(id, envelope(), 1))).toMatchObject({
+        _tag: "StoreOutdated",
+      });
+      expect(yield* getRaw(name, "records", id)).toMatchObject({ local });
+    })));
+
+  it("says so when an older tab is in the way, and gives up the upgrade", () =>
+    runTest(Effect.gen(function* () {
+      const name = freshName();
+      const older = yield* openRaw(name, 1);
+      expect(yield* Effect.flip(openDatabase(name, 2))).toMatchObject({ _tag: "StoreBlocked" });
+      older.close();
+      expect((yield* openRaw(name)).version).toBe(1);
+    })));
+});
