@@ -105,7 +105,8 @@ export class DeviceJournals extends Context.Service<
           wrappedKey: toSlot(yield* wrapForDevice(key, deviceKey)),
           receipt: receipt && toReceipt(receipt),
         });
-        if (receipt && kept.receipt === null) yield* keys.saveReceipt(toReceipt(receipt));
+        // The newer one counts: an old receipt may be damaged.
+        if (receipt && kept.deviceKey !== deviceKey) yield* keys.saveReceipt(toReceipt(receipt));
         return (yield* openWith(context, id)) ?? (yield* damagedKeys());
       }),
     });

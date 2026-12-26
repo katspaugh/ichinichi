@@ -356,6 +356,53 @@ describe("what happens to the journal on screen", () => {
       }),
     ));
 
+  it("putting one aside also needs a target that is the account's", () =>
+    runTest(
+      Effect.gen(function* () {
+        const device = yield* makeDevice;
+        const { cloud } = yield* prepare(device);
+        yield* device.run(
+          Effect.gen(function* () {
+            const registry = yield* DeviceRegistry;
+            const active = yield* openActive;
+            const target = yield* openJournal(cloud);
+            const error = yield* Effect.flip(moveTo(active, target, other, false));
+            expect(error._tag).toBe("OwnedByOther");
+            expect((yield* registry.read).active).toBe(active.id);
+
+            yield* registry.change((now) => withInfo(now, cloud, { account: null }));
+            yield* moveTo(active, target, other, false);
+            expect(infoOf(yield* registry.read, cloud).account).toEqual(other);
+          }),
+        );
+      }),
+    ));
+
+  it("notes left behind by signing out come back with the account", () =>
+    runTest(
+      Effect.gen(function* () {
+        const device = yield* makeDevice;
+        const { local, cloud } = yield* prepare(device);
+        yield* device.run(
+          Effect.gen(function* () {
+            const registry = yield* DeviceRegistry;
+            // Marked for the account, but it never reached the server.
+            yield* registry.change((now) => ({ ...withInfo(now, local, { account }), active: null }));
+            const fresh = yield* openActive;
+            expect(yield* relate(fresh, cloud, account)).toEqual({ _tag: "Empty" });
+            yield* moveTo(fresh, yield* openJournal(cloud), account, true);
+          }),
+        );
+        yield* device.run(
+          Effect.gen(function* () {
+            const active = yield* openActive;
+            yield* catchUp(active, yield* notesOf(active));
+          }),
+        );
+        yield* expectWhole(device, cloud);
+      }),
+    ));
+
   it("putting one aside changes nothing in it", () =>
     runTest(
       Effect.gen(function* () {

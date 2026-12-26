@@ -191,11 +191,11 @@ export const moveTo = Effect.fn("moveTo")(function* (
   join: boolean,
 ): Effect.fn.Return<void, StoreError | OwnedByOther, DeviceRegistry | Scope.Scope> {
   const registry = yield* DeviceRegistry;
+  yield* claim(target.id, account);
   if (!join) {
     yield* registry.change((now) => ({ ...now, active: target.id }));
     return;
   }
-  yield* claim(target.id, account);
   yield* claim(active.id, account);
   const { copied } = yield* copyJournal(active, target, yield* notesOf(target), {});
   // Only now does anything change for the user. Until here both are as they were.
@@ -213,9 +213,10 @@ export const moveTo = Effect.fn("moveTo")(function* (
 });
 
 /**
- * Brings over what was written into joined journals later, by a tab that did not know
- * yet. Runs at every start, because a tab can sleep for days. Returns how many notes
- * and images could not be read.
+ * Brings over what other journals of the same account have on this device: words that a
+ * tab wrote later because it did not know yet, or notes left behind by signing out
+ * before they were synced. Runs at every start, because a tab can sleep for days.
+ * Returns how many notes and images could not be read.
  */
 export const catchUp = Effect.fn("catchUp")(function* (
   active: OpenJournal,
@@ -227,18 +228,19 @@ export const catchUp = Effect.fn("catchUp")(function* (
   const owner = infoOf(known, active.id).account?.id;
   let left = 0;
   for (const { id, account, joinedTo, copied } of known.journals) {
-    if (joinedTo !== active.id || id === active.id) continue;
-    // Joining made them one owner's. Anything else would be a mix-up, so hands off.
-    if (!owner || account?.id !== owner) continue;
+    if (!owner || account?.id !== owner || id === active.id) continue;
+    // What was copied to yet another journal says nothing about this one.
+    const before = joinedTo === active.id ? copied : {};
     yield* Effect.scoped(
       Effect.gen(function* () {
         const from = yield* journals.open(id);
         if (!from) return;
-        const result = yield* copyJournal(from, active, notes, copied);
+        const result = yield* copyJournal(from, active, notes, before);
         left += result.left.length;
-        if (Object.entries(result.copied).some(([key, revision]) => copied[key] !== revision)) {
-          yield* registry.change((now) => withInfo(now, id, { copied: result.copied }));
-        }
+        const isNews = Object.entries(result.copied).some(([key, at]) => before[key] !== at);
+        if (!isNews && joinedTo === active.id) return;
+        const change = { joinedTo: active.id, copied: result.copied };
+        yield* registry.change((now) => withInfo(now, id, change));
       }),
     );
   }

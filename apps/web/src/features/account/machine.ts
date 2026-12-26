@@ -46,7 +46,8 @@ type AskedRelation = Extract<Relation, { _tag: "Local" | "Foreign" }>;
 
 /** Things to do while sync is set up. */
 export type Task =
-  | { readonly _tag: "Details" }
+  /** `error` is something that went wrong before, such as an expired link. */
+  | { readonly _tag: "Details"; readonly error: AccountError | null }
   | {
       readonly _tag: "ChangePassword";
       readonly isBusy: boolean;
@@ -148,8 +149,11 @@ export interface AccountState {
   readonly isOpen: boolean;
   /** Null while no sync engine runs. */
   readonly sync: SyncState | null;
-  /** Notes and images of a joined journal that could not be read. */
-  readonly left: number;
+  /**
+   * Notes and images of this account's other journals on this device that could not be
+   * read. Null if that is unknown, because the storage failed.
+   */
+  readonly left: number | null;
 }
 
 export type AccountEvent =
@@ -190,12 +194,16 @@ export type AccountEvent =
   | { readonly _tag: "SignOutAsked" }
   | { readonly _tag: "SignOutConfirmed" }
   | { readonly _tag: "SyncClicked" }
-  /** The page woke up, or another tab did something about the account. */
+  /** Another tab chose another journal, so this page shows the wrong one. */
+  | { readonly _tag: "JournalChanged" }
+  /** The page woke up, or is online again. */
   | { readonly _tag: "LookAgain" }
   // Answers of commands
   | { readonly _tag: "Authenticated"; readonly account: Account; readonly secret: Secret }
   | { readonly _tag: "EmailSent"; readonly email: string; readonly purpose: "Confirm" | "Reset" }
   | { readonly _tag: "Found"; readonly found: Found }
+  /** The account has a newer journal than the one on screen. */
+  | { readonly _tag: "FoundElsewhere" }
   | { readonly _tag: "Drafted"; readonly draft: Draft }
   | { readonly _tag: "Confirmed"; readonly entry: JournalEntry }
   | { readonly _tag: "Stored" }
@@ -206,7 +214,7 @@ export type AccountEvent =
   | { readonly _tag: "SignedOut" }
   | { readonly _tag: "Failed"; readonly error: AccountError }
   | { readonly _tag: "SyncChanged"; readonly sync: SyncState }
-  | { readonly _tag: "LeftBehind"; readonly count: number };
+  | { readonly _tag: "LeftBehind"; readonly count: number | null };
 
 export type AccountCommand = Command &
   (
@@ -219,6 +227,8 @@ export type AccountCommand = Command &
       }
     | { readonly _tag: "SendReset"; readonly email: string }
     | { readonly _tag: "Find"; readonly account: Account; readonly secret: Secret | null }
+    /** Checks in the background whether the journal on screen is still the right one. */
+    | { readonly _tag: "Look"; readonly account: Account }
     | {
         readonly _tag: "Draft";
         readonly account: Account;
@@ -287,6 +297,9 @@ export const machine: Machine<AccountState, AccountEvent, AccountCommand> = {
         return close(state);
       case "SyncClicked":
         return clickSync(state);
+      case "JournalChanged":
+        if (state.scene._tag === "Leaving") return [state];
+        return [{ ...state, scene: { _tag: "Leaving" } }, [{ _tag: "Reload" }]];
       default: {
         const [scene, commands] = play(state.scene, event);
         if (scene === state.scene) return [state, commands];
@@ -311,7 +324,7 @@ function open(state: AccountState): Next {
   }
   // With everything in order there is no dialog but the one about sync.
   if (scene._tag === "Linked" && !scene.task) {
-    return [{ ...state, isOpen: true, scene: { ...scene, task: { _tag: "Details" } } }];
+    return [{ ...state, isOpen: true, scene: { ...scene, task: { _tag: "Details", error: null } } }];
   }
   return state.isOpen ? [state] : [{ ...state, isOpen: true }];
 }
@@ -346,6 +359,7 @@ function close(state: AccountState): Next {
       if (scene.isBusy) return [state];
       return [{ ...state, isOpen: false, scene: scene.back }];
     case "Moving":
+      return scene.error ? [{ ...state, isOpen: false }] : [state];
     case "Leaving":
       return [state];
     default:
@@ -375,7 +389,7 @@ const store = (account: Account, draft: Draft, entry: JournalEntry): Step<Scene,
 
 type SceneEvent = Exclude<
   AccountEvent,
-  { _tag: "SyncChanged" | "LeftBehind" | "Opened" | "Closed" | "SyncClicked" }
+  { _tag: "SyncChanged" | "LeftBehind" | "Opened" | "Closed" | "SyncClicked" | "JournalChanged" }
 >;
 
 const isBusy = (scene: Scene) =>
@@ -479,6 +493,8 @@ function play(scene: Scene, event: SceneEvent): Step<Scene, AccountCommand> {
       switch (event._tag) {
         case "Found":
           return met(scene.account, scene.secret, event.found);
+        case "Drafted":
+          return [{ _tag: "ShowKey", account: scene.account, draft: event.draft }];
         case "Failed":
           return event.error._tag === "Unauthorized"
             ? [passwordNeeded(scene.account, event.error)]
@@ -601,16 +617,15 @@ function begin({
   error,
 }: Extract<AccountEvent, { _tag: "Started" }>): Step<Scene, AccountCommand> {
   if (!account) return [signedOut("SignIn", "", error)];
-  const start: ReadonlyArray<AccountCommand> = permit ? [{ _tag: "StartSync", permit }] : [];
+  const start: ReadonlyArray<AccountCommand> = permit ? [{ _tag: "StartSync", key: "engine", permit }] : [];
   if (link === "Reset" && hasSession) {
     return [{ _tag: "NewPassword", account, isBusy: false, error: null }, start];
   }
   if (permit) {
     // Works offline. Meanwhile, look whether the account has moved on to another journal.
-    const look: ReadonlyArray<AccountCommand> = hasSession
-      ? [{ _tag: "Find", account, secret: null }]
-      : [];
-    return [{ _tag: "Linked", account, task: null }, [...start, ...look]];
+    const look: ReadonlyArray<AccountCommand> = hasSession ? [{ _tag: "Look", key: "look", account }] : [];
+    const task: Task | null = error && { _tag: "Details", error };
+    return [{ _tag: "Linked", account, task }, [...start, ...look]];
   }
   return hasSession ? find(account, null) : [signedOut("SignIn", account.email, error)];
 }
@@ -700,10 +715,10 @@ function prepared(
     case "Same":
       return [
         { _tag: "Linked", account, task: null },
-        [{ _tag: "StartSync", permit: ready.permit }],
+        [{ _tag: "StartSync", key: "engine", permit: ready.permit }],
       ];
+    // Joined all the same: something may be written in it at this very moment.
     case "Empty":
-      return move(account, ready, false);
     case "Older":
       return move(account, ready, true);
     default:
@@ -733,12 +748,9 @@ function linked(
   const show = (next: Task | null): Scene => ({ ...scene, task: next });
   switch (event._tag) {
     case "LookAgain":
-      return [scene, [{ _tag: "Find", key: "look", account, secret: null }]];
-    case "Found": {
-      // Only a journal other than the one on screen makes a difference.
-      if (task || event.found._tag === "Missing") return [scene];
-      return met(account, null, event.found);
-    }
+      return [scene, [{ _tag: "Look", key: "look", account }]];
+    case "FoundElsewhere":
+      return task ? [scene] : find(account, null);
     case "ChangePasswordAsked":
       return task && "isBusy" in task && task.isBusy
         ? [scene]
