@@ -3,6 +3,7 @@ import { Journal } from "@ichinichi/journal";
 import { spawn, type Actor } from "@ichinichi/machine";
 import { Context, Effect, Layer, Stream } from "effect";
 import { crashed } from "../../platform/crashed";
+import { wakes } from "../../platform/wake";
 import { machine, type CalendarCommand, type CalendarEvent, type CalendarState } from "./machine";
 
 /** Which days have a note. */
@@ -43,6 +44,10 @@ export class Calendar extends Context.Service<Calendar, Actor<CalendarState, Cal
       });
       yield* journal.events.pipe(
         Stream.runForEach((event) => (event._tag === "Changed" ? actor.send(event) : Effect.void)),
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      yield* wakes.pipe(
+        Stream.runForEach(() => actor.send({ _tag: "Woke" })),
         Effect.forkScoped({ startImmediately: true }),
       );
       return Calendar.of(actor);

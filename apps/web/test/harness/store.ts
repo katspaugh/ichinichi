@@ -44,6 +44,9 @@ function received(record: LocalRecord, server: ServerRecord): LocalRecord | null
   });
 }
 
+/** While true, nobody hears of changes, like a tab that the browser has frozen. */
+export const sleep = { isDeaf: false };
+
 /**
  * Stands in for `@ichinichi/store` until it is merged, so that the dev server and
  * the browser tests survive a reload and see other tabs. Never part of a build.
@@ -95,6 +98,7 @@ export const layer = (name: string) =>
         }).pipe(
           Effect.tap(({ put }) =>
             Effect.sync(() => {
+              if (sleep.isDeaf) return;
               for (const { recordId } of put) {
                 PubSub.publishUnsafe(bus, recordId);
                 tabs.postMessage(recordId);

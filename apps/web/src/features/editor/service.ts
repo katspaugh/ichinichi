@@ -4,6 +4,7 @@ import { spawn, type Actor } from "@ichinichi/machine";
 import { Context, Effect, Layer, Stream, SubscriptionRef, type Scope } from "effect";
 import { crashed } from "../../platform/crashed";
 import { Today } from "../../platform/today";
+import { wakes } from "../../platform/wake";
 import { Notices } from "../notices";
 import {
   isUnsaved,
@@ -74,12 +75,14 @@ export class Editors extends Context.Service<
         }),
         Effect.forkScoped({ startImmediately: true }),
       );
+      const tellAll = (event: EditorEvent) =>
+        Effect.forEach([...editors.values()], (editor) => editor.send(event), { discard: true });
+      yield* wakes.pipe(
+        Stream.runForEach(() => tellAll({ _tag: "Changed" })),
+        Effect.forkScoped({ startImmediately: true }),
+      );
       yield* Today.changes.pipe(
-        Stream.runForEach((now) =>
-          Effect.forEach([...editors.values()], (editor) =>
-            editor.send({ _tag: "DayPassed", today: now }),
-          ),
-        ),
+        Stream.runForEach((now) => tellAll({ _tag: "DayPassed", today: now })),
         Effect.forkScoped({ startImmediately: true }),
       );
 

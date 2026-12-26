@@ -1,5 +1,6 @@
 import { dayFromDate, type Day } from "@ichinichi/core";
 import { Context, Effect, Layer, Schedule, Stream, SubscriptionRef } from "effect";
+import { wakes } from "./wake";
 
 const MINUTE = 60_000;
 
@@ -30,13 +31,10 @@ export class Today extends Context.Service<
         Effect.repeat(Schedule.forever),
         Effect.forkScoped,
       );
-      // Timers stop while the device sleeps.
-      if (typeof document !== "undefined") {
-        yield* Stream.fromEventListener(document, "visibilitychange").pipe(
-          Stream.runForEach(() => check),
-          Effect.forkScoped,
-        );
-      }
+      yield* wakes.pipe(
+        Stream.runForEach(() => check),
+        Effect.forkScoped({ startImmediately: true }),
+      );
       return Today.of({ day });
     }),
   );

@@ -1,14 +1,19 @@
 import { compareDays, dayParts, type Day } from "@ichinichi/core";
 import type { DaySummary, JournalError } from "@ichinichi/journal";
-import type { Command, Machine } from "@ichinichi/machine";
+import type { Command, Machine, Step } from "@ichinichi/machine";
 import type { Crashed } from "../../platform/crashed";
 
 /** Days that have a note, each with its section types. */
 export type Notes = ReadonlyMap<Day, ReadonlyArray<string>>;
 
 export type CalendarState =
-  /** `changed`: days to look at again, because the list may predate the change. */
-  | { readonly _tag: "Loading"; readonly changed: ReadonlySet<Day> }
+  | {
+      readonly _tag: "Loading";
+      /** What was known before. Shown until the list is there. */
+      readonly notes: Notes;
+      /** Days to look at again, because the list may predate the change. */
+      readonly changed: ReadonlySet<Day>;
+    }
   | { readonly _tag: "Failed"; readonly error: JournalError | Crashed }
   | { readonly _tag: "Ready"; readonly notes: Notes };
 
@@ -16,6 +21,8 @@ export type CalendarEvent =
   | { readonly _tag: "Listed"; readonly days: ReadonlyArray<DaySummary> }
   | { readonly _tag: "ListFailed"; readonly error: JournalError | Crashed }
   | { readonly _tag: "Retry" }
+  /** The page is seen again, and may have missed changes. */
+  | { readonly _tag: "Woke" }
   | { readonly _tag: "Changed"; readonly day: Day }
   /** `sectionTypes` is null when the day has no note. */
   | {
@@ -29,13 +36,13 @@ export type CalendarCommand = Command &
 
 const look = (day: Day): CalendarCommand => ({ _tag: "Look", key: `look:${day}`, day });
 
-const initial = [
-  { _tag: "Loading", changed: new Set<Day>() },
+const list = (notes: Notes): Step<CalendarState, CalendarCommand> => [
+  { _tag: "Loading", notes, changed: new Set() },
   [{ _tag: "List" }],
-] as const satisfies readonly [CalendarState, ReadonlyArray<CalendarCommand>];
+];
 
 export const machine: Machine<CalendarState, CalendarEvent, CalendarCommand> = {
-  initial,
+  initial: list(new Map()),
   transition: (state, event) => {
     switch (event._tag) {
       case "Listed": {
@@ -44,9 +51,13 @@ export const machine: Machine<CalendarState, CalendarEvent, CalendarCommand> = {
         return [{ _tag: "Ready", notes }, [...state.changed].map(look)];
       }
       case "ListFailed":
-        return state._tag === "Loading" ? [{ _tag: "Failed", error: event.error }] : [state];
+        if (state._tag !== "Loading") return [state];
+        if (state.notes.size > 0) return [{ _tag: "Ready", notes: state.notes }];
+        return [{ _tag: "Failed", error: event.error }];
       case "Retry":
-        return state._tag === "Failed" ? initial : [state];
+        return state._tag === "Failed" ? list(new Map()) : [state];
+      case "Woke":
+        return state._tag === "Ready" ? list(state.notes) : [state];
       case "Changed":
       case "Looked":
         if (state._tag === "Failed") return [state];

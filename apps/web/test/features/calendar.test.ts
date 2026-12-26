@@ -19,7 +19,7 @@ const { transition } = machine;
 
 describe("calendar machine", () => {
   it("lists the days at start", () => {
-    expect(machine.initial).toEqual([{ _tag: "Loading", changed: new Set() }, [{ _tag: "List" }]]);
+    expect(machine.initial).toEqual([{ _tag: "Loading", notes: new Map(), changed: new Set() }, [{ _tag: "List" }]]);
   });
 
   it("reads again what changed while the list was loading", () => {
@@ -50,6 +50,16 @@ describe("calendar machine", () => {
     ).toEqual(ready());
   });
 
+  it("lists again after sleeping, and keeps the marks meanwhile", () => {
+    const [state, commands] = transition(ready(first), { _tag: "Woke" });
+    expect(state).toEqual({ _tag: "Loading", notes: new Map([[first, []]]), changed: new Set() });
+    expect(commands).toEqual([{ _tag: "List" }]);
+    const listed = { _tag: "Listed", days: [{ day: second, sectionTypes: [] }] } as const;
+    expect(transition(state, listed)[0]).toEqual(ready(second));
+    expect(transition(state, { _tag: "ListFailed", error: new StoreFull() })[0]).toEqual(ready(first));
+    expect(transition(state, { _tag: "Woke" })).toEqual([state]);
+  });
+
   it("can try again after the list failed", () => {
     const [failed] = transition(machine.initial[0], { _tag: "ListFailed", error: new StoreFull() });
     expect(failed).toEqual({ _tag: "Failed", error: new StoreFull() });
@@ -59,7 +69,7 @@ describe("calendar machine", () => {
   it("ignores a late look while the list is loading", () => {
     const loading = machine.initial[0];
     expect(transition(loading, { _tag: "Looked", day: first, sectionTypes: [] })).toEqual([
-      { _tag: "Loading", changed: new Set([first]) },
+      { _tag: "Loading", notes: new Map(), changed: new Set([first]) },
     ]);
   });
 });

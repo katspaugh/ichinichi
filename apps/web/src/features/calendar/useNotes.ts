@@ -7,5 +7,5 @@ const none: Notes = new Map();
 /** Days with a note. Empty until they have been read. */
 export function useNotes(): Notes {
   const [state] = useActor(useService(Calendar));
-  return state._tag === "Ready" ? state.notes : none;
+  return state._tag === "Failed" ? none : state.notes;
 }

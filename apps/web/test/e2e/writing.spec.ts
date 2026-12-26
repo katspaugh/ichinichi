@@ -162,6 +162,26 @@ test("two tabs on one day end up with the same text", async ({ page, context }) 
   ]);
 });
 
+test("a tab that slept through a change shows it when it is looked at again", async ({ page }) => {
+  await open(page, `/?date=${YESTERDAY}`);
+  const text = page.getByRole("textbox", { name: "Note" });
+  await text.pressSequentially("before");
+  await stored(page, YESTERDAY, "before");
+  // Another tab changes the note and the calendar, and this one does not hear of it.
+  await page.evaluate(async ([changed, added]) => {
+    const { read, write } = window.harness;
+    window.harness.setDeaf(true);
+    await write(changed, { blocks: ["<div>after</div>"] });
+    await write(added, { blocks: ["<div>new</div>"] });
+    await read(added);
+    window.harness.setDeaf(false);
+  }, [YESTERDAY, "20-12-2026"] as const);
+  await expect(text).toHaveText("before");
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(text).toHaveText("after");
+  await expect(page.getByRole("button", { name: /December 20, 2026, has note/ })).toBeVisible();
+});
+
 test("at midnight the day moves on, after the entry is finished", async ({ page }) => {
   await open(page, `/?date=${TODAY}`);
   await composer(page).pressSequentially("nearly tomorrow");
