@@ -158,6 +158,8 @@ const makeDevice = Effect.fnUntraced(function* (name: string, world: World) {
       ).pipe(Scope.provide(scope)),
       Journal,
     );
+    // As the app does at start-up, for whatever arrived before the last crash.
+    yield* journal.absorb;
     app = { scope, killed, journal };
     world.trouble.on = wasOn;
     yield* startEngine({ records, blobs, remote }).pipe(Scope.provide(scope));

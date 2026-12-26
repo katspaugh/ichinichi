@@ -2,6 +2,7 @@ import { Effect, Layer } from "effect";
 import {
   JournalCrypto,
   KeyId,
+  NewerEnvelope,
   RecordId,
   Tampered,
   UnknownKey,
@@ -28,8 +29,9 @@ export const layer = (key = "test-key") =>
     });
     const openBytes = (
       id: string,
-      { keyId, ciphertext }: Envelope,
+      { v, keyId, ciphertext }: Envelope,
     ): Effect.Effect<Uint8Array, OpenError> => {
+      if (v !== 1) return Effect.fail(new NewerEnvelope({ version: v }));
       if (keyId !== key) return Effect.fail(new UnknownKey({ keyId }));
       const header = encoder.encode(`${key}|${id}|`);
       return header.every((byte, index) => ciphertext[index] === byte)
