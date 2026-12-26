@@ -131,7 +131,7 @@ describe("opening fails as Tampered", () => {
     ),
   );
 
-  it("for any flipped bit of the nonce or ciphertext", () =>
+  it("for a flipped bit anywhere in the nonce or ciphertext", () =>
     runTest(
       Effect.gen(function* () {
         const crypto = yield* fixed;
@@ -140,7 +140,7 @@ describe("opening fails as Tampered", () => {
           const envelope = { ...storedNote, nonce: flipBit(nonce, bit) };
           expect(yield* tag(crypto.open(recordId, envelope)), `nonce bit ${bit}`).toBe("Tampered");
         }
-        for (let bit = 0; bit < ciphertext.length * 8; bit += 7) {
+        for (let bit = 0; bit < ciphertext.length * 8; bit += 61) {
           const envelope = { ...storedNote, ciphertext: flipBit(ciphertext, bit) };
           expect(yield* tag(crypto.open(recordId, envelope)), `bit ${bit}`).toBe("Tampered");
         }

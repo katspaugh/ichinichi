@@ -1,8 +1,8 @@
 import { runTest } from "@ichinichi/testing";
 import { Effect, Redacted } from "effect";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { checkPassword, deriveFromPassword } from "../src/index";
-import { EMAIL, LOGIN_SECRET, PASSWORD } from "./vectors";
+import { ACCENTED_LOGIN_SECRET, EMAIL, LOGIN_SECRET, PASSWORD } from "./vectors";
 
 const loginSecret = (email: string, password: string) =>
   Effect.map(deriveFromPassword(email, Redacted.make(password)), (derived) =>
@@ -22,32 +22,27 @@ describe("deriveFromPassword", () => {
       ),
     ));
 
-  it("treats composed and decomposed passwords as the same", () =>
+  it.each([
+    ["composed", "\u00e9t\u00e9 \u3067"],
+    ["decomposed", "e\u0301te\u0301 \u3066\u3099"],
+    ["full-width, as some input methods type it", "\u00e9\uff54\u00e9\u3000\u3067"],
+  ])("gives one secret however the password is encoded: %s", (_name, password) =>
     runTest(
-      Effect.gen(function* () {
-        const [composed, decomposed] = ["\u00e9t\u00e9 \u3067", "e\u0301te\u0301 \u3066\u3099"];
-        expect(composed).not.toBe(decomposed);
-        expect(yield* loginSecret(EMAIL, composed)).toBe(yield* loginSecret(EMAIL, decomposed));
-      }),
-    ));
+      Effect.map(loginSecret(EMAIL, password), (secret) =>
+        expect(secret).toBe(ACCENTED_LOGIN_SECRET),
+      ),
+    ),
+  );
 
-  it("treats full-width and half-width letters as the same, as input methods mix them", () =>
+  it.each([
+    ["email", "bob@example.com", PASSWORD],
+    ["case in the password", EMAIL, PASSWORD.toUpperCase()],
+    ["space after the password", EMAIL, `${PASSWORD} `],
+  ])("gives another secret for another %s", (_name, email, password) =>
     runTest(
-      Effect.gen(function* () {
-        expect(yield* loginSecret(EMAIL, "\uff41\uff42\uff43")).toBe(
-          yield* loginSecret(EMAIL, "abc"),
-        );
-      }),
-    ));
-
-  it("gives different secrets for different emails and passwords", () =>
-    runTest(
-      Effect.gen(function* () {
-        expect(yield* loginSecret("bob@example.com", PASSWORD)).not.toBe(LOGIN_SECRET);
-        // Case and spaces matter in a password.
-        expect(yield* loginSecret(EMAIL, `${PASSWORD} `)).not.toBe(LOGIN_SECRET);
-      }),
-    ));
+      Effect.map(loginSecret(email, password), (secret) => expect(secret).not.toBe(LOGIN_SECRET)),
+    ),
+  );
 
   it("reports a password that cannot be derived from", () =>
     runTest(
@@ -90,5 +85,17 @@ describe("checkPassword", () => {
     expect(await check("zbigniewkrol", email)).toBe("PasswordTooWeak");
     expect(await check("ZbigniewKrol1", email)).toBe("PasswordTooWeak");
     expect(await check(email, email)).toBe("PasswordTooWeak");
+  });
+
+  it("says so when the word lists cannot be loaded, and works once they can", async () => {
+    vi.resetModules();
+    vi.doMock("@zxcvbn-ts/language-en", () => {
+      throw new Error("offline");
+    });
+    const offline = await import("../src/password");
+    const attempt = () => runTest(Effect.flip(offline.checkPassword(Redacted.make("password1234"), EMAIL)));
+    expect(await attempt()).toMatchObject({ _tag: "PasswordCheckUnavailable" });
+    vi.doUnmock("@zxcvbn-ts/language-en");
+    expect(await attempt()).toMatchObject({ _tag: "PasswordTooWeak" });
   });
 });

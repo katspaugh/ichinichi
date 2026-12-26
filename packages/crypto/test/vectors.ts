@@ -7,6 +7,8 @@
 export const EMAIL = "ada@example.com";
 export const PASSWORD = "violet kettle orbit 27";
 export const LOGIN_SECRET = "D2q_QXcBJsPe4y_tdwvxlk9fWHV1cI-UjDcIssGIUB4";
+/** Of the same email with the password "\u00e9t\u00e9 \u3067". */
+export const ACCENTED_LOGIN_SECRET = "HUuleaTY-ARLGeuraOQ2MrIyg9slvU19yVezMgmIu2Q";
 export const RECOVERY_KEY = "CHJP-CSV8-D5N6-PV3D-DSQQ-0WBJ-EDT7-AXKQ-YANW";
 /** Raw bytes of the AES key that wrapped `DEVICE_SLOT`. */
 export const DEVICE_KEY_BYTES = Uint8Array.from({ length: 32 }, (_, index) => 200 + index);
