@@ -257,7 +257,7 @@ export function noteRepoReducer(
       return {
         ...state,
         syncStatus: action.status,
-        syncError: action.error ?? state.syncError,
+        syncError: action.status === SyncStatus.Error ? (action.error ?? state.syncError) : null,
       };
 
     case "NOTE_DOC_CHANGED": {
@@ -342,6 +342,7 @@ export function useNoteRepository({
   // Mutable refs kept in sync without an effect — written in callbacks/effects only
   const keyringRef = useRef(keyring);
   keyringRef.current = keyring;
+  const repositoryRef = useRef<NoteRepository | null>(null);
   const shownRef = useRef({ date: state.date, content: state.localContent });
   shownRef.current = { date: state.date, content: state.localContent };
   // Weather set before the day's first save, when there is no note to hold it
@@ -661,6 +662,8 @@ export function useNoteRepository({
     [state.db, mode, activeKeyId, userId, supabase, e2eeFactory],
   );
 
+  repositoryRef.current = repository;
+
   // --- Callbacks ---
   const setContent = useCallback(
     (editedContent: string, editBase: string) => {
@@ -689,11 +692,17 @@ export function useNoteRepository({
         dispatch({ type: "SAVE_STARTED" });
         const { date, content, base } = pending;
         void repository.save(date, content, weatherFor(date), base).then((result) => {
-          dispatch(
-            result.ok
-              ? { type: "SAVE_COMPLETED", date, content, stored: result.value }
-              : { type: "SAVE_FAILED", error: result.error },
-          );
+          if (result.ok) {
+            dispatch({ type: "SAVE_COMPLETED", date, content, stored: result.value });
+            return;
+          }
+          // Save this text with the next edit, or when the day is closed. `base`
+          // must stay: the text since then was never stored.
+          const next = pendingSaveRef.current ?? pending;
+          if (next.date === date && repositoryRef.current === repository) {
+            pendingSaveRef.current = { ...next, base };
+          }
+          dispatch({ type: "SAVE_FAILED", error: result.error });
         });
       }, SAVE_DEBOUNCE_MS);
     },

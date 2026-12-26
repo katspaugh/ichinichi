@@ -96,7 +96,7 @@ describe("a local note whose server version cannot be decrypted", () => {
     expect(createUnsentNotes("someone-else").has(mine.date)).toBe(false);
   });
 
-  it("shows a sync error instead of Synced", async () => {
+  it("shows a sync error until the key arrives, then Synced", async () => {
     const [known, lost] = await Promise.all(
       [0, 1].map(() =>
         crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, ["encrypt", "decrypt"]),
@@ -117,7 +117,7 @@ describe("a local note whose server version cannot be decrypted", () => {
     const wrapper = ({ children }: { children: ReactNode }) => (
       <ServiceContext.Provider value={services}>{children}</ServiceContext.Provider>
     );
-    const keyring = new Map([["known", known]]);
+    let keyring = new Map([["known", known]]);
     const view = renderHook(
       () =>
         useNoteRepository({
@@ -136,6 +136,14 @@ describe("a local note whose server version cannot be decrypted", () => {
     await new Promise((resolve) => setTimeout(resolve, 500));
     await waitFor(() => expect(view.result.current.syncStatus).toBe(SyncStatus.Error));
     expect(view.result.current.syncError).toMatch(/only on this device/);
+
+    keyring = new Map([["known", known], ["lost", lost]]);
+    view.rerender();
+    view.result.current.triggerSync();
+    await waitFor(() => expect(createUnsentNotes(userId + "-hook").has(mine.date)).toBe(false));
+    await waitFor(() => expect(view.result.current.syncStatus).toBe(SyncStatus.Synced));
+    expect(view.result.current.syncError).toBeNull();
+    expect((await local.notes.findOne(mine.date).exec())?.content).toBe("<div>mine</div><div>theirs</div>");
     view.unmount();
     await local.close();
   });

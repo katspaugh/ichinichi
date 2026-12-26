@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { applyTextTransforms } from "../../services/editorTextTransforms";
 import { applySectionColors } from "../../services/sectionColors";
@@ -49,7 +49,7 @@ export function LogEntry({
   // While editing, keep showing the text the edit started from, and save against
   // the note as it was then: another device may change this entry meanwhile.
   const [editedHtml, setEditedHtml] = useState<string | null>(null);
-  const saveRef = useRef(onSave);
+  const startRef = useRef({ onSave, onDelete, html: "" });
 
   // Auto-focus when this card is the focus target after a deletion
   useEffect(() => {
@@ -65,19 +65,32 @@ export function LogEntry({
   });
 
   const handleStartEdit = useCallback(() => {
-    if (isEditingRef.current) return;
+    const el = editorRef.current;
+    if (isEditingRef.current || !el) return;
     isEditingRef.current = true;
-    saveRef.current = onSave;
+    startRef.current = { onSave, onDelete, html: serializeContent(el) };
     setEditedHtml(html);
-  }, [html, onSave]);
+  }, [html, onSave, onDelete]);
 
   const handleSaveEdit = useCallback(() => {
     if (!isEditingRef.current) return;
     const el = editorRef.current;
     if (!el) return;
     isEditingRef.current = false;
-    saveRef.current(serializeContent(el));
+    startRef.current.onSave(serializeContent(el));
     setEditedHtml(null);
+  }, []);
+
+  // The entry goes away while it is edited, for example because another device
+  // deleted it. A layout effect runs before useNoteRepository saves on closing.
+  useLayoutEffect(() => {
+    const el = editorRef.current;
+    return () => {
+      if (!isEditingRef.current || !el) return;
+      isEditingRef.current = false;
+      const edited = serializeContent(el);
+      if (edited !== startRef.current.html) startRef.current.onSave(edited);
+    };
   }, []);
 
   const handleKeyDown = useCallback(
@@ -99,9 +112,10 @@ export function LogEntry({
         const hasImages = el.querySelector("img") !== null;
         if (!text && !hasImages) {
           e.preventDefault();
+          const deleteEntry = isEditingRef.current ? startRef.current.onDelete : onDelete;
           isEditingRef.current = false;
           setEditedHtml(null);
-          onDelete();
+          deleteEntry?.();
         }
       }
     },

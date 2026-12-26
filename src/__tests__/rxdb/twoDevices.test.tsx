@@ -1,14 +1,16 @@
 // @vitest-environment jsdom
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { ServiceContext, type ServiceContextValue } from "../../contexts/serviceContext";
 import { AppMode } from "../../hooks/useAppMode";
 import { useNoteRepository } from "../../hooks/useNoteRepository";
+import { err } from "../../domain/result";
 import { noteConflictHandler } from "../../storage/rxdb/conflictHandler";
 import { createAppDatabase, type AppDatabase } from "../../storage/rxdb/database";
 import { RxDBNoteRepository } from "../../storage/rxdb/noteRepository";
 import { startReplication, type ReplicationCrypto } from "../../storage/rxdb/replication";
 import { createUnsentNotes } from "../../storage/unsentNotes";
+import { EditorHarness } from "../ct/EditorHarness";
 import { cryptoWith, fakeSupabase, noteRow, type Row } from "../helpers/fakeSupabase";
 
 const day = "01-01-2024";
@@ -34,13 +36,19 @@ class Device {
   write(content: string) {
     return this.repo.save(day, content);
   }
-  /** Goes online, exchanges notes with the server and goes offline again. */
-  async sync(crypto: ReplicationCrypto = cryptoWith("known")) {
+  async goOnline(crypto: ReplicationCrypto = cryptoWith("known")) {
     const handle = startReplication(this.db, fakeSupabase(this.rows), crypto, this.id);
     await handle.notes.awaitInitialReplication();
     await handle.notes.awaitInSync();
-    handle.cancel();
-    await handle.notes.cancel();
+    return async () => {
+      handle.cancel();
+      await handle.notes.cancel();
+    };
+  }
+  /** Goes online, exchanges notes with the server and goes offline again. */
+  async sync(crypto?: ReplicationCrypto) {
+    const goOffline = await this.goOnline(crypto);
+    await goOffline();
   }
 }
 
@@ -113,6 +121,88 @@ describe("two devices editing the same day", () => {
     await phone.sync();
 
     await expectSettledOn(entry("08", "<div>title</div><div>phone</div><div>laptop</div>"));
+  });
+
+  it("keeps both texts when one stays online and the other reconnects", async () => {
+    await phone.write(entry("08", "shared"));
+    await phone.sync();
+    await laptop.sync();
+    const goOffline = await phone.goOnline();
+
+    await laptop.write(entry("08", "shared") + entry("09", "laptop, offline"));
+    await phone.write(entry("08", "shared") + entry("10", "phone, online"));
+    await waitFor(() => expect(onServer()).toContain("phone, online"));
+    await laptop.sync();
+
+    const both = entry("08", "shared") + entry("09", "laptop, offline") + entry("10", "phone, online");
+    await waitFor(async () => expect(await phone.text()).toBe(both));
+    await goOffline();
+    await expectSettledOn(both);
+  });
+
+  it("does not let a realtime event replace a note the server refused", async () => {
+    rows.push(noteRow(1, "other", entry("08", "theirs")));
+    await phone.write(entry("09", "mine"));
+    const goOffline = await phone.goOnline();
+    expect(createUnsentNotes(phone.id).has(day)).toBe(true);
+
+    // Another device writes the note again with a key the phone has
+    await laptop.sync(cryptoWith("known", "other"));
+    await laptop.write(entry("08", "theirs") + entry("10", "more"));
+    await laptop.sync(cryptoWith("known", "other"));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(await phone.text()).toBe(entry("09", "mine"));
+
+    await goOffline();
+    await expectSettledOn(entry("08", "theirs") + entry("09", "mine") + entry("10", "more"));
+    expect(createUnsentNotes(phone.id).has(day)).toBe(false);
+  });
+
+  it.each([
+    ["the same text", entry("08", "shared")],
+    ["all local text and more", entry("08", "shared") + entry("09", "more")],
+  ])("clears the sync error when the server already has %s", async (_, onServerText) => {
+    rows.push(noteRow(1, "other", onServerText));
+    await phone.write(entry("08", "shared"));
+    await phone.sync();
+    expect(createUnsentNotes(phone.id).has(day)).toBe(true);
+
+    await phone.sync(cryptoWith("known", "other"));
+    expect(createUnsentNotes(phone.id).has(day)).toBe(false);
+    await expectSettledOn(onServerText);
+  });
+
+  it("clears the sync error when the refused note was deleted here", async () => {
+    rows.push(noteRow(1, "other", entry("08", "theirs")));
+    await phone.write(entry("09", "mine"));
+    await phone.sync();
+    await phone.repo.delete(day);
+
+    await phone.sync(cryptoWith("known", "other"));
+    expect(createUnsentNotes(phone.id).has(day)).toBe(false);
+    await expectSettledOn(entry("08", "theirs"));
+  });
+
+  it("merges a note that arrives while the first text of the day is saved", async () => {
+    const theirs = { date: day, content: entry("08", "theirs"), updatedAt: new Date().toISOString(), isDeleted: false };
+    vi.spyOn(phone.db.notes, "findOne").mockImplementationOnce(
+      () => ({ exec: async () => { await phone.db.notes.insert(theirs); return null; } }) as never,
+    );
+    await phone.repo.save(day, entry("09", "mine"), undefined, "");
+    expect(await phone.text()).toBe(entry("08", "theirs") + entry("09", "mine"));
+  });
+
+  it("can write a day again after another device deleted it", async () => {
+    await phone.write(entry("08", "old"));
+    await phone.sync();
+    await laptop.sync();
+    await laptop.repo.delete(day);
+    await laptop.sync();
+    await phone.sync();
+    expect(await phone.text()).toBeUndefined();
+
+    await phone.write(entry("09", "new"));
+    await expectSettledOn(entry("09", "new"));
   });
 
   it("does not bring back an entry that one device deleted", async () => {
@@ -296,6 +386,56 @@ describe("a change from another device while a note is open", () => {
     const both = start + entry("09", "mine!") + entry("10", "theirs");
     await waitFor(async () => expect(await stored()).toBe(both), { timeout: 3000 });
     view.unmount();
+  });
+
+  it("does not look deleted after a failed save", async () => {
+    const view = await openNote();
+    vi.spyOn(RxDBNoteRepository.prototype, "save").mockResolvedValueOnce(err({ type: "IO", message: "full" }));
+    const first = start + entry("09", "first");
+    act(() => view.result.current.setContent(first, start));
+    await waitFor(() => expect(view.result.current.noteError).not.toBeNull(), { timeout: 3000 });
+
+    act(() => view.result.current.setContent(first + entry("10", "second"), first));
+    const all = first + entry("10", "second");
+    await waitFor(async () => expect(await stored()).toBe(all), { timeout: 3000 });
+    await waitFor(() => expect(view.result.current.hasEdits).toBe(false));
+    expect(view.result.current.content).toBe(all);
+    view.unmount();
+    vi.restoreAllMocks();
+  });
+
+  it("is kept when typing goes on in an editor that does not show it yet", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    const keyring = new Map<string, CryptoKey>();
+    const Editor = () => {
+      const notes = useNoteRepository({
+        mode: AppMode.Local, journalId, vaultKey: null, keyring, activeKeyId: null, date: day, year: 2024,
+      });
+      return <EditorHarness content={notes.content} onChange={notes.setContent} />;
+    };
+    const view = render(<Editor />, { wrapper });
+    const editor = view.getByTestId("editor");
+    await waitFor(() => expect(editor.textContent).toBe("one"));
+    const type = (text: string) => {
+      const line = document.createElement("div");
+      line.textContent = text;
+      editor.append(line);
+      fireEvent.input(editor);
+    };
+
+    type("mine");
+    await waitFor(async () => expect(await stored()).toContain("mine"), { timeout: 3000 });
+    await act(() => receive(`${start}<div>mine</div>${entry("10", "theirs")}`));
+    expect(editor.textContent).not.toContain("theirs");
+    type("mine again");
+
+    const all = `${start}<div>mine</div><div>mine again</div>${entry("10", "theirs")}`;
+    await waitFor(async () => expect(await stored()).toBe(all), { timeout: 3000 });
+    view.unmount();
+    const reopened = render(<Editor />, { wrapper });
+    await waitFor(() => expect(reopened.getByTestId("editor").textContent).toBe("oneminemine againtheirs"));
+    reopened.unmount();
+    vi.unstubAllGlobals();
   });
 
   it("is kept when the note is closed before the edit is saved", async () => {

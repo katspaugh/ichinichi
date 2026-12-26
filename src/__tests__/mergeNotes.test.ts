@@ -52,19 +52,34 @@ describe("mergeNotes", () => {
     expect(merged).toBe(line("mine &lt;b&gt;") + line("theirs") + line("two"));
   });
 
+  it("keeps the repeated line that neither side touched", () => {
+    const base = line("coffee") + line("coffee");
+    const mine = line("coffee") + line("mine");
+    const theirs = line("coffee") + line("theirs");
+    const merged = mergeNotes(base, mine, theirs);
+    expect(merged).toBe(line("coffee") + line("mine") + line("theirs"));
+    expect(mergeNotes(theirs, merged, theirs)).toBe(merged);
+    expect(mergeNotes(null, merged, theirs)).toBe(merged);
+  });
+
   it("keeps a repeated line that one side added", () => {
     const merged = mergeNotes(line("coffee"), line("coffee") + line("coffee"), line("coffee") + line("tea"));
     expect(merged.match(/coffee/g)).toHaveLength(2);
     expect(merged).toContain("tea");
   });
 
-  it("never loses new text and adds nothing when merged again", { timeout: 15_000 }, () => {
-    let state = 7;
+  it.each([7, 70])("never loses new text and adds nothing when merged again (seed %i)", { timeout: 15_000 }, (seed) => {
+    let state = seed;
     const pick = (limit: number) => {
       state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
       return Math.floor((state / 2 ** 32) * limit);
     };
     const hours = ["", "08", "09"];
+    const entryLines = (text: string, hour: string) => {
+      const parts = text.split(/(?=<hr)/);
+      const part = parts.find((p) => (hour ? p.startsWith(at(hour)) : !p.startsWith("<hr"))) ?? "";
+      return [...part.matchAll(/<div>(.*?)<\/div>/g)].map((match) => match[1]);
+    };
     const change = (note: string[][], tag: string) =>
       note.map((lines) => {
         const next = lines.filter(() => pick(5) > 0);
@@ -74,8 +89,9 @@ describe("mergeNotes", () => {
     const html = (note: string[][]) =>
       note.map((lines, i) => (hours[i] && lines.length ? at(hours[i]) : "") + lines.map(line).join("")).join("");
     const count = (text: string, item: string) => text.split(line(item)).length - 1;
+    const sorted = (text: string) => (text.match(/<div>.*?<\/div>|<hr.*?>/g) ?? []).sort();
 
-    for (let round = 0; round < 10; round++) {
+    for (let round = 0; round < 5; round++) {
       const base = change([[], [], []], "p");
       const [a, b] = [change(base, "a"), change(base, "b")];
       const merged = mergeNotes(html(base), html(a), html(b));
@@ -88,9 +104,19 @@ describe("mergeNotes", () => {
       expect(mergeNotes(html(b), merged, html(b)), context).toBe(merged);
       expect(mergeNotes(html(a), html(a), merged), context).toBe(merged);
 
+      // A line both sides left alone stays as often as either side has it
+      for (const [i, lines] of base.entries()) {
+        for (const item of new Set(lines)) {
+          const times = (note: string[][]) => note[i].filter((text) => text === item).length;
+          const removed = Math.max(times(base) - times(a), times(base) - times(b));
+          const kept = entryLines(merged, hours[i]).filter((text) => text === item).length;
+          if (a[i].length && b[i].length) expect(kept, context).toBe(times(base) - removed);
+        }
+      }
+
       const joined = mergeNotes(null, html(a), html(b));
-      expect(mergeNotes(null, joined, html(b)).length, context).toBe(joined.length);
-      expect(mergeNotes(null, html(a), joined).length, context).toBe(joined.length);
+      expect(sorted(mergeNotes(null, joined, html(b))), context).toEqual(sorted(joined));
+      expect(sorted(mergeNotes(null, html(a), joined)), context).toEqual(sorted(joined));
     }
   });
 });

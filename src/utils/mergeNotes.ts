@@ -67,14 +67,17 @@ function without(lines: string[], removed: string[]): string[] {
   });
 }
 
-/** Their lines without those deleted here, plus the lines added here. */
+/**
+ * Their lines without those deleted here, plus the lines added here. What both
+ * sides deleted or added counts once.
+ */
 function mergeEntry(baseHtml: string, mineHtml: string, theirsHtml: string): string {
   if (mineHtml === baseHtml || mineHtml === theirsHtml) return theirsHtml;
   if (theirsHtml === baseHtml) return mineHtml;
 
   const [base, mine, theirs] = [baseHtml, mineHtml, theirsHtml].map(linesOf);
   const added = without(without(mine, base), without(theirs, base));
-  const result = without(theirs, without(base, mine));
+  const result = without(theirs, without(without(base, mine), without(base, theirs)));
   mine.forEach((line, index) => {
     const position = added.indexOf(line);
     if (position < 0) return;

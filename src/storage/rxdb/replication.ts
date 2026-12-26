@@ -633,8 +633,9 @@ export function createNotesPushHandler(
     }
     try {
       const doc = await pullMod(data[0] as unknown as SupabaseNoteRow);
-      // RxDB takes the refused note for the common version of both sides. The
-      // conflict handler gets this same object and must not trust that.
+      // RxDB takes the refused note for the common version of both sides, which
+      // would make text look deleted. This relies on RxDB passing this same object
+      // to the conflict handler. twoDevices.test.tsx fails if that changes.
       if (unsent.has(date)) change.assumedMasterState = undefined;
       return { ...doc, _deleted: doc.isDeleted };
     } catch (err) {

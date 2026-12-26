@@ -21,7 +21,10 @@ export const noteConflictHandler: RxConflictHandler<NoteDocType> = {
     const theirWeather = base ? theirs.weather : (theirs.weather ?? mine.weather);
     const weather = base && isSameWeather(theirs.weather, base.weather) ? mine.weather : theirWeather;
 
+    // Without a common version, upload even an equal text: only an accepted upload
+    // shows that a note the server refused before is now there (see UnsentNotes).
     if (
+      base &&
       content === textOf(theirs) &&
       isDeleted === theirs.isDeleted &&
       isSameWeather(weather, theirs.weather)

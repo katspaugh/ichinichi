@@ -40,10 +40,12 @@ export class RxDBNoteRepository implements NoteRepository {
         isDeleted: false,
         ...(weather !== undefined && { weather }),
       });
-      const doc = await this.db.notes.findOne(date).exec();
+      let doc = await this.db.notes.findOne(date).exec();
       if (!doc) {
-        await this.db.notes.upsert({ date, weather: null, ...fieldsFor(content) });
-        return ok(content);
+        const note = { date, weather: null, ...fieldsFor(content) };
+        // Returns the existing note if sync has added one in the meantime
+        doc = await this.db.notes.insertIfNotExists(note);
+        if (doc.content === content && doc.updatedAt === note.updatedAt) return ok(content);
       }
       const saved = await doc.incrementalModify((stored) => {
         const current = stored.isDeleted ? "" : stored.content;

@@ -6,11 +6,22 @@ import type {
 
 export type Row = SupabaseNoteRow;
 
-/** In-memory stand-in for the parts of the Supabase client replication uses. */
+type Listener = (payload: { eventType: string; new: Row }) => void;
+/** The state of one server: its clock and the devices that are online. */
+const servers = new WeakMap<Row[], { writes: number; listeners: Set<Listener> }>();
+
+/**
+ * In-memory stand-in for the parts of the Supabase client replication uses.
+ * Clients with the same `rows` share one server.
+ */
 export function fakeSupabase(rows: Row[], requests = { count: 0 }) {
-  let writes = 0;
+  const server = servers.get(rows) ?? { writes: 0, listeners: new Set<Listener>() };
+  servers.set(rows, server);
   // Like the server's trigger: every write gets a later _modified
-  const stamp = () => new Date(Date.UTC(2025, 0, 1) + ++writes).toISOString();
+  const stamp = () => new Date(Date.UTC(2025, 0, 1) + ++server.writes).toISOString();
+  const announce = (eventType: string, row: Row) => {
+    for (const listener of server.listeners) listener({ eventType, new: { ...row } });
+  };
   const from = (table: string) => {
     requests.count++;
     const isNotes = table === "notes";
@@ -25,7 +36,9 @@ export function fakeSupabase(rows: Row[], requests = { count: 0 }) {
     const query = {
       insert: async (row: Row) => {
         if (rows.some((r) => r.date === row.date)) return { error: { code: "23505" } };
-        rows.push({ ...row, _modified: stamp() });
+        const stored = { ...row, _modified: stamp() };
+        rows.push(stored);
+        announce("INSERT", stored);
         return { error: null };
       },
       update: (row: Partial<Row>) => {
@@ -50,14 +63,35 @@ export function fakeSupabase(rows: Row[], requests = { count: 0 }) {
         return query;
       },
       then: (resolve: (value: { data: Row[]; error: null }) => void) => {
-        if (changes) for (const row of result) Object.assign(row, changes, { _modified: stamp() });
+        if (changes) {
+          for (const row of result) {
+            Object.assign(row, changes, { _modified: stamp() });
+            announce("UPDATE", row);
+          }
+        }
         resolve({ data: result.map((row) => ({ ...row })), error: null });
       },
     };
     return query;
   };
-  const channel = { on: () => channel, subscribe: () => ({ unsubscribe: () => {} }) };
-  return { from, channel: () => channel, storage: { from: () => ({}) } } as unknown as SupabaseClient;
+  const channel = () => {
+    let listener: Listener | undefined;
+    const self = {
+      on: (_event: string, { table }: { table: string }, callback: Listener) => {
+        if (table === "notes") listener = callback;
+        return self;
+      },
+      subscribe: () => {
+        if (listener) server.listeners.add(listener);
+        return self;
+      },
+      unsubscribe: () => {
+        if (listener) server.listeners.delete(listener);
+      },
+    };
+    return self;
+  };
+  return { from, channel, storage: { from: () => ({}) } } as unknown as SupabaseClient;
 }
 
 export function noteRow(day: number, keyId = "known", content = `note ${day}`): Row {
