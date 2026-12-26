@@ -353,7 +353,13 @@ export function useNoteRepository({
   keyringRef.current = keyring;
   const localContentRef = useRef(state.localContent);
   localContentRef.current = state.localContent;
-  const weatherRef = useRef(state.weather);
+  // Weather set before the day's first save, when there is no note to hold it
+  const weatherRef = useRef<{ date: string; weather: SavedWeather | null } | null>(null);
+  const weatherFor = useCallback(
+    (noteDate: string) =>
+      weatherRef.current?.date === noteDate ? weatherRef.current.weather : undefined,
+    [],
+  );
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingSaveRef = useRef<{ date: string; content: string } | null>(null);
   const prevDateRef = useRef(date);
@@ -369,7 +375,7 @@ export function useNoteRepository({
           clearTimeout(saveTimerRef.current);
           saveTimerRef.current = null;
         }
-        void repository.save(saveDate, saveContent);
+        void repository.save(saveDate, saveContent, weatherFor(saveDate));
       }
       prevDateRef.current = date;
     }
@@ -680,7 +686,7 @@ export function useNoteRepository({
         pendingSaveRef.current = null;
 
         dispatch({ type: "SAVE_STARTED" });
-        void repository.save(pending.date, pending.content, weatherRef.current).then((result) => {
+        void repository.save(pending.date, pending.content, weatherFor(pending.date)).then((result) => {
           dispatch({
             type: "SAVE_COMPLETED",
             error: result.ok ? null : result.error,
@@ -688,7 +694,7 @@ export function useNoteRepository({
         });
       }, SAVE_DEBOUNCE_MS);
     },
-    [date, repository],
+    [date, repository, weatherFor],
   );
 
   // Finish the last edit in its original journal when switching accounts.
@@ -701,16 +707,17 @@ export function useNoteRepository({
       const pending = pendingSaveRef.current;
       if (pending && repository) {
         pendingSaveRef.current = null;
-        void repository.save(pending.date, pending.content, weatherRef.current);
+        void repository.save(pending.date, pending.content, weatherFor(pending.date));
       }
     };
-  }, [repository]);
+  }, [repository, weatherFor]);
 
   const setWeather = useCallback(
     (w: SavedWeather | null) => {
       dispatch({ type: "WEATHER_CHANGED", weather: w });
-      weatherRef.current = w;
-      if (date && repository) {
+      if (!date) return;
+      weatherRef.current = { date, weather: w };
+      if (repository) {
         void repository.saveWeather?.(date, w);
       }
     },

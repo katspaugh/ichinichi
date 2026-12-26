@@ -118,6 +118,30 @@ describe("RxDBNoteRepository", () => {
     }
   });
 
+  it("keeps stored weather when only the content is saved", async () => {
+    const repo = await makeRepo();
+    const weather = { icon: "☀️", temperatureHigh: 30, temperatureLow: 20, unit: "C" as const, city: "Berlin" };
+    await repo.save("25-07-2024", "Hot day", weather);
+    await repo.save("25-07-2024", "Hot day, edited");
+
+    const kept = await repo.get("25-07-2024");
+    expect(kept.ok && kept.value).toMatchObject({ content: "Hot day, edited", weather });
+
+    await repo.save("25-07-2024", "Hot day, edited", null);
+    const cleared = await repo.get("25-07-2024");
+    expect(cleared.ok && cleared.value?.weather).toBeUndefined();
+  });
+
+  it("does not touch the note when the weather is unchanged", async () => {
+    const repo = await makeRepo();
+    const weather = { icon: "☀️", temperatureHigh: 30, temperatureLow: 20, unit: "C" as const, city: "Berlin" };
+    await repo.save("26-07-2024", "Hot day", weather);
+    const before = (await db!.notes.findOne("26-07-2024").exec())!.toJSON(true);
+    await repo.saveWeather("26-07-2024", { ...weather });
+    const after = (await db!.notes.findOne("26-07-2024").exec())!.toJSON(true);
+    expect(after._rev).toBe(before._rev);
+  });
+
   it("saves weather with a note", async () => {
     const repo = await makeRepo();
     const weather = {

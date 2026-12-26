@@ -107,8 +107,21 @@ export function NoteLogView({
   }, [navigateToDate]);
   const weather = useWeatherContext();
   const { state: weatherState } = weather;
-  const { weather: storedWeather } = useNoteRepositoryContext();
+  const { weather: storedWeather, setWeather: setNoteWeather } =
+    useNoteRepositoryContext();
   const liveWeather = weatherState.dailyWeather;
+
+  // Store today's weather with the note, so it still shows on later days
+  useEffect(() => {
+    if (!isToday(date) || !weatherState.showWeather || !liveWeather) return;
+    setNoteWeather({
+      icon: liveWeather.icon,
+      temperatureHigh: liveWeather.temperatureHigh,
+      temperatureLow: liveWeather.temperatureLow,
+      unit: liveWeather.unit,
+      city: liveWeather.city,
+    });
+  }, [date, liveWeather, weatherState.showWeather, setNoteWeather]);
 
   const displayWeather: DailyWeatherData | null = useMemo(() => {
     if (!weatherState.showWeather) return null;
