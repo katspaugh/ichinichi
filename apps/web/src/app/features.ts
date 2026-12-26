@@ -1,0 +1,12 @@
+import { Messages } from "../features/notices";
+import { Intro } from "../features/intro";
+import type { Feature } from "../ui/feature";
+
+/**
+ * Everything that plugs into the app. To add a feature, export a `Feature` from
+ * its `index.ts` and add one line here. Order is the order on screen.
+ */
+export const features: ReadonlyArray<Feature> = [
+  { name: "intro", Overlay: Intro },
+  { name: "messages", Overlay: Messages },
+];
