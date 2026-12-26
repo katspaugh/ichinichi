@@ -1,0 +1,156 @@
+import {
+  Context,
+  Deferred,
+  Duration,
+  Effect,
+  Layer,
+  Random,
+  Schedule,
+  Stream,
+  SubscriptionRef,
+} from "effect";
+import {
+  BlobStore,
+  Offline,
+  RecordStore,
+  RemoteJournal,
+  sameEnvelope,
+  type RecordId,
+  type SyncPermit,
+} from "@ichinichi/contracts";
+import { spawn, type Actor } from "@ichinichi/machine";
+import { makeRound } from "./round";
+import { SyncLock } from "./syncLock";
+import { syncMachine, type SyncCommand, type SyncEvent, type SyncState } from "./syncMachine";
+
+/** Hints from the server can get lost, so look for changes this often anyway. */
+const POLL = Duration.minutes(5);
+
+/** Keeps this device and the server in step, for as long as the layer lives. */
+export class SyncEngine extends Context.Service<
+  SyncEngine,
+  {
+    readonly status: SubscriptionRef.SubscriptionRef<SyncState>;
+    /**
+     * Sync without waiting for a timer, for example after signing in, coming back
+     * online or returning to the app. Ends when nothing is left to do now, whether
+     * that worked or not; `status` tells. In standby it does nothing.
+     */
+    readonly syncNow: Effect.Effect<void>;
+  }
+>()("@ichinichi/sync/SyncEngine") {}
+
+/** Doubles with every failure. The random part keeps devices from retrying together. */
+const delayAfter = (failures: number) =>
+  Effect.map(Random.nextBetween(0.5, 1), (part) =>
+    failures === 0
+      ? POLL
+      : Duration.times(
+          Duration.min(Duration.seconds(2 ** Math.min(failures, 20)), POLL),
+          part,
+        ),
+  );
+
+const make = Effect.fnUntraced(function* ({ journalId }: SyncPermit) {
+  const records = yield* RecordStore;
+  const remote = yield* RemoteJournal;
+  const lock = yield* SyncLock;
+  const round = yield* makeRound(journalId);
+  const started = yield* Deferred.make<Actor<SyncState, SyncEvent>>();
+  const send = (event: SyncEvent) =>
+    Effect.flatMap(Deferred.await(started), (actor) => actor.send(event));
+
+  /** The engine's own writes also raise change events, but leave nothing to send. */
+  const hasSomethingToSend = (recordId: RecordId) =>
+    Effect.map(
+      records.get(recordId),
+      (record) =>
+        !!record?.local &&
+        !record.incoming &&
+        !sameEnvelope(record.local, record.base?.envelope ?? null),
+    );
+
+  // Before the first round, so no edit falls between the two.
+  yield* records.changes.pipe(
+    Stream.runForEach((recordId) =>
+      hasSomethingToSend(recordId).pipe(
+        // The round will meet the same store and report what is wrong with it.
+        Effect.catch(() => Effect.succeed(true)),
+        Effect.flatMap((changed) => (changed ? send({ _tag: "LocalChange" }) : Effect.void)),
+      ),
+    ),
+    Effect.forkScoped({ startImmediately: true }),
+  );
+
+  const run = (command: SyncCommand): Effect.Effect<SyncEvent | void> => {
+    switch (command._tag) {
+      case "AcquireLock":
+        return Effect.scoped(
+          Effect.gen(function* () {
+            const { lost } = yield* lock.acquire;
+            yield* send({ _tag: "LockAcquired" });
+            yield* lost;
+            return { _tag: "LockLost" } as const;
+          }),
+        );
+      case "RunRound":
+        return Effect.map(round, (outcome) => ({ _tag: "RoundFinished", outcome }) as const);
+      case "StartTimer":
+        return Effect.flatMap(delayAfter(command.failures), Effect.sleep).pipe(
+          Effect.as({ _tag: "TimerFired" } as const),
+        );
+      case "Confirm":
+        return Effect.asVoid(Deferred.succeed(command.receipt, undefined));
+    }
+  };
+
+  const actor = yield* spawn(syncMachine, {
+    run: (command) =>
+      Effect.tapCause(run(command), (cause) => Effect.logError("Sync crashed", command._tag, cause)),
+    onCrash: ({ _tag }): SyncEvent => {
+      switch (_tag) {
+        case "RunRound":
+          return {
+            _tag: "RoundFinished",
+            outcome: { _tag: "Done", problems: [{ _tag: "Crashed" }] },
+          };
+        // The lock only saves traffic. Better to sync twice than never.
+        case "AcquireLock":
+          return { _tag: "LockAcquired" };
+        default:
+          return { _tag: "TimerFired" };
+      }
+    },
+  });
+  yield* Deferred.succeed(started, actor);
+
+  const hints = remote.changes(journalId).pipe(
+    Stream.concat(Stream.fail(new Offline())),
+    Stream.retry(Schedule.jittered(Schedule.spaced("1 minute"))),
+  );
+  yield* SubscriptionRef.changes(actor.state).pipe(
+    Stream.map(({ _tag }) => _tag !== "Standby" && _tag !== "SignedOut"),
+    Stream.changes,
+    Stream.switchMap((active) => (active ? hints : Stream.empty)),
+    Stream.runForEach(() => send({ _tag: "RemoteChange" })),
+    Effect.forkScoped,
+  );
+
+  const syncNow = Effect.gen(function* () {
+    const receipt = yield* Deferred.make<void>();
+    yield* send({ _tag: "Requested", receipt });
+    yield* Deferred.await(receipt);
+    yield* SubscriptionRef.changes(actor.state).pipe(
+      Stream.filter(({ _tag }) => _tag !== "Syncing"),
+      Stream.runHead,
+    );
+  });
+
+  return SyncEngine.of({ status: actor.state, syncNow });
+});
+
+/** Needs a permit, so nothing is sent before the user has saved the recovery key. */
+export const layer = (
+  permit: SyncPermit,
+): Layer.Layer<SyncEngine, never, RecordStore | BlobStore | RemoteJournal | SyncLock> =>
+  Layer.effect(SyncEngine, make(permit));
