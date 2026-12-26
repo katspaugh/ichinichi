@@ -1,6 +1,7 @@
 import {
   JournalCrypto,
   KeyId,
+  NewerEnvelope,
   RecordId,
   Tampered,
   UnknownKey,
@@ -40,6 +41,7 @@ const make = Effect.fnUntraced(function* (journalId: JournalId, journalKey: Jour
     Effect.map(encrypt(key, padded, context), (sealed) => ({ v: 1, keyId, ...sealed }));
 
   const open = Effect.fnUntraced(function* (key: CryptoKey, envelope: Envelope, context: Bytes) {
+    if (envelope.v > 1) return yield* new NewerEnvelope({ version: envelope.v });
     if (envelope.keyId !== keyId) return yield* new UnknownKey({ keyId: envelope.keyId });
     const padded = yield* decrypt(key, envelope.nonce, envelope.ciphertext, context);
     const content = padded && unpad(padded);

@@ -52,6 +52,20 @@ describe("recovery key", () => {
       }),
     ));
 
+  it("rejects letters that only become valid in upper case", () =>
+    runTest(
+      Effect.gen(function* () {
+        expect(RECOVERY_KEY).toContain("S");
+        // U+017F becomes S, and the ligature U+FB06 becomes ST.
+        for (const typed of [
+          RECOVERY_KEY.replace("S", "\u017f"),
+          Redacted.value(yield* keyWithST).replace("ST", "\ufb06"),
+        ]) {
+          expect(yield* parses(typed), typed).toBe("InvalidRecoveryKey");
+        }
+      }),
+    ));
+
   it("rejects a missing, extra or partial key", () =>
     runTest(
       Effect.gen(function* () {
@@ -87,6 +101,10 @@ describe("recovery key", () => {
         }
       }),
     ));
+});
+
+const keyWithST = Effect.repeat(createRecoveryKey, {
+  until: (key) => Redacted.value(key).includes("ST"),
 });
 
 const withDigits = Effect.gen(function* () {
@@ -126,6 +144,7 @@ describe("confirmRecoveryKey", () => {
           RECOVERY_KEY.slice(0, -5),
           RECOVERY_KEY.slice(-4),
           replaceAt(RECOVERY_KEY, 0, "D"),
+          RECOVERY_KEY.replace("S", "\u017f"),
           "<redacted:RecoveryKey>",
         ]) {
           expect(yield* confirm(typed), typed).toBe("RecoveryKeyMismatch");

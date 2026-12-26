@@ -1,7 +1,14 @@
-import { Effect, Redacted } from "effect";
+import { Effect, Redacted, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
-import { checkPassword, deriveFromPassword } from "../src/index";
-import { ACCENTED_LOGIN_SECRET, EMAIL, LOGIN_SECRET, PASSWORD } from "./vectors";
+import { checkPassword, deriveFromPassword, KeySlot, unwrapWithPassword } from "../src/index";
+import {
+  ACCENTED_LOGIN_SECRET,
+  ACCENTED_PASSWORD_SLOT,
+  EMAIL,
+  LOGIN_SECRET,
+  PASSWORD,
+  PASSWORD_SLOT,
+} from "./vectors";
 import { runSlow, SLOW } from "./slow";
 
 vi.setConfig({ testTimeout: SLOW });
@@ -12,27 +19,25 @@ const loginSecret = (email: string, password: string) =>
   );
 
 describe("deriveFromPassword", () => {
-  it("still derives the login secret existing accounts use", () =>
-    runSlow(
-      Effect.map(loginSecret(EMAIL, PASSWORD), (secret) => expect(secret).toBe(LOGIN_SECRET)),
-    ));
-
-  it("ignores email case and surrounding spaces", () =>
-    runSlow(
-      Effect.map(loginSecret("  Ada@Example.COM\n", PASSWORD), (secret) =>
-        expect(secret).toBe(LOGIN_SECRET),
-      ),
-    ));
+  const accented = { secret: ACCENTED_LOGIN_SECRET, slot: ACCENTED_PASSWORD_SLOT };
+  const plain = { secret: LOGIN_SECRET, slot: PASSWORD_SLOT };
 
   it.each([
-    ["composed", "\u00e9t\u00e9 \u3067"],
-    ["decomposed", "e\u0301te\u0301 \u3066\u3099"],
-    ["full-width, as some input methods type it", "\u00e9\uff54\u00e9\u3000\u3067"],
-  ])("gives one secret however the password is encoded: %s", (_name, password) =>
+    ["exactly as at sign-up", EMAIL, PASSWORD, plain],
+    ["another email case and spaces", "  Ada@Example.COM\n", PASSWORD, plain],
+    ["composed", "zo\u00eb@example.com", "\u00e9t\u00e9 \u3067", accented],
+    ["a decomposed email", "zoe\u0308@example.com", "\u00e9t\u00e9 \u3067", accented],
+    ["a decomposed password", "zo\u00eb@example.com", "e\u0301te\u0301 \u3066\u3099", accented],
+    ["full-width, from an input method", "zo\u00eb@example.com", "\u00e9\uff54\u00e9\u3000\u3067", accented],
+  ])("gives existing users both of their values: %s", (_name, email, password, expected) =>
     runSlow(
-      Effect.map(loginSecret(EMAIL, password), (secret) =>
-        expect(secret).toBe(ACCENTED_LOGIN_SECRET),
-      ),
+      Effect.gen(function* () {
+        const derived = yield* deriveFromPassword(email, Redacted.make(password));
+        expect(Redacted.value(derived.loginSecret)).toBe(expected.secret);
+        const slot = yield* Schema.decodeUnknownEffect(KeySlot)(expected.slot);
+        const key = yield* unwrapWithPassword(slot, derived.wrappingKey);
+        expect([...Redacted.value(key)]).toEqual(Array.from({ length: 32 }, (_, index) => index));
+      }),
     ),
   );
 

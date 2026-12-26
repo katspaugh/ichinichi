@@ -1,5 +1,11 @@
 import { Effect, Redacted, Schema } from "effect";
-import { recoverySecret, toJournalKey, type JournalKey, type RecoveryKey } from "./keys";
+import {
+  JOURNAL_KEY_BYTES,
+  recoverySecret,
+  toJournalKey,
+  type JournalKey,
+  type RecoveryKey,
+} from "./keys";
 import { contextOf, decrypt, deriveAesKey, encrypt } from "./primitives";
 
 const Kind = Schema.Literals(["password", "recovery", "device"]);
@@ -47,7 +53,8 @@ const unwrap = Effect.fnUntraced(function* (kind: Kind, slot: KeySlot, wrappingK
   if (!isV1(slot)) return yield* new NewerSlotFormat({ version: slot.v });
   if (slot.kind !== kind) return yield* new WrongSecret();
   const key = yield* decrypt(wrappingKey, slot.nonce, slot.wrappedKey, contextFor(kind));
-  return key ? toJournalKey(key) : yield* new WrongSecret();
+  if (key?.length !== JOURNAL_KEY_BYTES) return yield* new WrongSecret();
+  return toJournalKey(key);
 });
 
 const recoveryWrappingKey = (recovery: RecoveryKey) =>

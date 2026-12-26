@@ -7,8 +7,8 @@
 export const EMAIL = "ada@example.com";
 export const PASSWORD = "violet kettle orbit 27";
 export const LOGIN_SECRET = "D2q_QXcBJsPe4y_tdwvxlk9fWHV1cI-UjDcIssGIUB4";
-/** Of the same email with the password "\u00e9t\u00e9 \u3067". */
-export const ACCENTED_LOGIN_SECRET = "HUuleaTY-ARLGeuraOQ2MrIyg9slvU19yVezMgmIu2Q";
+/** Of the email "zo\u00eb@example.com" with the password "\u00e9t\u00e9 \u3067". */
+export const ACCENTED_LOGIN_SECRET = "Rl_pXrvZhbojecl2889yzlLZuMr7nhuLlddGIF7M_n0";
 export const RECOVERY_KEY = "CHJP-CSV8-D5N6-PV3D-DSQQ-0WBJ-EDT7-AXKQ-YANW";
 /** Raw bytes of the AES key that wrapped `DEVICE_SLOT`. */
 export const DEVICE_KEY_BYTES = Uint8Array.from({ length: 32 }, (_, index) => 200 + index);
@@ -33,6 +33,20 @@ export const DEVICE_SLOT = {
   kind: "device",
   nonce: "AwMDAwMDAwMDAwMD",
   wrappedKey: "HvY0QROF7wj3vufIO+8mX9J1obX3sMTpZgIcVUsVFCP9KE5plz46dbgi5Sa+prJB",
+};
+/** The same key, wrapped with the accented email and password above. */
+export const ACCENTED_PASSWORD_SLOT = {
+  v: 1,
+  kind: "password",
+  nonce: "BgYGBgYGBgYGBgYG",
+  wrappedKey: "9RFFfj9k05eFaiW+wdZ74QqocS86M2wMJohmntMckJ2MLbd6NUDp5posQiNhWShO",
+};
+/** Correctly sealed for `DEVICE_KEY_BYTES`, but the key inside has 31 bytes. */
+export const SHORT_KEY_SLOT = {
+  v: 1,
+  kind: "device",
+  nonce: "BwcHBwcHBwcHBwcH",
+  wrappedKey: "6rB4NPOjB/Ir7fZyMgQrImqshX1icI2SSPFFhNBrlFjqK23+ATDdkdyqomltLZg=",
 };
 
 export const JOURNAL_ID = "journal-1";
@@ -80,3 +94,6 @@ export const BLOB_CIPHERTEXT =
   "6wgSeacgAE4kdo4ax0oMsIJsQxSiawI1trSRvk/B2SRqBKVSEFC9pfs41G3VBBUF1LyQDMrzBru1IZ0BXT9TzUpHlX" +
   "N4PxT/spQuIQ0iu4CawrV2BmQ5SAe4o4HLdcGn80tP+2IKc3kAKr3jyzj1AegEgbHj1/wv9hGj1KT1yltkhEQQ3Tco" +
   "byF8HANE/tkM0LusJeuRbkoMHS++Y3cHXrjjg=";
+
+/** For `JOURNAL_ID`, under the journal key 00 01 02 ... 1f. */
+export const RECEIPT = { v: 1, nonce: "CAgICAgICAgICAgI", proof: "otK7UtLNjlFrS0egC08DMA==" };

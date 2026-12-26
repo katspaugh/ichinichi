@@ -122,7 +122,7 @@ describe("opening fails as Tampered", () => {
     ["an empty ciphertext", note({ ciphertext: new Uint8Array() })],
     ["a truncated ciphertext", note({ ciphertext: storedNote.ciphertext.slice(0, -1) })],
     ["a longer ciphertext", note({ ciphertext: Uint8Array.of(...storedNote.ciphertext, 0) })],
-    ["another format version", note({ v: 2 })],
+    ["a version that never existed", note({ v: 0 })],
   ])("for %s", (_name, envelope) =>
     runTest(
       Effect.gen(function* () {
@@ -180,6 +180,23 @@ describe("opening fails as Tampered", () => {
         const two = yield* service(JournalId.make("a"), key);
         const envelope = yield* one.seal(RecordId.make("c"), "text");
         expect(yield* tag(two.open(RecordId.make('b","c'), envelope))).toBe("Tampered");
+      }),
+    ));
+});
+
+describe("an envelope from a newer app", () => {
+  it("is reported as newer, whichever key sealed it", () =>
+    runTest(
+      Effect.gen(function* () {
+        for (const crypto of [yield* fixed, yield* fresh]) {
+          const errors = [
+            yield* Effect.flip(crypto.open(recordId, { ...storedNote, v: 2 })),
+            yield* Effect.flip(crypto.openBlob(blobId, { ...storedBlob, v: 2 })),
+          ];
+          for (const error of errors) {
+            expect(error).toMatchObject({ _tag: "NewerEnvelope", version: 2 });
+          }
+        }
       }),
     ));
 });

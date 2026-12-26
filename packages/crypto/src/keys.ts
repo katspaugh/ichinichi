@@ -1,6 +1,8 @@
 import { Brand, Effect, Redacted, Schema } from "effect";
 import { randomBytes, type Bytes } from "./primitives";
 
+export const JOURNAL_KEY_BYTES = 32;
+
 /** 256 random bits that every key of one journal is derived from. */
 export type JournalKey = Redacted.Redacted<Uint8Array & Brand.Brand<"JournalKey">>;
 
@@ -19,7 +21,7 @@ export const toJournalKey = (bytes: Uint8Array): JournalKey =>
   Redacted.make(journalKeyBytes(bytes), { label: "JournalKey" });
 
 export const createJournalKey: Effect.Effect<JournalKey> = Effect.sync(() =>
-  toJournalKey(randomBytes(32)),
+  toJournalKey(randomBytes(JOURNAL_KEY_BYTES)),
 );
 
 /** The kind of key `wrapForDevice` expects. It can be stored but never read out. */
@@ -76,7 +78,8 @@ const WELL_FORMED = new RegExp(`^[${ALPHABET}]{${SECRET_SYMBOLS + CHECK_SYMBOLS}
 export const parseRecoveryKey = Effect.fnUntraced(function* (typed: string) {
   const symbols = typed
     .replace(/[\s\p{Dash}]/gu, "")
-    .toUpperCase()
+    // Not `toUpperCase`: it would also turn letters such as U+017F into valid ones.
+    .replace(/[a-z]/g, (letter) => letter.toUpperCase())
     .replaceAll("O", "0")
     .replace(/[IL]/g, "1");
   if (!WELL_FORMED.test(symbols)) return yield* new InvalidRecoveryKey();

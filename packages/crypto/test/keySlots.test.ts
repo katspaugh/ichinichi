@@ -25,6 +25,7 @@ import {
   PASSWORD_SLOT,
   RECOVERY_KEY,
   RECOVERY_SLOT,
+  SHORT_KEY_SLOT,
 } from "./vectors";
 
 const decodeSlot = Schema.decodeUnknownEffect(KeySlot);
@@ -161,6 +162,15 @@ describe("a slot stays closed", () => {
       }),
     ));
 });
+
+it("does not accept a key of the wrong length", () =>
+  runTest(
+    Effect.gen(function* () {
+      const deviceKey = yield* importAes(DEVICE_KEY_BYTES);
+      const slot = yield* decodeSlot(SHORT_KEY_SLOT);
+      expect(yield* tag(unwrapForDevice(slot, deviceKey))).toBe("WrongSecret");
+    }),
+  ));
 
 describe("a slot written by a newer app", () => {
   const newer = { v: 2, kind: "passkey", sealed: { by: "something else" } };

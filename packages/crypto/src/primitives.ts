@@ -84,8 +84,9 @@ export const decrypt = (
     try {
       return new Uint8Array(await crypto.subtle.decrypt(params, key, new Uint8Array(ciphertext)));
     } catch (error) {
-      // The sizes are right, so this can only be the authentication check.
-      if (error instanceof DOMException && error.name === "OperationError") return null;
+      // The sizes are right, so this can only be the authentication check. Compared
+      // by name: under jsdom, WebCrypto's DOMException is not the global one.
+      if (error instanceof Error && error.name === "OperationError") return null;
       throw error;
     }
   });
