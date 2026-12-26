@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Stream, type Scope } from "effect";
+import { Context, Effect, Fiber, Layer, Stream, type Scope } from "effect";
 import { JournalCrypto, JournalId, KeyId, RecordStore } from "@ichinichi/contracts";
 import { encodeNote, parseDay, type Day, type Note, type Weather } from "@ichinichi/core";
 import {
@@ -183,6 +183,44 @@ describe("two devices", () => {
     expect(yield* laptop.blocks).toEqual(["offline"]);
   }));
 });
+
+it("reports a merge that was left over from the last run", () =>
+  runTest(
+    Effect.gen(function* () {
+      const services = yield* Layer.build(
+        Layer.mergeAll(MemoryRecordStore.layer, FakeCrypto.layer()),
+      );
+      const store = Context.get(services, RecordStore);
+      const crypto = Context.get(services, JournalCrypto);
+      const recordId = yield* crypto.recordIdFor(`note:${today}`);
+      const sealed = (writer: string) =>
+        crypto.seal(
+          recordId,
+          encodeNote({
+            day: today,
+            version: { [writer]: 1 },
+            blocks: [writer],
+            weather: null,
+            updatedAt: "2026-12-26T10:00:00.000Z",
+          }),
+        );
+      yield* store.writeLocal(recordId, yield* sealed("phone"), 0);
+      yield* store.receive([{ recordId, seq: 1, envelope: yield* sealed("laptop") }]);
+
+      const journal = Context.get(
+        yield* Layer.build(layer.pipe(Layer.provide(Layer.succeedContext(services)))),
+        Journal,
+      );
+      const told = yield* journal.events.pipe(
+        Stream.filter((event) => event._tag === "KeptBoth"),
+        Stream.runHead,
+        Effect.forkChild({ startImmediately: true }),
+      );
+      yield* journal.absorb;
+      expect(yield* Fiber.join(told)).toMatchObject({ value: { _tag: "KeptBoth", day: today } });
+      expect((yield* journal.read(today))?.blocks).toEqual(["laptop", "phone"]);
+    }),
+  ));
 
 describe("a faulty or hostile server", () => {
   test("cannot replace local text with something unreadable", Effect.fnUntraced(function* ({ phone }) {
