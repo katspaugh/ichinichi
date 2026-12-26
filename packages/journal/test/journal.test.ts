@@ -205,6 +205,36 @@ describe("two devices", () => {
   }));
 });
 
+it("reports damaged records instead of letting their days vanish", () =>
+  runTest(
+    Effect.gen(function* () {
+      const services = yield* Layer.build(
+        Layer.mergeAll(MemoryRecordStore.layer, FakeCrypto.layer()),
+      );
+      const store = Context.get(services, RecordStore);
+      const withDamage = Layer.succeed(RecordStore, {
+        ...store,
+        damaged: Effect.succeed(["damaged-row"]),
+      });
+      const journal = Context.get(
+        yield* Layer.build(
+          layer.pipe(Layer.provide(Layer.merge(Layer.succeedContext(services), withDamage))),
+        ),
+        Journal,
+      );
+      const told = yield* journal.events.pipe(
+        Stream.filter((event) => event._tag === "Problem"),
+        Stream.runHead,
+        Effect.forkChild({ startImmediately: true }),
+      );
+      yield* journal.write(today, { blocks: ["healthy"] }, null);
+      expect(yield* journal.days).toHaveLength(1);
+      expect(yield* Fiber.join(told)).toMatchObject({
+        value: { error: { _tag: "StoreDamaged", id: "damaged-row" } },
+      });
+    }),
+  ));
+
 it("reports a merge that was left over from the last run", () =>
   runTest(
     Effect.gen(function* () {
