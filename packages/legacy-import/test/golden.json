@@ -1,0 +1,643 @@
+{
+ "databases": [
+  {
+   "name": "dailynotes-unified",
+   "version": 4,
+   "stores": [
+    {
+     "name": "image_meta",
+     "keyPath": "id",
+     "autoIncrement": false,
+     "rows": [
+      {
+       "key": "aaaaaaaa-0000-4000-8000-000000000001",
+       "value": {
+        "id": "aaaaaaaa-0000-4000-8000-000000000001",
+        "noteDate": "01-03-2026",
+        "type": "inline",
+        "filename": "cat.png",
+        "mimeType": "image/png",
+        "width": 4,
+        "height": 3,
+        "size": 71,
+        "createdAt": "2026-03-01T18:00:00.000Z",
+        "sha256": "d90b8e51ac139c9759bfcbe654163de30bb131085f1a47a0b4120f3b5029124c",
+        "keyId": "0ab66bf3801d2f6828ec067c3da9eb0ff5cf4708f1221748ca8238b7e1240176",
+        "remotePath": null,
+        "serverUpdatedAt": null,
+        "pendingOp": "upload"
+       }
+      }
+     ]
+    },
+    {
+     "name": "images",
+     "keyPath": "id",
+     "autoIncrement": false,
+     "rows": [
+      {
+       "key": "aaaaaaaa-0000-4000-8000-000000000001",
+       "value": {
+        "version": 1,
+        "id": "aaaaaaaa-0000-4000-8000-000000000001",
+        "keyId": "0ab66bf3801d2f6828ec067c3da9eb0ff5cf4708f1221748ca8238b7e1240176",
+        "ciphertext": "7H+bl6KsxOcChnQAa63GBHNDQi3NKZNPSCqUkTHzNEvyr4pZ7Mw4B+Hhay2tmFTnhqn6TmlA3kfYocaaj4DCRYj6e5ZRUYD+7mU72S0zW54VaymnqBwv",
+        "nonce": "6Ie37FJgy2NIxqQL"
+       }
+      }
+     ]
+    },
+    {
+     "name": "note_meta",
+     "keyPath": "date",
+     "autoIncrement": false,
+     "rows": [
+      {
+       "key": "01-03-2026",
+       "value": {
+        "date": "01-03-2026",
+        "revision": 1,
+        "remoteId": null,
+        "serverUpdatedAt": null,
+        "lastSyncedAt": null,
+        "pendingOp": null
+       }
+      },
+      {
+       "key": "02-03-2026",
+       "value": {
+        "date": "02-03-2026",
+        "revision": 1,
+        "remoteId": null,
+        "serverUpdatedAt": null,
+        "lastSyncedAt": null,
+        "pendingOp": null
+       }
+      },
+      {
+       "key": "03-03-2026",
+       "value": {
+        "date": "03-03-2026",
+        "revision": 1,
+        "remoteId": null,
+        "serverUpdatedAt": null,
+        "lastSyncedAt": null,
+        "pendingOp": null,
+        "deletedAt": "2026-03-04T08:00:00.000Z"
+       }
+      },
+      {
+       "key": "04-03-2026",
+       "value": {
+        "date": "04-03-2026",
+        "revision": 1,
+        "remoteId": null,
+        "serverUpdatedAt": null,
+        "lastSyncedAt": null,
+        "pendingOp": null
+       }
+      },
+      {
+       "key": "05-03-2026",
+       "value": {
+        "date": "05-03-2026",
+        "revision": 1,
+        "remoteId": null,
+        "serverUpdatedAt": null,
+        "lastSyncedAt": null,
+        "pendingOp": null
+       }
+      }
+     ]
+    },
+    {
+     "name": "notes",
+     "keyPath": "date",
+     "autoIncrement": false,
+     "rows": [
+      {
+       "key": "01-03-2026",
+       "value": {
+        "version": 1,
+        "date": "01-03-2026",
+        "keyId": "0ab66bf3801d2f6828ec067c3da9eb0ff5cf4708f1221748ca8238b7e1240176",
+        "ciphertext": "wuzqQGjx5MyhtYwMlBBffemFc9wxSUlpblDPrHIpANqWlIpzum2Gc6sPe6zbCC3X1UDBDL3xKPCGzUVaNtN4lzH1fhNpTTu5eMgsjzXhN6h7ZCNk7M0+DbXN2P7HFu9IxvhkFckYybhJt7eJF2qAZhYdJvOxRop2qqjNinXuJZ7Vtj0fBGijGJ0lj111HsNedkaAszeJEq8CWuIK6zLIwqK9n20FABwhnWUplqmbMSgtBHJxZXXSEoJlYbC+uTJ1/dpN6+OyRgohKcSJOUzp0Ib0P5yeIMyUdBmf6YHqIcaIIg3aRzGPRB2u/X5YORf3GqKi36jNGD2fZRwAQ8aVfrLjBQ==",
+        "nonce": "iuuBk2nfebFc7qjZ",
+        "updatedAt": "2026-03-01T18:00:00.000Z"
+       }
+      },
+      {
+       "key": "02-03-2026",
+       "value": {
+        "version": 1,
+        "date": "02-03-2026",
+        "keyId": "19193fa6304d954f730f893af5183aaebb3ad96ec99048e3673d592c8f0052de",
+        "ciphertext": "9C/B8Ri6AKvbSu7VCVAF/HjPXJnV+KI2faUlFv4GyqcMyRwdr9C5p/znO8J+dArOjOy6s3t3ZqA0aF85XV/dpMGFBVsRbFQ=",
+        "nonce": "oScnM1lFCxaC6kzX",
+        "updatedAt": "2026-03-02T18:00:00.000Z"
+       }
+      },
+      {
+       "key": "03-03-2026",
+       "value": {
+        "version": 1,
+        "date": "03-03-2026",
+        "keyId": "0ab66bf3801d2f6828ec067c3da9eb0ff5cf4708f1221748ca8238b7e1240176",
+        "ciphertext": "PsyZeYgW58cMxAb0Ja50nqP9IHkKACW9/1I33126MQidJj8PCxjIdJipYj6vycx0UrDsYXZCWYMEPfXkwA==",
+        "nonce": "hhFn97HehZwROF++",
+        "updatedAt": "2026-03-03T18:00:00.000Z"
+       }
+      },
+      {
+       "key": "04-03-2026",
+       "value": {
+        "version": 1,
+        "date": "04-03-2026",
+        "keyId": "a8458f4411186c0475356ed1a14ce0da3b43fe5ad45dd2f3dab80006022be6b8",
+        "ciphertext": "VbQVx54Fz23ooOMPhgQhL3Xb9uRhpJVOHdWdMFhSBveTUtHQbcwWL9rFiYqu19M20vr7ECZTz12agn5ed4zZqk6QAyNF",
+        "nonce": "4+mcJ7XowX3IpGNi",
+        "updatedAt": "2026-03-04T18:00:00.000Z"
+       }
+      },
+      {
+       "key": "05-03-2026",
+       "value": {
+        "version": 1,
+        "date": "05-03-2026",
+        "keyId": "3a7845b62d224291900acc09c6ea10aa97329b1a38cf5cb3e8d2b3be171acc6f",
+        "ciphertext": "t/MORCA9z0XmneWphqqP93gQGBdC8XTcGPC4lKCzmcYufY5FIeDh/YscKxMb9cqi1mTC8FPF8x2sQSMkF3Aa",
+        "nonce": "9dWgqwNUalnd7PyS",
+        "updatedAt": "2026-03-05T18:00:00.000Z"
+       }
+      }
+     ]
+    },
+    {
+     "name": "remote_note_index",
+     "keyPath": "date",
+     "autoIncrement": false,
+     "rows": []
+    },
+    {
+     "name": "sync_state",
+     "keyPath": "id",
+     "autoIncrement": false,
+     "rows": []
+    }
+   ]
+  },
+  {
+   "name": "dailynotes-vault",
+   "version": 1,
+   "stores": [
+    {
+     "name": "keys",
+     "keyPath": null,
+     "autoIncrement": false,
+     "rows": [
+      {
+       "key": "device",
+       "value": {
+        "$key": "LYsEzVi7cl3CaQR4nTj8n41UnGDhmoO49cq5hI1FR9k=",
+        "usages": [
+         "wrapKey",
+         "unwrapKey"
+        ]
+       }
+      },
+      {
+       "key": "device_dek",
+       "value": {
+        "iv": "HeIeRE3ZT0YonFdi",
+        "data": "n4vTdXOMSgOJ0oUiLZ4rTV+a2QpvHqCPquhDOTO53K2TDtJMHA+BHhGYLIWaOsHq"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "rxdb-dexie-ichinichi-11111111-2222-4333-8444-555555555555--0--_rxdb_internal",
+   "version": 10,
+   "stores": [
+    {
+     "name": "attachments",
+     "keyPath": "id",
+     "autoIncrement": false,
+     "rows": []
+    },
+    {
+     "name": "changes",
+     "keyPath": "sequence",
+     "autoIncrement": true,
+     "rows": []
+    },
+    {
+     "name": "docs",
+     "keyPath": "id",
+     "autoIncrement": false,
+     "rows": []
+    }
+   ]
+  },
+  {
+   "name": "rxdb-dexie-ichinichi-11111111-2222-4333-8444-555555555555--0--images",
+   "version": 10,
+   "stores": [
+    {
+     "name": "attachments",
+     "keyPath": "id",
+     "autoIncrement": false,
+     "rows": []
+    },
+    {
+     "name": "changes",
+     "keyPath": "sequence",
+     "autoIncrement": true,
+     "rows": []
+    },
+    {
+     "name": "docs",
+     "keyPath": "id",
+     "autoIncrement": false,
+     "rows": []
+    }
+   ]
+  },
+  {
+   "name": "rxdb-dexie-ichinichi-11111111-2222-4333-8444-555555555555--0--notes",
+   "version": 10,
+   "stores": [
+    {
+     "name": "attachments",
+     "keyPath": "id",
+     "autoIncrement": false,
+     "rows": []
+    },
+    {
+     "name": "changes",
+     "keyPath": "sequence",
+     "autoIncrement": true,
+     "rows": []
+    },
+    {
+     "name": "docs",
+     "keyPath": "date",
+     "autoIncrement": false,
+     "rows": [
+      {
+       "key": "20-03-2026",
+       "value": {
+        "date": "20-03-2026",
+        "content": "<p>before section types</p>",
+        "updatedAt": "2026-03-20T10:00:00.000Z",
+        "isDeleted": false,
+        "weather": null,
+        "_deleted": "0",
+        "_attachments": {},
+        "_meta": {
+         "lwt": 1798326050768.01
+        },
+        "_rev": "1-xonipocprl"
+       }
+      },
+      {
+       "key": "23-03-2026",
+       "value": {
+        "date": "23-03-2026",
+        "content": "<p>never uploaded</p>",
+        "updatedAt": "2026-03-23T10:00:00.000Z",
+        "isDeleted": false,
+        "weather": null,
+        "_deleted": "0",
+        "_attachments": {},
+        "_meta": {
+         "lwt": 1798326050769.01
+        },
+        "_rev": "1-xonipocprl"
+       }
+      },
+      {
+       "key": "24-03-2026",
+       "value": {
+        "date": "24-03-2026",
+        "content": "<p>the same everywhere</p><p>only on this device</p>",
+        "updatedAt": "2026-03-24T10:00:00.000Z",
+        "isDeleted": false,
+        "weather": null,
+        "_deleted": "0",
+        "_attachments": {},
+        "_meta": {
+         "lwt": 1798326050771.01
+        },
+        "_rev": "1-xonipocprl"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "rxdb-dexie-ichinichi-local--0--_rxdb_internal",
+   "version": 10,
+   "stores": [
+    {
+     "name": "attachments",
+     "keyPath": "id",
+     "autoIncrement": false,
+     "rows": []
+    },
+    {
+     "name": "changes",
+     "keyPath": "sequence",
+     "autoIncrement": true,
+     "rows": []
+    },
+    {
+     "name": "docs",
+     "keyPath": "id",
+     "autoIncrement": false,
+     "rows": []
+    }
+   ]
+  },
+  {
+   "name": "rxdb-dexie-ichinichi-local--0--images",
+   "version": 10,
+   "stores": [
+    {
+     "name": "attachments",
+     "keyPath": "id",
+     "autoIncrement": false,
+     "rows": [
+      {
+       "key": "3a297c4c-1efe-4aa2-818a-89f72b469286||blob",
+       "value": {
+        "id": "3a297c4c-1efe-4aa2-818a-89f72b469286||blob",
+        "data": {
+         "$blob": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggkI=",
+         "type": "image/png"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "name": "changes",
+     "keyPath": "sequence",
+     "autoIncrement": true,
+     "rows": []
+    },
+    {
+     "name": "docs",
+     "keyPath": "id",
+     "autoIncrement": false,
+     "rows": [
+      {
+       "key": "3a297c4c-1efe-4aa2-818a-89f72b469286",
+       "value": {
+        "id": "3a297c4c-1efe-4aa2-818a-89f72b469286",
+        "noteDate": "10-03-2026",
+        "type": "inline",
+        "filename": "dog.png",
+        "mimeType": "image/png",
+        "width": 40,
+        "height": 30,
+        "size": 71,
+        "createdAt": "2026-12-26T23:00:50.690Z",
+        "isDeleted": false,
+        "_deleted": "0",
+        "_attachments": {
+         "blob": {
+          "length": 71,
+          "digest": "e736c24d101da0d23ca90f7bdee06e01ee38a423fc480489c1319bbab7b88cfb",
+          "type": "image/png"
+         }
+        },
+        "_meta": {
+         "lwt": 1798326050699.01
+        },
+        "_rev": "2-jyhloqsiqu"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "rxdb-dexie-ichinichi-local--1--notes",
+   "version": 10,
+   "stores": [
+    {
+     "name": "attachments",
+     "keyPath": "id",
+     "autoIncrement": false,
+     "rows": []
+    },
+    {
+     "name": "changes",
+     "keyPath": "sequence",
+     "autoIncrement": true,
+     "rows": []
+    },
+    {
+     "name": "docs",
+     "keyPath": "date",
+     "autoIncrement": false,
+     "rows": [
+      {
+       "key": "10-03-2026",
+       "value": {
+        "date": "10-03-2026",
+        "content": "loose &amp; <b>bold</b> text<hr data-timestamp=\"2026-03-10T09:00:00.000Z\" data-label=\"9:00 AM\" contenteditable=\"false\"><div data-section-type=\"run\">+run</div><div>5 km</div><div><img data-image-id=\"3a297c4c-1efe-4aa2-818a-89f72b469286\" width=\"40\" height=\"30\"><br></div>",
+        "sectionTypes": [
+         "run"
+        ],
+        "updatedAt": "2026-12-26T23:00:50.701Z",
+        "isDeleted": false,
+        "weather": {
+         "icon": "☀️",
+         "temperatureHigh": 12,
+         "temperatureLow": 3.5,
+         "unit": "C",
+         "city": "Köln"
+        },
+        "_deleted": "0",
+        "_attachments": {},
+        "_meta": {
+         "lwt": 1798326050701.01
+        },
+        "_rev": "1-jyhloqsiqu"
+       }
+      },
+      {
+       "key": "11-03-2026",
+       "value": {
+        "date": "11-03-2026",
+        "content": "<p>deleted in the newer database</p>",
+        "sectionTypes": [],
+        "updatedAt": "2026-12-26T23:00:50.710Z",
+        "isDeleted": true,
+        "weather": null,
+        "_deleted": "0",
+        "_attachments": {},
+        "_meta": {
+         "lwt": 1798326050741.01
+        },
+        "_rev": "2-jyhloqsiqu"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "localStorage": {
+  "dailynote_vault_meta_v1": "{\"version\":1,\"kdf\":{\"salt\":\"IJ9Vmtr7YHWveGiUIMR97Q==\",\"iterations\":600000},\"wrapped\":{\"password\":{\"iv\":\"JNukNLIUTKd3aYR6\",\"data\":\"Y0/cwyxdQki7xC0/j+NTQVaZZV88a53rNvV0V+88B/NRAkwdlZ/43i/zOD/rLr/1\"},\"device\":{\"iv\":\"FQH9p3GlaDaY214E\",\"data\":\"iGkE6slXRI5psRJo+rO4I0sp5Oupnm2wqBKkD+8br+cR+l0FtT2sywcxSnWp0d1o\"}}}",
+  "dailynote_keyring_v1": "{\"19193fa6304d954f730f893af5183aaebb3ad96ec99048e3673d592c8f0052de\":{\"wrappedDek\":\"urhCdK74e9SWjkDcmAvwpIoRyS0VkbnQ88bCU6hLrQX9TTDWPzlfkzSXO9WLxzKv\",\"dekIv\":\"Q2Cl3nFjtvcNQvdB\"}}",
+  "dailynote_cloud_dek_cache_v1": "{\"iv\":\"KrL5+qq9ODUsuzUC\",\"data\":\"MSajin5eFMyG7/tgiN0Ebh0Zp0/YQ49LzErFsdu2JWMqWv/nxmnMhlh1b9bXwQZW\"}",
+  "dailynote_account_current_v1": "1",
+  "dailynote_account_next_id_v1": "2",
+  "dailynote_account_users_v1": "{\"11111111-2222-4333-8444-555555555555\":\"2\"}",
+  "dailynote_journal_id_v1": "11111111-2222-4333-8444-555555555555",
+  "dailynote_has_logged_in_v1": "1"
+ },
+ "cloud": {
+  "userId": "11111111-2222-4333-8444-555555555555",
+  "notes": [
+   {
+    "server_updated_at": null,
+    "deleted": false,
+    "revision": 1,
+    "user_id": "11111111-2222-4333-8444-555555555555",
+    "updated_at": "2026-03-21T20:00:00.000Z",
+    "date": "21-03-2026",
+    "key_id": "a8458f4411186c0475356ed1a14ce0da3b43fe5ad45dd2f3dab80006022be6b8",
+    "ciphertext": "xy2RjWrvnnfsucRZJ07u5iatBhP+m5etAzDzUca88jui/Cx7HJMxXJZS775zLxQv4HgBXvWQ0DBfQGzIGLblY9t1sgXDqHd+3m6phOUqaDe4hafWfNdgbcxwgbEhLSKAGRRmF62XRrRBvWaWQyu6PkRFKDqrB/k0HqC8mp4OTGMKBXYrPSWIxHoI0DuJLoOInLic8SwCgwEypUJju49VlMrl68cJ6csucUsxodQV1Q0N5a3ZKnysVx5xRs2ErzbdT4/werIQNf/tmv7CrJijkwfwar2g39BWN+6dN6FVjhja6JkrgzkR9ke+VRtMhtVlYUNO+ZpXqtbroupEQ47neyEJ2tgqOXiVlB93VVpkM7O/Aw==",
+    "nonce": "pNcEPM9NBkj3lYf/",
+    "_modified": "2026-12-26T23:00:51.193Z",
+    "_deleted": false
+   },
+   {
+    "server_updated_at": null,
+    "deleted": false,
+    "revision": 1,
+    "user_id": "11111111-2222-4333-8444-555555555555",
+    "updated_at": "2026-03-22T20:00:00.000Z",
+    "date": "22-03-2026",
+    "key_id": "a8458f4411186c0475356ed1a14ce0da3b43fe5ad45dd2f3dab80006022be6b8",
+    "ciphertext": "8Ju5lWogU1x8C7PruMMvYF3WUsuEseDiOFPtuPQRpiFBdt19KXV7z+9Wjrue6pP2AEiJu7MH8uy4",
+    "nonce": "jUnpgjMwF/hddYc0",
+    "_modified": "2026-12-26T23:00:51.197Z",
+    "_deleted": true
+   },
+   {
+    "server_updated_at": null,
+    "deleted": false,
+    "revision": 1,
+    "user_id": "11111111-2222-4333-8444-555555555555",
+    "updated_at": "2026-03-24T20:00:00.000Z",
+    "date": "24-03-2026",
+    "key_id": "a8458f4411186c0475356ed1a14ce0da3b43fe5ad45dd2f3dab80006022be6b8",
+    "ciphertext": "qve6bBVOxWakM9l95I7s43a/u22TbazZ72Bn0intzWC+UmqVlTYgxwp0YyGupr40/oTWNY574yTyo7HBFGIaoo3BNYK0HdMExl+p4BgwOYM=",
+    "nonce": "Hnm11gKqaQkvWy+d",
+    "_modified": "2026-12-26T23:00:51.202Z",
+    "_deleted": false
+   },
+   {
+    "server_updated_at": null,
+    "deleted": false,
+    "revision": 1,
+    "user_id": "11111111-2222-4333-8444-555555555555",
+    "updated_at": "2026-03-23T20:00:00.000Z",
+    "date": "23-03-2026",
+    "key_id": "8b7c60e79d44c3b25a453c56d6e3e39596feee679514f96f67f3ffe813850cc5",
+    "ciphertext": "P5cFgnHVhKTwxniPT78HZXK8o/iAm1C6mTfbEw02T2V3vkb3jXxUh9+bOd4oVoE12PtOdUnw1x01",
+    "nonce": "FEaBEMTKEB/6W58b",
+    "_modified": "2026-12-26T23:00:51.211Z",
+    "_deleted": false
+   },
+   {
+    "server_updated_at": null,
+    "deleted": false,
+    "revision": 1,
+    "user_id": "11111111-2222-4333-8444-555555555555",
+    "updated_at": "2026-03-25T20:00:00.000Z",
+    "date": "25-03-2026",
+    "key_id": "8b7c60e79d44c3b25a453c56d6e3e39596feee679514f96f67f3ffe813850cc5",
+    "ciphertext": "JY1LNXRK0rS+UryuaibZPJVhFTDjLURBVTRHyc0N6CY+9J9gxoPH6tuUTMpg",
+    "nonce": "SFm92bA9dD5Ld5pG",
+    "_modified": "2026-12-26T23:00:51.215Z",
+    "_deleted": false
+   }
+  ],
+  "images": [
+   {
+    "id": "cccccccc-0000-4000-8000-000000000003",
+    "note_date": "21-03-2026",
+    "type": "inline",
+    "filename": "c.png",
+    "mime_type": "image/png",
+    "width": 10,
+    "height": 20,
+    "size": 71,
+    "created_at": "2026-03-21T19:00:00.000Z",
+    "key_id": "a8458f4411186c0475356ed1a14ce0da3b43fe5ad45dd2f3dab80006022be6b8",
+    "nonce": "IvPVtIWxOgc0WdM0",
+    "sha256": "e51567ed038a895d9b39de5c5b7f61d16c4ce2c3757eedfb65a52e0fd2b0d9a7",
+    "_modified": "2026-12-26T23:00:51.216Z",
+    "_deleted": false,
+    "user_id": "11111111-2222-4333-8444-555555555555",
+    "deleted": false,
+    "ciphertext_path": null,
+    "storage_path": null
+   },
+   {
+    "id": "dddddddd-0000-4000-8000-000000000004",
+    "note_date": "21-03-2026",
+    "type": "inline",
+    "filename": "d.png",
+    "mime_type": "image/png",
+    "width": 10,
+    "height": 20,
+    "size": 71,
+    "created_at": "2026-03-21T19:00:00.000Z",
+    "key_id": "a8458f4411186c0475356ed1a14ce0da3b43fe5ad45dd2f3dab80006022be6b8",
+    "nonce": "W6tDw8uDpQji3cZP",
+    "sha256": "4ff05e8f6a1ae93e0d3cc0e666383c6e2e02918efe82d7377b7d024774dcfe9d",
+    "_modified": "2026-12-26T23:00:51.217Z",
+    "_deleted": false,
+    "user_id": "11111111-2222-4333-8444-555555555555",
+    "deleted": false,
+    "ciphertext_path": "11111111-2222-4333-8444-555555555555/dddddddd-0000-4000-8000-000000000004",
+    "storage_path": "11111111-2222-4333-8444-555555555555/dddddddd-0000-4000-8000-000000000004"
+   }
+  ],
+  "keyrings": [
+   {
+    "user_id": "11111111-2222-4333-8444-555555555555",
+    "key_id": "a8458f4411186c0475356ed1a14ce0da3b43fe5ad45dd2f3dab80006022be6b8",
+    "wrapped_dek": "s7/5wvztbWfn1P9Prx4D0/iMilJdb0mWrrhtyOLrmVtlen+3rTjhkvJfb8mKiVsI",
+    "dek_iv": "2Mzd5w9RpMB8ivw3",
+    "kdf_salt": "GTxsx2WoAT3Krc0msNDUjg==",
+    "kdf_iterations": 600000,
+    "version": 1,
+    "is_primary": true
+   },
+   {
+    "user_id": "11111111-2222-4333-8444-555555555555",
+    "key_id": "19193fa6304d954f730f893af5183aaebb3ad96ec99048e3673d592c8f0052de",
+    "wrapped_dek": "ip3GP8UWn/VsP/ZrR5qGcy6uEka3sNrAlALDEW/h6Bu9sysd8C85mp6y6Fqph5sI",
+    "dek_iv": "83n5yfVxUpIjU3tX",
+    "kdf_salt": "g1Z553txMaN+VB8Y23jYIA==",
+    "kdf_iterations": 600000,
+    "version": 1,
+    "is_primary": false
+   }
+  ],
+  "files": {
+   "11111111-2222-4333-8444-555555555555/21-03-2026/cccccccc-0000-4000-8000-000000000003.enc": "eyJ2ZXJzaW9uIjoxLCJpZCI6IiIsImtleUlkIjoiYTg0NThmNDQxMTE4NmMwNDc1MzU2ZWQxYTE0Y2UwZGEzYjQzZmU1YWQ0NWRkMmYzZGFiODAwMDYwMjJiZTZiOCIsImNpcGhlcnRleHQiOiIvOFJjZUxBYUxoN01aSk1yNnNVUk5HZ3lBMGt4cUN1bHhRWU9SQU0zYXE0Wk5WaUxOTGtNNHZYdVpWKzRWYVF0djFxd21Kdm9ad0pKeHZvTUhtM1dCMWdSaXNUS25za0IvMDB4dTBxOFVHQUdTOFZZUW11YyIsIm5vbmNlIjoiSXZQVnRJV3hPZ2MwV2RNMCJ9",
+   "11111111-2222-4333-8444-555555555555/dddddddd-0000-4000-8000-000000000004": "ExSOnQM9gfEYc8sjEd2ABMWD7If9qXFwMgh/qfTeGA2uNNmdu2X3bhd2ayhoZm71ddsZS87493OGf0kzOV14qwF/D+G39/GwKdwNJwY/0iVyuMmUKshl"
+  }
+ }
+}

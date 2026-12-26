@@ -2050,7 +2050,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@ichinichi/crypto@workspace:packages/crypto":
+"@ichinichi/crypto@workspace:*, @ichinichi/crypto@workspace:packages/crypto":
   version: 0.0.0-use.local
   resolution: "@ichinichi/crypto@workspace:packages/crypto"
   dependencies:
@@ -2073,6 +2073,23 @@ __metadata:
     "@ichinichi/sync": "workspace:*"
     "@ichinichi/testing": "workspace:*"
     effect: "npm:4.2.2"
+  languageName: unknown
+  linkType: soft
+
+"@ichinichi/legacy-import@workspace:packages/legacy-import":
+  version: 0.0.0-use.local
+  resolution: "@ichinichi/legacy-import@workspace:packages/legacy-import"
+  dependencies:
+    "@ichinichi/contracts": "workspace:*"
+    "@ichinichi/core": "workspace:*"
+    "@ichinichi/crypto": "workspace:*"
+    "@ichinichi/journal": "workspace:*"
+    "@ichinichi/testing": "workspace:*"
+    "@supabase/supabase-js": "npm:^2.89.0"
+    "@types/jsdom": "npm:^27.0.0"
+    effect: "npm:4.2.2"
+    fake-indexeddb: "npm:^6.2.3"
+    jsdom: "npm:^28.1.0"
   languageName: unknown
   linkType: soft
 
@@ -3759,6 +3776,17 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@types/jsdom@npm:^27.0.0":
+  version: 27.0.0
+  resolution: "@types/jsdom@npm:27.0.0"
+  dependencies:
+    "@types/node": "npm:*"
+    "@types/tough-cookie": "npm:*"
+    parse5: "npm:^7.0.0"
+  checksum: 10c0/1ec7ff7177e1f7266e51279f07f3cd013e1713766b01eebceac783061675b31c672a47b0a508dcbaf040f7f22d90405858378c6c5358991989fbe8b95adde354
+  languageName: node
+  linkType: hard
+
 "@types/json-schema@npm:7.0.11":
   version: 7.0.11
   resolution: "@types/json-schema@npm:7.0.11"
@@ -3882,6 +3910,13 @@ __metadata:
   dependencies:
     "@types/node": "npm:*"
   checksum: 10c0/90583cd3440524da1fb6e1b58827bf1c0bf56d6dd08d591fa30b2ac6af048b826f55b82fcbe147ac99fdc821c7a14f3158ad8d79c08f18316902a4ef65c63db2
+  languageName: node
+  linkType: hard
+
+"@types/tough-cookie@npm:*":
+  version: 4.0.5
+  resolution: "@types/tough-cookie@npm:4.0.5"
+  checksum: 10c0/68c6921721a3dcb40451543db2174a145ef915bc8bcbe7ad4e59194a0238e776e782b896c7a59f4b93ac6acefca9161fccb31d1ce3b3445cb6faa467297fb473
   languageName: node
   linkType: hard
 
