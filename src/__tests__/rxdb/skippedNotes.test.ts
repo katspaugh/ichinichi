@@ -12,8 +12,9 @@ import {
 type Row = SupabaseNoteRow;
 
 /** In-memory stand-in for the parts of the Supabase client replication uses. */
-function fakeSupabase(rows: Row[]) {
+function fakeSupabase(rows: Row[], requests = { count: 0 }) {
   const from = () => {
+    requests.count++;
     let result = [...rows].sort(
       (a, b) => a._modified.localeCompare(b._modified) || a.date.localeCompare(b.date),
     );
@@ -129,6 +130,31 @@ describe("createNotesPullHandler paging", () => {
     );
     const result = await handler(undefined, 2);
     expect(result.documents.map((d) => d.date)).toEqual(["03-01-2024"]);
+  });
+
+  it("retries an unreadable note on later pulls without listing all dates again", async () => {
+    const keys = ["known"];
+    const requests = { count: 0 };
+    const handler = createNotesPullHandler(
+      fakeSupabase([noteRow(1), noteRow(2, "late")], requests),
+      createPullModifier({ ...cryptoWith(), decrypt: (record) => cryptoWith(...keys).decrypt(record) }),
+      async () => new Map(),
+    );
+    const first = await handler(undefined, 100);
+    expect(first.documents.map((d) => d.date)).toEqual(["01-01-2024"]);
+
+    requests.count = 0;
+    expect((await handler(first.checkpoint, 100)).documents).toEqual([]);
+    expect(requests.count).toBe(2); // the regular page and the unreadable note
+    expect(console.error).toHaveBeenCalledTimes(1);
+
+    keys.push("late");
+    const recovered = await handler(first.checkpoint, 100);
+    expect(recovered.documents.map((d) => d.content)).toEqual(["note 2"]);
+
+    requests.count = 0;
+    await handler(first.checkpoint, 100);
+    expect(requests.count).toBe(1);
   });
 
   it("does not replace a local note that is newer than the server's", async () => {

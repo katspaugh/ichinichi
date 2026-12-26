@@ -475,19 +475,25 @@ export function createNotesPullHandler(
   /** updatedAt of every local note, by date. */
   getLocalNotes: () => Promise<Map<string, string>>,
 ) {
-  const pulled = new Set<string>();
-  let mayHaveSkipped = true;
+  const seen = new Set<string>();
+  // Dates still to fetch. A key can arrive while replication is running, so
+  // rows that fail to decrypt stay here and are tried again on the next pull.
+  const skipped = new Set<string>();
+  let comparedWithServer = false;
 
   async function decryptRows(rows: Record<string, unknown>[]): Promise<WithDeleted<NoteDocType>[]> {
     const documents: WithDeleted<NoteDocType>[] = [];
     for (const r of rows) {
+      const date = r.date as string;
+      const isRetry = skipped.has(date);
+      seen.add(date);
       try {
         const doc = await pullMod(r as unknown as SupabaseNoteRow);
         documents.push({ ...doc, _deleted: doc.isDeleted });
-        pulled.add(doc.date);
+        skipped.delete(date);
       } catch (err) {
-        mayHaveSkipped = true;
-        reportError("replication.pull", err);
+        skipped.add(date);
+        if (!isRetry) reportError("replication.pull", err);
       }
     }
     return documents;
@@ -506,9 +512,10 @@ export function createNotesPullHandler(
     return (data ?? []) as Record<string, unknown>[];
   }
 
-  async function pullSkipped(): Promise<WithDeleted<NoteDocType>[]> {
+  /** Finds notes on the server that are missing or outdated on this device. */
+  async function findSkipped(): Promise<string[]> {
     const local = await getLocalNotes();
-    const skipped: string[] = [];
+    const dates: string[] = [];
     for (let from = 0; ; from += DATE_PAGE_SIZE) {
       const { data, error } = await supabase
         .from("notes")
@@ -517,28 +524,31 @@ export function createNotesPullHandler(
         .order("date", { ascending: true })
         .range(from, from + DATE_PAGE_SIZE - 1);
       if (error) throw error;
-      for (const { date, updated_at } of data) {
+      const rows = data ?? [];
+      for (const { date, updated_at } of rows) {
         const localTime = local.get(date);
         const isCurrent = localTime !== undefined && Date.parse(localTime) >= Date.parse(updated_at);
-        if (!isCurrent && !pulled.has(date)) skipped.push(date);
+        if (!isCurrent && !seen.has(date)) dates.push(date);
       }
-      if (data.length < DATE_PAGE_SIZE) break;
+      if (rows.length < DATE_PAGE_SIZE) return dates;
     }
+  }
 
-    const documents: WithDeleted<NoteDocType>[] = [];
-    for (let i = 0; i < skipped.length; i += FETCH_CHUNK_SIZE) {
+  /** Adds to `documents` chunk by chunk, so a failed request loses nothing. */
+  async function fetchDates(dates: string[], documents: WithDeleted<NoteDocType>[]) {
+    for (let i = 0; i < dates.length; i += FETCH_CHUNK_SIZE) {
       const { data, error } = await supabase
         .from("notes")
         .select("*")
-        .in("date", skipped.slice(i, i + FETCH_CHUNK_SIZE));
+        .in("date", dates.slice(i, i + FETCH_CHUNK_SIZE));
       if (error) throw error;
-      documents.push(...(await decryptRows(data)));
+      documents.push(...(await decryptRows(data ?? [])));
     }
-    return documents;
   }
 
   return async (checkpoint: ReplicationCheckpoint | undefined, batchSize: number) => {
     const documents: WithDeleted<NoteDocType>[] = [];
+    const toRetry = [...skipped];
     let reachedEnd = false;
     // RxDB stops pulling when it gets fewer documents than it asked for, so
     // keep reading until skipped rows are made up for or nothing is left.
@@ -550,13 +560,15 @@ export function createNotesPullHandler(
       reachedEnd = rows.length < batchSize;
     }
 
-    if (reachedEnd && mayHaveSkipped) {
-      mayHaveSkipped = false;
+    if (reachedEnd) {
       try {
-        documents.push(...(await pullSkipped()));
+        if (!comparedWithServer) toRetry.push(...(await findSkipped()));
+        // The pages above may have delivered some of them already
+        const delivered = new Set(documents.map((doc) => doc.date));
+        await fetchDates(toRetry.filter((date) => !delivered.has(date)), documents);
+        comparedWithServer = true;
       } catch (err) {
-        // Regular sync must not fail with this check; the next pull retries it.
-        mayHaveSkipped = true;
+        // Regular sync must not fail with this step
         reportError("replication.pullSkipped", err);
       }
     }
