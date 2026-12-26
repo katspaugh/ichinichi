@@ -1,4 +1,14 @@
-import { test as base, expect } from '@playwright/test';
+import { test as base, expect, type Locator, type Page } from '@playwright/test';
+
+/** Today's note: the box where a new entry is written. */
+export function getComposer(page: Page): Locator {
+  return page.getByRole('textbox', { name: 'New entry' });
+}
+
+/** Saved entries of the open note, newest first. */
+export function getEntries(page: Page): Locator {
+  return page.locator('[role="textbox"]:not([aria-label="New entry"])');
+}
 
 /**
  * Test fixtures and helpers for Ichinichi e2e tests
@@ -47,14 +57,14 @@ export interface TestHelpers {
   closeNoteModal: () => Promise<void>;
 
   /**
-   * Type content into the note editor
+   * Write a new entry in today's note and save it
    */
-  typeInEditor: (content: string) => Promise<void>;
+  addEntry: (content: string) => Promise<void>;
 
   /**
-   * Get the content of the note editor
+   * Type content into the free-form editor (editable past days)
    */
-  getEditorContent: () => Promise<string>;
+  typeInEditor: (content: string) => Promise<void>;
 
   /**
    * Wait for the note to be saved
@@ -265,16 +275,19 @@ export const test = base.extend<{ helpers: TestHelpers }>({
         await page.waitForTimeout(500);
       },
 
+      addEntry: async (content: string) => {
+        const composer = getComposer(page);
+        await composer.click();
+        await page.keyboard.type(content);
+        await page.getByRole('button', { name: 'Save entry' }).click();
+        await expect(getEntries(page).first()).toContainText(content);
+      },
+
       typeInEditor: async (content: string) => {
         const editor = page.locator('[data-note-editor="content"]');
         await editor.click();
         await page.keyboard.press('ControlOrMeta+a');
         await page.keyboard.type(content);
-      },
-
-      getEditorContent: async () => {
-        const editor = page.locator('[data-note-editor="content"]');
-        return editor.innerText();
       },
 
       waitForSave: async () => {
