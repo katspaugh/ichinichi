@@ -487,6 +487,8 @@ export function createNotesPullHandler(
 
   async function decryptRows(rows: Record<string, unknown>[]): Promise<WithDeleted<NoteDocType>[]> {
     const documents: WithDeleted<NoteDocType>[] = [];
+    let local: Promise<Map<string, string>> | undefined;
+    const localTimeOf = async (date: string) => (await (local ??= getLocalNotes())).get(date);
     for (const r of rows) {
       const date = r.date as string;
       const isRetry = skipped.has(date);
@@ -494,12 +496,16 @@ export function createNotesPullHandler(
       try {
         const doc = await pullMod(r as unknown as SupabaseNoteRow);
         skipped.delete(date);
-        // RxDB would replace the local text, which exists nowhere else
-        if (!unsent.has(date)) documents.push({ ...doc, _deleted: doc.isDeleted });
+        if (unsent.has(date)) {
+          // RxDB would replace the local text, which exists nowhere else
+          if ((await localTimeOf(date)) !== undefined) continue;
+          unsent.remove(date);
+        }
+        documents.push({ ...doc, _deleted: doc.isDeleted });
       } catch (err) {
         skipped.add(date);
         // An accepted upload would have given the server the local time
-        const localTime = (await getLocalNotes()).get(date);
+        const localTime = await localTimeOf(date);
         if (localTime && Date.parse(localTime) > Date.parse(r.updated_at as string)) unsent.add(date);
         if (!isRetry) reportError("replication.pull", err);
       }
@@ -619,7 +625,8 @@ export function createNotesPushHandler(
     }
     try {
       const doc = await pullMod(data[0] as unknown as SupabaseNoteRow);
-      unsent.remove(date);
+      // RxDB would resolve the conflict by dropping the local text
+      if (unsent.has(date)) return null;
       return { ...doc, _deleted: doc.isDeleted };
     } catch (err) {
       // Failing here would hold up every other note for as long as the key is missing
@@ -831,6 +838,7 @@ export function startReplication(
 
   const notesSub = setupRealtime(supabase, "notes", "date", notesReplication, async (row) => {
     const doc = await pullMod(row as unknown as SupabaseNoteRow);
+    // The pull handler decides about these; it also knows if the local note is gone
     return unsent.has(doc.date) ? null : { ...doc, _deleted: doc.isDeleted };
   });
 

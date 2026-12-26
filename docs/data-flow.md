@@ -53,7 +53,8 @@ are missing or outdated on the device.
 If the server rejects a local note because it has a version this device cannot
 decrypt, both stay as they are. The app remembers the date
 (`src/storage/unsentNotes.ts`), shows a sync error, and does not let the server
-version replace the local one.
+version replace the local one, even after its key arrives. The two versions are
+not merged, so the error stays and later edits of that day are not uploaded.
 
 **Images.** Encrypted files go to the `note-images` bucket and metadata to
 `note_images`. An image that is missing locally is downloaded when it is shown.

@@ -64,6 +64,26 @@ describe("a local note whose server version cannot be decrypted", () => {
     expect(createUnsentNotes(userId).has(mine.date)).toBe(true);
   });
 
+  it("is not overwritten when it is edited after the key arrived", async () => {
+    const rows = [noteRow(1, "other-device")];
+    await db.notes.insert(mine);
+    await syncOnce(rows, cryptoWith("known"));
+    await syncOnce(rows, cryptoWith("known", "other-device"));
+    const note = await db.notes.findOne(mine.date).exec();
+    await note?.patch({ content: "mine, edited", updatedAt: "2024-04-04T00:00:00.000Z" });
+
+    expect(await syncOnce(rows, cryptoWith("known", "other-device"))).toBe("mine, edited");
+    expect(createUnsentNotes(userId).has(mine.date)).toBe(true);
+    expect(atob(rows[0].ciphertext)).toBe("note 1");
+  });
+
+  it("does not block the server version once the local note is gone", async () => {
+    createUnsentNotes(userId).add(mine.date);
+
+    expect(await syncOnce([noteRow(1)], cryptoWith("known"))).toBe("note 1");
+    expect(createUnsentNotes(userId).has(mine.date)).toBe(false);
+  });
+
   it("is protected if an earlier version of the app already called it synced", async () => {
     const rows = [noteRow(1, "other-device")];
     await db.notes.insert(mine);
