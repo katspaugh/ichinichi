@@ -1,6 +1,6 @@
 /**
- * Tests using pre-seeded cloud data in Supabase
- * These notes were seeded: Jan 1, 5, 10, 15 of last year
+ * Tests using cloud data that cloud-notes-seed.spec.ts creates in Supabase:
+ * notes on Jan 2, 6, 11, 16 of last year
  */
 
 import { test, expect, getEntries } from './fixtures';
@@ -65,7 +65,7 @@ test.describe('Cloud Notes', () => {
 
   test('can open and view a seeded note', async ({ page, helpers }) => {
     await helpers.navigateToYear(SEED_YEAR);
-    await helpers.clickDay(1, SEED_MONTH_NAME);
+    await helpers.clickDay(2, SEED_MONTH_NAME);
 
     // Editor should appear with content
     const editor = getEntries(page).first();
@@ -79,7 +79,7 @@ test.describe('Cloud Notes', () => {
 
   test('seeded notes are read-only (past dates)', async ({ page, helpers }) => {
     await helpers.navigateToYear(SEED_YEAR);
-    await helpers.clickDay(1, SEED_MONTH_NAME);
+    await helpers.clickDay(2, SEED_MONTH_NAME);
 
     // Editor should appear
     const editor = getEntries(page).first();
@@ -92,7 +92,7 @@ test.describe('Cloud Notes', () => {
 
   test('can navigate between seeded notes', async ({ page, helpers }) => {
     await helpers.navigateToYear(SEED_YEAR);
-    await helpers.clickDay(5, SEED_MONTH_NAME);
+    await helpers.clickDay(6, SEED_MONTH_NAME);
 
     const editor = getEntries(page).first();
     await expect(editor).toBeVisible({ timeout: 10000 });
@@ -101,11 +101,11 @@ test.describe('Cloud Notes', () => {
     const prevArrow = page.getByRole('button', { name: 'Previous note' });
     const nextArrow = page.getByRole('button', { name: 'Next note' });
 
-    // Jan 5 should have both prev (Jan 1) and next (Jan 10)
+    // Jan 6 should have both prev (Jan 2) and next (Jan 11)
     await expect(prevArrow).toBeVisible();
     await expect(nextArrow).toBeVisible();
 
-    // Click next to go to Jan 10
+    // Click next to go to Jan 11
     await nextArrow.click();
     await page.waitForTimeout(500);
 
