@@ -19,6 +19,7 @@ import type { Note, SavedWeather } from "../types";
 import { useAutoTagIndex } from "./useAutoTagIndex";
 import type { AutoTagStatus } from "../types/autoTags";
 import type { NoteSections } from "../utils/habits";
+import { mergeNotes } from "../utils/mergeNotes";
 import { reportError, onError } from "../utils/errorReporter";
 import { isContentEmpty } from "../utils/sanitize";
 
@@ -41,7 +42,8 @@ export interface UseNoteRepositoryReturn {
   pendingOps: { notes: number; images: number; total: number };
   canSync: boolean;
   content: string;
-  setContent: (content: string) => void;
+  /** `base` is the text the edit started from. */
+  setContent: (content: string, base: string) => void;
   hasEdits: boolean;
   isSaving: boolean;
   hasNote: (date: string) => boolean;
@@ -121,7 +123,9 @@ export type NoteRepoAction =
   | { type: "NOTE_DATES_CHANGED"; dates: Set<string>; sections: NoteSections }
   | { type: "CONTENT_EDITED"; content: string }
   | { type: "SAVE_STARTED" }
-  | { type: "SAVE_COMPLETED"; error?: RepositoryError | null }
+  | { type: "SAVE_FAILED"; error: RepositoryError }
+  /** `stored` also has the changes that came from another device meanwhile. */
+  | { type: "SAVE_COMPLETED"; date: string; content: string; stored: string }
   | { type: "WEATHER_CHANGED"; weather: SavedWeather | null };
 
 const initialState: NoteRepoState = {
@@ -294,13 +298,14 @@ export function noteRepoReducer(
     case "SAVE_STARTED":
       return { ...state, isSaving: true };
 
-    case "SAVE_COMPLETED":
-      return {
-        ...state,
-        isSaving: false,
-        hasEdits: action.error ? state.hasEdits : false,
-        noteError: action.error ?? null,
-      };
+    case "SAVE_FAILED":
+      return { ...state, isSaving: false, noteError: action.error };
+
+    case "SAVE_COMPLETED": {
+      const next = { ...state, isSaving: false, noteError: null };
+      const hasNewerEdits = action.date !== state.date || action.content !== state.localContent;
+      return hasNewerEdits ? next : { ...next, hasEdits: false, localContent: action.stored };
+    }
 
     case "WEATHER_CHANGED":
       return { ...state, weather: action.weather };
@@ -337,8 +342,8 @@ export function useNoteRepository({
   // Mutable refs kept in sync without an effect — written in callbacks/effects only
   const keyringRef = useRef(keyring);
   keyringRef.current = keyring;
-  const localContentRef = useRef(state.localContent);
-  localContentRef.current = state.localContent;
+  const shownRef = useRef({ date: state.date, content: state.localContent });
+  shownRef.current = { date: state.date, content: state.localContent };
   // Weather set before the day's first save, when there is no note to hold it
   const weatherRef = useRef<{ date: string; weather: SavedWeather | null } | null>(null);
   const weatherFor = useCallback(
@@ -347,7 +352,7 @@ export function useNoteRepository({
     [],
   );
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pendingSaveRef = useRef<{ date: string; content: string } | null>(null);
+  const pendingSaveRef = useRef<{ date: string; content: string; base: string } | null>(null);
   const prevDateRef = useRef(date);
 
   // --- Effect 1: Forward prop changes into reducer + flush on date change ---
@@ -355,13 +360,13 @@ export function useNoteRepository({
     // Flush pending save when date changes
     if (date !== prevDateRef.current) {
       if (pendingSaveRef.current && repository) {
-        const { date: saveDate, content: saveContent } = pendingSaveRef.current;
+        const { date: saveDate, content: saveContent, base } = pendingSaveRef.current;
         pendingSaveRef.current = null;
         if (saveTimerRef.current) {
           clearTimeout(saveTimerRef.current);
           saveTimerRef.current = null;
         }
-        void repository.save(saveDate, saveContent, weatherFor(saveDate));
+        void repository.save(saveDate, saveContent, weatherFor(saveDate), base);
       }
       prevDateRef.current = date;
     }
@@ -658,9 +663,13 @@ export function useNoteRepository({
 
   // --- Callbacks ---
   const setContent = useCallback(
-    (newContent: string) => {
+    (editedContent: string, editBase: string) => {
+      const shown = shownRef.current.date === date ? shownRef.current.content : editBase;
+      // An editor can lag behind if another device changed the note meanwhile
+      const newContent =
+        editBase === shown ? editedContent : mergeNotes(editBase, editedContent, shown);
       dispatch({ type: "CONTENT_EDITED", content: newContent });
-      localContentRef.current = newContent;
+      shownRef.current = { date, content: newContent };
 
       if (!date || !repository) return;
 
@@ -668,7 +677,8 @@ export function useNoteRepository({
         clearTimeout(saveTimerRef.current);
       }
 
-      pendingSaveRef.current = { date, content: newContent };
+      const base = pendingSaveRef.current?.base ?? shown;
+      pendingSaveRef.current = { date, content: newContent, base };
 
       saveTimerRef.current = setTimeout(() => {
         saveTimerRef.current = null;
@@ -677,11 +687,13 @@ export function useNoteRepository({
         pendingSaveRef.current = null;
 
         dispatch({ type: "SAVE_STARTED" });
-        void repository.save(pending.date, pending.content, weatherFor(pending.date)).then((result) => {
-          dispatch({
-            type: "SAVE_COMPLETED",
-            error: result.ok ? null : result.error,
-          });
+        const { date, content, base } = pending;
+        void repository.save(date, content, weatherFor(date), base).then((result) => {
+          dispatch(
+            result.ok
+              ? { type: "SAVE_COMPLETED", date, content, stored: result.value }
+              : { type: "SAVE_FAILED", error: result.error },
+          );
         });
       }, SAVE_DEBOUNCE_MS);
     },
@@ -698,7 +710,7 @@ export function useNoteRepository({
       const pending = pendingSaveRef.current;
       if (pending && repository) {
         pendingSaveRef.current = null;
-        void repository.save(pending.date, pending.content, weatherFor(pending.date));
+        void repository.save(pending.date, pending.content, weatherFor(pending.date), pending.base);
       }
     };
   }, [repository, weatherFor]);

@@ -28,7 +28,8 @@ const AUTO_SAVE_MS = 10 * 60 * 1000;
 interface NoteLogViewProps {
   date: string;
   content: string;
-  onChange: (content: string) => void;
+  /** `base` is the text the edit started from. */
+  onChange: (content: string, base: string) => void;
   isContentReady: boolean;
   isDecrypting?: boolean;
   /** Past days: show the entries without the composer or editing. */
@@ -183,7 +184,7 @@ export function NoteLogView({
     const labelAttr = label ? ` data-label="${label}"` : "";
     const hrHtml = `<hr data-timestamp="${timestamp}"${labelAttr} contenteditable="false">`;
     const entryHtml = serializeContent(el);
-    onChange(content + hrHtml + entryHtml);
+    onChange(content + hrHtml + entryHtml, content);
 
     // Blink the newly saved card
     setJustSavedId(timestamp);
@@ -343,9 +344,9 @@ export function NoteLogView({
       const updated = segments.map((seg) =>
         seg.id === segmentId ? { ...seg, html: newHtml } : seg,
       );
-      onChange(assembleSegments(updated));
+      onChange(assembleSegments(updated), content);
     },
-    [segments, onChange],
+    [segments, content, onChange],
   );
 
   const focusTargetRef = useRef<string | null>(null);
@@ -362,9 +363,9 @@ export function NoteLogView({
         focusTargetRef.current = null;
       }
       const updated = segments.filter((seg) => seg.id !== segmentId);
-      onChange(assembleSegments(updated));
+      onChange(assembleSegments(updated), content);
     },
-    [segments, displaySegments, onChange],
+    [segments, content, displaySegments, onChange],
   );
 
   // Image upload into top card

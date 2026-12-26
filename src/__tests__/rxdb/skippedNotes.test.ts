@@ -64,6 +64,7 @@ describe("createNotesPullHandler paging", () => {
       createPullModifier(cryptoWith("known")),
       async () => new Map(),
       createUnsentNotes("user-1"),
+      async () => {},
     );
     const result = await handler(undefined, 2);
     expect(result.documents.map((d) => d.date)).toEqual(["03-01-2024"]);
@@ -77,6 +78,7 @@ describe("createNotesPullHandler paging", () => {
       createPullModifier({ ...cryptoWith(), decrypt: (record) => cryptoWith(...keys).decrypt(record) }),
       async () => new Map(),
       createUnsentNotes("user-1"),
+      async () => {},
     );
     const first = await handler(undefined, 100);
     expect(first.documents.map((d) => d.date)).toEqual(["01-01-2024"]);
@@ -103,6 +105,7 @@ describe("createNotesPullHandler paging", () => {
       createPullModifier({ ...cryptoWith(), decrypt: (record) => cryptoWith(...keys).decrypt(record) }),
       async () => local,
       createUnsentNotes("user-1"),
+      async () => {},
     );
     const first = await handler(undefined, 100);
 
@@ -118,6 +121,7 @@ describe("createNotesPullHandler paging", () => {
       createPullModifier(cryptoWith("known")),
       async () => new Map([["01-01-2024", "2024-02-01T00:00:00.000Z"]]),
       createUnsentNotes("user-1"),
+      async () => {},
     );
     const upToDate = { id: "01-01-2024", modified: rows[0]._modified };
     const result = await handler(upToDate, 100);

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { applyTextTransforms } from "../../services/editorTextTransforms";
 import { applySectionColors } from "../../services/sectionColors";
@@ -46,6 +46,10 @@ export function LogEntry({
 }: LogEntryProps) {
   const editorRef = useRef<HTMLDivElement>(null);
   const isEditingRef = useRef(false);
+  // While editing, keep showing the text the edit started from, and save against
+  // the note as it was then: another device may change this entry meanwhile.
+  const [editedHtml, setEditedHtml] = useState<string | null>(null);
+  const saveRef = useRef(onSave);
 
   // Auto-focus when this card is the focus target after a deletion
   useEffect(() => {
@@ -63,15 +67,18 @@ export function LogEntry({
   const handleStartEdit = useCallback(() => {
     if (isEditingRef.current) return;
     isEditingRef.current = true;
-  }, []);
+    saveRef.current = onSave;
+    setEditedHtml(html);
+  }, [html, onSave]);
 
   const handleSaveEdit = useCallback(() => {
     if (!isEditingRef.current) return;
     const el = editorRef.current;
     if (!el) return;
     isEditingRef.current = false;
-    onSave(serializeContent(el));
-  }, [onSave]);
+    saveRef.current(serializeContent(el));
+    setEditedHtml(null);
+  }, []);
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
@@ -82,6 +89,7 @@ export function LogEntry({
       if (e.key === "Escape") {
         e.preventDefault();
         isEditingRef.current = false;
+        setEditedHtml(null);
         editorRef.current?.blur();
       }
       if (e.key === "Backspace" && onDelete) {
@@ -92,6 +100,7 @@ export function LogEntry({
         if (!text && !hasImages) {
           e.preventDefault();
           isEditingRef.current = false;
+          setEditedHtml(null);
           onDelete();
         }
       }
@@ -126,13 +135,14 @@ export function LogEntry({
   // {__html} object must be stable across renders: a fresh object would reset
   // innerHTML on every re-render and drop the blob src that useInlineImageUrls
   // sets on <img data-image-id> elements, leaving them on the loading shimmer.
+  const shownHtml = editedHtml ?? html;
   const innerHtml = useMemo(() => {
-    const clean = sanitizeHtml(html);
+    const clean = sanitizeHtml(shownHtml);
     const tmp = document.createElement("div");
     tmp.innerHTML = clean; // safe: already sanitized above
     applySectionColors(tmp);
     return { __html: tmp.innerHTML };
-  }, [html]);
+  }, [shownHtml]);
 
   return (
     <div className={styles.card} data-just-saved={justSaved || undefined}>

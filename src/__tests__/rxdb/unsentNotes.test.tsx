@@ -24,6 +24,8 @@ const mine = {
   isDeleted: false,
 };
 
+const both = "<div>mine</div><div>note 1</div>";
+
 describe("a local note whose server version cannot be decrypted", () => {
   let db: AppDatabase;
   let userId: string;
@@ -55,26 +57,14 @@ describe("a local note whose server version cannot be decrypted", () => {
     expect(atob(rows[0].ciphertext)).toBe("note 1");
   });
 
-  it("is not overwritten when the key arrives later", async () => {
+  it("is merged and uploaded when the key arrives later", async () => {
     const rows = [noteRow(1, "other-device")];
     await db.notes.insert(mine);
     await syncOnce(rows, cryptoWith("known"));
 
-    expect(await syncOnce(rows, cryptoWith("known", "other-device"))).toBe("mine");
-    expect(createUnsentNotes(userId).has(mine.date)).toBe(true);
-  });
-
-  it("is not overwritten when it is edited after the key arrived", async () => {
-    const rows = [noteRow(1, "other-device")];
-    await db.notes.insert(mine);
-    await syncOnce(rows, cryptoWith("known"));
-    await syncOnce(rows, cryptoWith("known", "other-device"));
-    const note = await db.notes.findOne(mine.date).exec();
-    await note?.patch({ content: "mine, edited", updatedAt: "2024-04-04T00:00:00.000Z" });
-
-    expect(await syncOnce(rows, cryptoWith("known", "other-device"))).toBe("mine, edited");
-    expect(createUnsentNotes(userId).has(mine.date)).toBe(true);
-    expect(atob(rows[0].ciphertext)).toBe("note 1");
+    expect(await syncOnce(rows, cryptoWith("known", "other-device"))).toBe(both);
+    expect(createUnsentNotes(userId).has(mine.date)).toBe(false);
+    expect(atob(rows[0].ciphertext)).toBe(both);
   });
 
   it("does not block the server version once the local note is gone", async () => {
@@ -91,7 +81,7 @@ describe("a local note whose server version cannot be decrypted", () => {
     localStorage.clear();
 
     await syncOnce(rows, cryptoWith("known"));
-    expect(await syncOnce(rows, cryptoWith("known", "other-device"))).toBe("mine");
+    expect(await syncOnce(rows, cryptoWith("known", "other-device"))).toBe(both);
   });
 
   it("does not affect other notes or other accounts", async () => {

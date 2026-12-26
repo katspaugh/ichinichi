@@ -5,21 +5,9 @@ import type { Result } from "../../domain/result";
 import type { AppDatabase } from "./database";
 import { ok, err } from "../../domain/result";
 import { reportError } from "../../utils/errorReporter";
+import { mergeNotes } from "../../utils/mergeNotes";
 import { extractSectionTypes } from "../../utils/sectionTypes";
-
-function isSameWeather(
-  a: SavedWeather | null | undefined,
-  b: SavedWeather | null | undefined,
-): boolean {
-  if (!a || !b) return !a && !b;
-  return (
-    a.icon === b.icon &&
-    a.temperatureHigh === b.temperatureHigh &&
-    a.temperatureLow === b.temperatureLow &&
-    a.unit === b.unit &&
-    a.city === b.city
-  );
-}
+import { isSameWeather } from "../../utils/weather";
 
 export class RxDBNoteRepository implements NoteRepository {
   readonly db: AppDatabase;
@@ -42,22 +30,27 @@ export class RxDBNoteRepository implements NoteRepository {
     date: string,
     content: string,
     weather?: SavedWeather | null,
-  ): Promise<Result<void, RepositoryError>> {
+    base?: string,
+  ): Promise<Result<string, RepositoryError>> {
     try {
-      const fields = {
-        content,
-        sectionTypes: extractSectionTypes(content),
+      const fieldsFor = (text: string) => ({
+        content: text,
+        sectionTypes: extractSectionTypes(text),
         updatedAt: new Date().toISOString(),
         isDeleted: false,
         ...(weather !== undefined && { weather }),
-      };
+      });
       const doc = await this.db.notes.findOne(date).exec();
-      if (doc) {
-        await doc.incrementalPatch(fields);
-      } else {
-        await this.db.notes.upsert({ date, weather: null, ...fields });
+      if (!doc) {
+        await this.db.notes.upsert({ date, weather: null, ...fieldsFor(content) });
+        return ok(content);
       }
-      return ok(undefined);
+      const saved = await doc.incrementalModify((stored) => {
+        const current = stored.isDeleted ? "" : stored.content;
+        const text = base === undefined ? content : mergeNotes(base, content, current);
+        return { ...stored, ...fieldsFor(text) };
+      });
+      return ok(saved.content);
     } catch (error) {
       reportError("rxNoteRepository.save", error);
       return err({ type: "IO", message: String(error) });

@@ -35,9 +35,14 @@ the cloud key is available. It restarts when the active key changes.
 update only applies if the server still has the `updated_at` that this device
 last saw.
 
-**Conflicts.** If the note changed on the server since then, RxDB's default conflict
-handler keeps the server version and drops the local change, even if the local
-one is newer. There is no merging.
+**Conflicts.** If the note changed on the server since then,
+`src/storage/rxdb/conflictHandler.ts` merges both versions and uploads the result.
+`src/utils/mergeNotes.ts` matches entries by their time. If both sides changed the
+same entry, it gets the lines of both. An entry deleted on one side stays if the
+other wrote in it.
+
+Saving an edit uses the same merge. Every edit says which text it started from, so
+a change that arrived from another device meanwhile is not overwritten.
 
 **Pull.** Rows are read in `(_modified, date)` order from the last checkpoint. The
 server sets `_modified`. A pull runs when replication starts, when the realtime
@@ -53,8 +58,9 @@ are missing or outdated on the device.
 If the server rejects a local note because it has a version this device cannot
 decrypt, both stay as they are. The app remembers the date
 (`src/storage/unsentNotes.ts`), shows a sync error, and does not let the server
-version replace the local one, even after its key arrives. The two versions are
-not merged, so the error stays and later edits of that day are not uploaded.
+version replace the local one. Once the key arrives, the next pull uploads the
+local note again, which merges both versions and clears the error. The version
+both sides started from is unknown then, so nothing counts as deleted.
 
 **Images.** Encrypted files go to the `note-images` bucket and metadata to
 `note_images`. An image that is missing locally is downloaded when it is shown.

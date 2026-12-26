@@ -36,7 +36,8 @@ interface DayViewLayoutProps {
   onToggleSidebar: () => void;
   now?: Date;
   content: string;
-  onChange: (content: string) => void;
+  /** `base` is the text the edit started from. */
+  onChange: (content: string, base: string) => void;
   hasEdits: boolean;
   isSaving: boolean;
   isDecrypting: boolean;

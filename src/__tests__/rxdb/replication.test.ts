@@ -258,6 +258,7 @@ describe("createNotesPullHandler", () => {
       pull as (row: SupabaseNoteRow) => Promise<NoteDocType>,
       async () => new Map(),
       createUnsentNotes("user-1"),
+      async () => {},
     );
     const result = await handler(undefined, 100);
 
