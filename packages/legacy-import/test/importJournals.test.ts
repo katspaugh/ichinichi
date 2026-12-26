@@ -1,4 +1,11 @@
-import { BlobStore, JournalCrypto, JournalId, RecordStore, StoreFull } from "@ichinichi/contracts";
+import {
+  BlobStore,
+  type Envelope,
+  JournalCrypto,
+  JournalId,
+  RecordStore,
+  StoreFull,
+} from "@ichinichi/contracts";
 import { parseDay, type Day, type Note, type Weather } from "@ichinichi/core";
 import { createJournalKey, layer as realCrypto } from "@ichinichi/crypto";
 import { Journal } from "@ichinichi/journal";
@@ -58,7 +65,7 @@ describe("a first run", () => {
     async () => {
       await installDevice(golden());
       const server = installServer(golden().cloud);
-      const { blobs, service } = memoryBlobs();
+      const { puts, service } = memoryBlobs();
       await runImport(
         Effect.gen(function* () {
           const key = yield* createJournalKey;
@@ -132,8 +139,9 @@ describe("a first run", () => {
             const crypto = yield* JournalCrypto;
             const text = (yield* journal.notes).flatMap(({ blocks }) => blocks).join("");
             const ids = [...text.matchAll(/data-image-id="([^"]+)"/g)].map(([, id]) => id);
-            expect(ids.sort()).toEqual([...blobs.keys()].sort());
-            for (const [id, envelope] of blobs) {
+            expect(ids.sort()).toEqual([...puts].sort());
+            for (const id of puts) {
+              const envelope = (yield* service.get(id)) as Envelope;
               expect((yield* crypto.openBlob(id, envelope)).length).toBeGreaterThan(60);
             }
             expect(text).not.toMatch(/aaaaaaaa-0000|cccccccc-0000|dddddddd-0000/);

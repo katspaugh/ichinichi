@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
-import { BlobStore, JournalCrypto, type BlobId, type Envelope } from "@ichinichi/contracts";
+import { BlobStore, JournalCrypto, type BlobId } from "@ichinichi/contracts";
 import { layer as journalLayer } from "@ichinichi/journal";
-import { FakeCrypto, MemoryRecordStore } from "@ichinichi/testing";
+import { FakeCrypto, MemoryBlobStore, MemoryRecordStore } from "@ichinichi/testing";
 import { Effect, Layer, type Scope } from "effect";
 import { IDBCursor, IDBDatabase, IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import { JSDOM } from "jsdom";
@@ -263,21 +263,18 @@ export function installServer(
   return { refused, requests };
 }
 
-/** Like the store's, and counts writes. The store's own fake is not merged yet. */
+/** The blob store in memory, and the id of each image that was put there. */
 export function memoryBlobs() {
-  const blobs = new Map<BlobId, Envelope>();
+  const store = Effect.runSync(Effect.provide(BlobStore, MemoryBlobStore.layer));
   const puts: BlobId[] = [];
   const service = BlobStore.of({
-    put: (id, envelope) =>
-      Effect.sync(() => {
-        puts.push(id);
-        if (!blobs.has(id)) blobs.set(id, envelope);
-      }),
-    get: (id) => Effect.sync(() => blobs.get(id) ?? null),
-    listPending: Effect.sync(() => [...blobs.keys()]),
-    markUploaded: () => Effect.void,
+    ...store,
+    put: (id, ...rest) => {
+      puts.push(id);
+      return store.put(id, ...rest);
+    },
   });
-  return { blobs, puts, service };
+  return { puts, service };
 }
 
 /** Like `runTest`, for a whole import, which takes too long for it on a busy computer. */

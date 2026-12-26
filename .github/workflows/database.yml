@@ -1,0 +1,37 @@
+name: database
+
+# Tests the encrypted journal tables and their client on a throwaway Supabase.
+on:
+  push:
+    branches:
+      - "**"
+    paths:
+      - "supabase/migrations/**"
+      - "packages/**"
+      - ".github/workflows/database.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22 # The Realtime client needs WebSocket, which Node 20 lacks
+
+      - name: Enable Yarn via Corepack
+        run: corepack enable && corepack prepare yarn@4.12.0 --activate
+
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile
+
+      - name: Start a local Supabase
+        run: packages/remote-supabase/scripts/local-supabase.sh start >> "$GITHUB_ENV"
+        env:
+          # The default registry limits downloads by address, and runners share theirs.
+          SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
+
+      - name: Database tests
+        run: yarn vitest run packages/remote-supabase

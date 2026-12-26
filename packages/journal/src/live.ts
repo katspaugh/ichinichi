@@ -3,6 +3,7 @@ import {
   JournalCrypto,
   RecordStore,
   StaleRecord,
+  StoreDamaged,
   type Envelope,
   type LocalRecord,
   type OpenError,
@@ -171,6 +172,8 @@ const make = Effect.gen(function* () {
       );
       if (note && visible(note)) found.push(note);
     }
+    // The store leaves these out of its list, so nobody else would mention them.
+    for (const id of yield* store.damaged) yield* report(new StoreDamaged({ id }));
     return found;
   });
 

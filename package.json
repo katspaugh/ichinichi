@@ -19,6 +19,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:browser": "vitest run --root packages/store --config test/browser/vitest.config.ts",
     "test:ct": "playwright test --config playwright-ct.config.ts",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",

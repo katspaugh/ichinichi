@@ -8,6 +8,9 @@ const merge = (base: string[] | null, a: string[], b: string[]) =>
 const sunny = { icon: "sun", temperatureHigh: 20, temperatureLow: 10, unit: "C", city: "Berlin" } as const;
 const rainy = { ...sunny, icon: "rain" };
 
+/** For tests with thousands of notes, which take seconds on a busy machine. */
+const SLOW = 30_000;
+
 /** Small repeatable generator, so a failure can be replayed from its seed. */
 function random(seed: number) {
   let state = seed;
@@ -115,7 +118,7 @@ describe("mergeContent", () => {
       ).toEqual([at("08"), "one a", at("08"), "two b"]);
     });
 
-    it("never moves new text to another entry, and gives both devices one result", () => {
+    it("never moves new text to another entry, and gives both devices one result", { timeout: SLOW }, () => {
       /** The entry each block is in. */
       const places = (blocks: readonly string[]) => {
         let rule = "";
@@ -175,7 +178,7 @@ describe("mergeContent", () => {
     expect(mergeContent(base, base, { blocks: ["a"], weather: rainy }).weather).toEqual(rainy);
   });
 
-  it("never loses new text, gives both devices one result, and respects one-sided edits", () => {
+  it("never loses new text, gives both devices one result, and respects one-sided edits", { timeout: SLOW }, () => {
     for (let seed = 1; seed <= 2000; seed++) {
       const pick = random(seed);
       const base = Array.from({ length: pick(6) }, () => `p${pick(4)}`);

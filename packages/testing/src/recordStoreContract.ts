@@ -34,6 +34,7 @@ export function describeRecordStore<E>(name: string, layer: Layer.Layer<RecordSt
       const store = yield* RecordStore;
       expect(yield* read).toBeNull();
       expect(yield* store.list).toEqual([]);
+      expect(yield* store.damaged).toEqual([]);
       expect(yield* store.cursor).toBeNull();
     }));
 
