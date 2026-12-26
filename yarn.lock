@@ -2049,6 +2049,7 @@ __metadata:
   dependencies:
     "@ichinichi/contracts": "workspace:*"
     "@ichinichi/core": "workspace:*"
+    "@ichinichi/sync": "workspace:*"
     "@ichinichi/testing": "workspace:*"
     effect: "npm:4.2.2"
   languageName: unknown
@@ -2067,6 +2068,7 @@ __metadata:
   resolution: "@ichinichi/remote-supabase@workspace:packages/remote-supabase"
   dependencies:
     "@ichinichi/contracts": "workspace:*"
+    "@ichinichi/sync": "workspace:*"
     "@ichinichi/testing": "workspace:*"
     "@supabase/supabase-js": "npm:^2.89.0"
     "@types/pg": "npm:^8.15.6"
@@ -2075,7 +2077,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@ichinichi/sync@workspace:packages/sync":
+"@ichinichi/sync@workspace:*, @ichinichi/sync@workspace:packages/sync":
   version: 0.0.0-use.local
   resolution: "@ichinichi/sync@workspace:packages/sync"
   dependencies:

@@ -12,6 +12,7 @@
     "effect": "4.2.2"
   },
   "devDependencies": {
+    "@ichinichi/sync": "workspace:*",
     "@ichinichi/testing": "workspace:*",
     "@types/pg": "^8.15.6",
     "pg": "^8.16.3"
