@@ -1,0 +1,1 @@
+export { sealedSetting } from "./sealed";
