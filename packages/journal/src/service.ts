@@ -44,9 +44,17 @@ export class Journal extends Context.Service<
      * since then is merged in, never overwritten. Returns what is stored now.
      */
     write(day: Day, change: NoteChange, basedOn: Note | null): Effect.Effect<Note, JournalError>;
+    /** The text of a deleted note, or null. Restore it with `write`. */
+    removed(day: Day): Effect.Effect<ReadonlyArray<string> | null, JournalError>;
+    /** Every note, for search and export. Unreadable records are reported as problems. */
+    readonly notes: Effect.Effect<ReadonlyArray<Note>, StoreError>;
     /** Days that have a note. Unreadable records are reported as problems. */
     readonly days: Effect.Effect<ReadonlyArray<DaySummary>, StoreError>;
-    /** Merge everything received from the server. Safe to run at any time. */
+    /**
+     * Merge everything received from the server. Later arrivals are merged as they
+     * come. Run it once at start-up, after subscribing to `events`, or the user is
+     * not told about merges that were left from the last run.
+     */
     readonly absorb: Effect.Effect<void, StoreError>;
     /** Events from the moment of subscribing. */
     readonly events: Stream.Stream<JournalEvent>;

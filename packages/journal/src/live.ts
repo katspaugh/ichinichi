@@ -36,6 +36,15 @@ const MAX_RETRIES = 8;
 const sameContent = (a: Content, b: Content) =>
   JSON.stringify([a.blocks, a.weather]) === JSON.stringify([b.blocks, b.weather]);
 
+/** What to store. A note that becomes blank remembers the text it replaces. */
+function body({ blocks, weather }: Content, ...replaced: ReadonlyArray<Note | null>) {
+  if (!isBlank(blocks)) return { blocks, weather };
+  const removed = replaced
+    .map((note) => (note && !isBlank(note.blocks) ? note.blocks : note?.removed))
+    .find((text) => text !== undefined);
+  return { blocks: [], weather, ...(removed && { removed }) };
+}
+
 const visible = (note: Note | null) => (note && !isBlank(note.blocks) ? note : null);
 
 const isStale = (error: unknown): error is StaleRecord => error instanceof StaleRecord;
@@ -94,8 +103,7 @@ const make = Effect.gen(function* () {
     const envelope = yield* seal(recordId, {
       day: mine.day,
       version: nextVersion(writer, mine.version, theirs.version),
-      blocks: merged.blocks,
-      weather: merged.weather,
+      ...body(merged, mine, theirs),
       updatedAt: yield* timestamp,
     });
     return { envelope, keptBoth: merged.keptBoth };
@@ -141,8 +149,7 @@ const make = Effect.gen(function* () {
     const note: Note = {
       day,
       version: nextVersion(writer, current?.version ?? {}, basedOn?.version ?? {}),
-      blocks: isBlank(merged.blocks) ? [] : merged.blocks,
-      weather: merged.weather,
+      ...body(merged, current),
       updatedAt: yield* timestamp,
     };
     yield* store.writeLocal(recordId, yield* seal(recordId, note), record?.revision ?? 0);
@@ -150,18 +157,26 @@ const make = Effect.gen(function* () {
     return note;
   });
 
-  const days = Effect.gen(function* () {
-    const summaries: DaySummary[] = [];
+  const removed = Effect.fn("Journal.removed")(function* (day: Day) {
+    const recordId = yield* recordIdFor(day);
+    const note = yield* openOptional(recordId, (yield* store.get(recordId))?.local);
+    return (note && !visible(note) && note.removed) || null;
+  });
+
+  const notes = Effect.gen(function* () {
+    const found: Note[] = [];
     for (const { recordId, local } of yield* store.list) {
       const note = yield* openOptional(recordId, local).pipe(
         Effect.catch((error) => Effect.as(report(error), null)),
       );
-      if (note && visible(note)) {
-        summaries.push({ day: note.day, sectionTypes: sectionTypes(note.blocks) });
-      }
+      if (note && visible(note)) found.push(note);
     }
-    return summaries;
+    return found;
   });
+
+  const days = Effect.map(notes, (all) =>
+    all.map(({ day, blocks }): DaySummary => ({ day, sectionTypes: sectionTypes(blocks) })),
+  );
 
   const absorb = Effect.flatMap(store.list, (records) =>
     Effect.forEach(
@@ -182,12 +197,11 @@ const make = Effect.gen(function* () {
     Stream.runForEach(onChange),
     Effect.forkScoped({ startImmediately: true }),
   );
-  // Whatever arrived before this app start.
-  yield* absorb;
-
   return Journal.of({
     read,
     write: (day, change, basedOn) => retryStale(writeOnce(day, change, basedOn)),
+    removed,
+    notes,
     days,
     absorb,
     events: Stream.fromPubSub(bus),

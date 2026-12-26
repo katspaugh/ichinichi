@@ -8,7 +8,12 @@ export class UnknownKey extends Schema.TaggedError<UnknownKey>()("UnknownKey", {
 /** Altered, or sealed for another journal, record or key. */
 export class Tampered extends Schema.TaggedError<Tampered>()("Tampered", {}) {}
 
-export type OpenError = UnknownKey | Tampered;
+/** Sealed by a newer version of the app. Readable after an update. */
+export class NewerEnvelope extends Schema.TaggedError<NewerEnvelope>()("NewerEnvelope", {
+  version: Schema.Int,
+}) {}
+
+export type OpenError = UnknownKey | Tampered | NewerEnvelope;
 
 /** Seals and opens content for one unlocked journal. */
 export class JournalCrypto extends Context.Service<

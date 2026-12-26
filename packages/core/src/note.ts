@@ -16,6 +16,8 @@ export const Note = Schema.Struct({
   version: Version,
   /** Top-level HTML nodes in order. An empty list is a deleted note. */
   blocks: Schema.Array(Schema.String),
+  /** The text a deleted note had, so that it can be restored. */
+  removed: Schema.optionalKey(Schema.Array(Schema.String)),
   weather: Schema.NullOr(Weather),
   /** ISO time of the last write, for display only. Never decides a conflict. */
   updatedAt: Schema.String,
