@@ -1,0 +1,163 @@
+# What the app does
+
+Taken from the current app's code and tests (`src/`, `tests/`) at `3504b01`, not
+from `docs/app-spec.md`. This is the checklist for the rewrite.
+
+- `[x]` covered by this task (Task 4 of the rewrite plan)
+- `[ ]` left for a later task, named in brackets
+- **Differs** marks a deliberate change, with the reason
+
+## Days and editing rules
+
+- [x] One note per day. A day is `DD-MM-YYYY` on the device's own clock.
+- [x] Today and yesterday can be edited, whatever they contain.
+- [x] An older day can be edited if it was empty when it was opened and is at most
+      one calendar month old (31 March reaches back to 28 or 29 February). It stays
+      editable while it is open, so the first saved word does not lock it.
+- [x] Every other past day is read-only, with a "Read only" badge and a "Jump to
+      today" button.
+- [x] Future days are closed: not clickable, and their URLs lead to today.
+- [x] **Differs:** at midnight the open app moves on by itself. The day before
+      yesterday closes, the new day opens, and today's mark moves. The current app
+      notices only when something else redraws it.
+- [x] **Differs:** the hidden `dailynote_allow_past_edit` override is gone.
+
+## Year calendar
+
+- [x] Twelve months of one year, with previous and next year buttons in the header.
+- [x] Today is highlighted. A day with a note has a dot, and ", has note" in its
+      accessible label ("Saturday, December 26, 2026, has note").
+- [x] Today, days with a note, and empty days of the last month can be opened by
+      click, Enter or Space.
+- [x] A month's name opens the latest note of that month, and does nothing if there
+      is none.
+- [x] Weekday names follow the browser's language. The first day of the week comes
+      from the saved choice, else the browser's region. Clicking the Sunday label
+      switches between Sunday and Monday.
+- [x] On a narrow screen the current month is scrolled into view once, and months
+      snap while scrolling.
+- [x] Clearing a note removes its dot. *(Broken today: `tests/note-editing.spec.ts`
+      expects this to fail.)*
+- [ ] Coloured dots for pinned habits. [Task 7]
+- [ ] Calendar drawn into the HTML at build time, before scripts load. [Task 8]
+
+## Addresses and navigation
+
+- [x] `?date=DD-MM-YYYY` opens a day, `?year=YYYY` opens a year.
+- [x] An impossible or future date leads to today, and the address is corrected.
+- [x] The old `?month=YYYY-MM` leads to that year.
+- [x] A bad year leads to the current one.
+- [x] With no parameters, the app opens today if a day was viewed last, else the
+      current year.
+- [x] Back and forward work. Every move adds one history entry.
+- [x] The logo returns from a day to its year.
+- [x] Left and right arrow keys, and the arrow buttons, move between days that have
+      a note, plus today. The keys do nothing while text is being edited.
+- [x] On touch screens, pulling past the top or bottom of a day does the same.
+- [x] A month sidebar beside the day: other months (this month leads to today,
+      others to their latest note), back to the year, and collapse, which is
+      remembered.
+- [ ] The day view is closed until sign-in for someone who used sync. [Task 5]
+
+## A day's entries
+
+- [x] A note is a list of entries. Each starts with a rule that carries its time:
+      `<hr data-timestamp data-label contenteditable="false">`.
+- [x] Today shows a box for a new entry on top, then saved entries, newest first,
+      each with its time.
+- [x] The tick button or Cmd/Ctrl+Enter finishes an entry and empties the box. So do
+      ten minutes without typing, and leaving the day.
+- [x] The finished entry blinks once.
+- [x] A blank box is never saved.
+- [x] `n` moves to the box when nothing is being typed. The box is focused when the
+      day opens.
+- [x] Entries are edited in place.
+- [x] Backspace in an emptied entry removes it and moves to its neighbour, unless it
+      is the only one.
+- [x] A read-only day shows its entries without the box, or "Nothing written on this
+      day."
+- [x] Yesterday, and an older empty day, open as one free-form text with the entry
+      times drawn on its rules, and a writing prompt while empty.
+- [x] The header shows the full date and the moon's phase.
+- [x] **Differs:** text in the box is saved while it is typed. The current app keeps
+      it only in the page until the entry is finished, so a crash loses it. An
+      entry's time is therefore when writing began, and hiding the page no longer
+      needs to empty the box.
+- [x] **Differs:** if midnight passes during an entry, today's layout stays until that
+      entry is finished. Then the day becomes free-form, like any yesterday.
+- [x] **Differs:** Escape leaves an entry and keeps its text. Today it leaves the text
+      on screen but does not save it.
+- [ ] Deleted notes with a Restore button. The new journal keeps no text for a
+      deleted note, so this needs a decision first. [Later]
+
+## Editor
+
+- [x] Cmd/Ctrl with B, I, U; with Shift+X strikethrough; with Shift+M inline code.
+- [x] Shift+Enter makes a line break.
+- [x] An address becomes a link once a space or Enter follows it, and the caret stays
+      where it was. Links open in a new tab. Known sites get a small icon that is
+      built in, not fetched.
+- [x] A line `+name` followed by Enter becomes a coloured section header with a new
+      line under it. The colour depends only on the name.
+- [x] This also works in the first entry of an empty day. *(Broken today:
+      `tests/section-transform.spec.ts`.)*
+- [x] In free-form text, a header that no longer reads `+name` becomes plain again.
+- [x] A change from elsewhere is applied around the caret.
+- [x] **Differs:** it is applied while typing too, and both texts are kept. Today it is
+      ignored for two seconds and then overwritten.
+- [x] Only known tags and attributes are ever put on the page. Scripts, event
+      handlers, styles, frames, forms and image addresses are dropped.
+
+## Images
+
+- [x] Added by the toolbar button, by pasting, or by dropping a file.
+- [x] An image above 2 MB is scaled to at most 3000 px and compressed: PNG if it has
+      transparency, else JPEG.
+- [x] Width and height are stored, so text does not jump while an image loads.
+- [x] An image that cannot be read shows "Failed to load image".
+- [x] Opening the phone's camera or picker does not disturb the entry being written.
+- [x] **Differs:** an image appears on its own line after the caret's line once it is
+      safely stored. There is no placeholder, so closing the browser halfway leaves
+      no broken image in the note.
+- [x] **Differs:** formats that can carry scripts, such as SVG, are converted to PNG.
+- [ ] A line that shows where a dragged image will land. [Later]
+- [ ] Photos shared from other apps on the phone. [Task 7, with the PWA]
+
+## Saving
+
+- [x] There is no save button for the note. **Differs:** a save starts at once, not
+      after half a second. One save runs at a time, and later typing goes into the next.
+- [x] Leaving a day or hiding the page does not lose the last words.
+- [x] Editing text keeps the day's weather. *(Listed as a bug by the revamp stream.)*
+- [x] A note that cannot be read says so, cannot be overwritten, and is tried again when
+      it changes. *(Rows that cannot be decrypted are skipped for good today.)*
+- [x] **Differs:** a save that fails says so and keeps the text on screen, is retried, and
+      warns before the page is closed. Today the failure is not shown on today's page.
+- [x] **Differs:** if two devices changed the same place, both versions stay and the app
+      says so.
+
+## Look, settings and messages
+
+- [x] Themes: system, light, dark. The choice is applied before the first paint.
+- [x] Settings slide in from the menu button and close with Escape, the cross, or a
+      click outside.
+- [x] Week start, privacy policy, about, and the version, which links to its commit.
+- [x] The first visit without parameters shows an introduction once. It fills the
+      screen on phones.
+- [x] The shell never scrolls. On phones it stays in place above the keyboard.
+- [x] A crash in one part shows a message there, with a way to try again.
+- [x] Preferences keep their current names in `localStorage`. They hold no note text.
+- [ ] Weather, location and temperature unit. [Task 7]
+- [ ] Pinned habits, streaks and habit chips. [Task 7]
+- [ ] Search (Cmd/Ctrl+K), tags and on-device auto tags. [Task 7]
+- [ ] Export as Markdown. [Later; not in the plan yet]
+- [ ] Update prompt, offline installation, share target. [Task 7; the plan names only
+      Tauri]
+- [ ] Debug mode and the key inspector. [Not planned]
+
+## Account and sync
+
+- [ ] Sign-up, sign-in, sign-out, password reset, vault unlock and their messages.
+      [Task 5]
+- [ ] Sync status in the header, and sync on click. [Task 5]
+- [ ] Moving existing notes over. [Task 6]
