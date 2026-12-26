@@ -1,50 +1,22 @@
 import { Context, Effect, Fiber, Layer, Stream, type Scope } from "effect";
-import { JournalCrypto, JournalId, KeyId, RecordStore } from "@ichinichi/contracts";
+import {
+  JournalCrypto,
+  KeyId,
+  RecordStore,
+} from "@ichinichi/contracts";
 import { encodeNote, parseDay, type Day, type Note, type Weather } from "@ichinichi/core";
 import {
   FakeCrypto,
   makeMemoryServer,
   MemoryRecordStore,
   runTest,
-  syncOnce,
   type MemoryServer,
 } from "@ichinichi/testing";
 import { describe, expect, it } from "vitest";
-import { Journal, layer, type JournalEvent } from "../src/index";
+import { Journal, layer } from "../src/index";
+import { makeDevice, today, type Device } from "./devices";
 
-const today = parseDay("26-12-2026") as Day;
-const journalId = JournalId.make("journal");
 const sun: Weather = { icon: "sun", temperatureHigh: 4, temperatureLow: -2, unit: "C", city: "Berlin" };
-
-const makeDevice = Effect.fnUntraced(function* (server: MemoryServer) {
-  const services = yield* Layer.build(
-    layer.pipe(Layer.provideMerge(Layer.mergeAll(MemoryRecordStore.layer, FakeCrypto.layer()))),
-  );
-  const journal = Context.get(services, Journal);
-  const store = Context.get(services, RecordStore);
-  const crypto = Context.get(services, JournalCrypto);
-  const events: JournalEvent[] = [];
-  yield* journal.events.pipe(
-    Stream.runForEach((event) => Effect.sync(() => void events.push(event))),
-    Effect.forkScoped({ startImmediately: true }),
-  );
-  return {
-    journal,
-    store,
-    crypto,
-    events,
-    blocks: Effect.map(journal.read(today), (note) => note?.blocks ?? null),
-    type: (...text: string[]) =>
-      Effect.flatMap(journal.read(today), (note) => journal.write(today, { blocks: text }, note)),
-    record: Effect.flatMap(crypto.recordIdFor(`note:${today}`), (id) =>
-      Effect.flatMap(store.get(id), (record) =>
-        record ? Effect.succeed(record) : Effect.die("no record"),
-      ),
-    ),
-    sync: Effect.andThen(syncOnce(store, server.remote, journalId), journal.absorb),
-  };
-});
-type Device = Effect.Success<ReturnType<typeof makeDevice>>;
 
 const withDevices = <E>(
   body: (context: {
@@ -148,13 +120,18 @@ describe("one device", () => {
 });
 
 describe("two devices", () => {
-  test("keeps both notes written offline for the same day", Effect.fnUntraced(function* ({ phone, laptop, settle }) {
+  test("keeps both notes written offline for the same day, once", Effect.fnUntraced(function* ({ phone, laptop, server, settle }) {
     yield* phone.type("phone");
     yield* laptop.type("laptop");
     yield* settle;
     expect(yield* phone.blocks).toEqual(["laptop", "phone"]);
     const kept = [...phone.events, ...laptop.events].filter(({ _tag }) => _tag === "KeptBoth");
     expect(kept).toHaveLength(1);
+
+    const pushes = server.seen.length;
+    yield* settle;
+    expect(server.seen).toHaveLength(pushes);
+    expect(yield* phone.blocks).toEqual(["laptop", "phone"]);
   }));
 
   test("combines edits to different paragraphs", Effect.fnUntraced(function* ({ phone, laptop, settle }) {
@@ -204,6 +181,36 @@ describe("two devices", () => {
     expect(yield* laptop.blocks).toEqual(["offline"]);
   }));
 });
+
+it("reports damaged records instead of letting their days vanish", () =>
+  runTest(
+    Effect.gen(function* () {
+      const services = yield* Layer.build(
+        Layer.mergeAll(MemoryRecordStore.layer, FakeCrypto.layer()),
+      );
+      const store = Context.get(services, RecordStore);
+      const withDamage = Layer.succeed(RecordStore, {
+        ...store,
+        damaged: Effect.succeed(["damaged-row"]),
+      });
+      const journal = Context.get(
+        yield* Layer.build(
+          layer.pipe(Layer.provide(Layer.merge(Layer.succeedContext(services), withDamage))),
+        ),
+        Journal,
+      );
+      const told = yield* journal.events.pipe(
+        Stream.filter((event) => event._tag === "Problem"),
+        Stream.runHead,
+        Effect.forkChild({ startImmediately: true }),
+      );
+      yield* journal.write(today, { blocks: ["healthy"] }, null);
+      expect(yield* journal.days).toHaveLength(1);
+      expect(yield* Fiber.join(told)).toMatchObject({
+        value: { error: { _tag: "StoreDamaged", id: "damaged-row" } },
+      });
+    }),
+  ));
 
 it("reports a merge that was left over from the last run", () =>
   runTest(
