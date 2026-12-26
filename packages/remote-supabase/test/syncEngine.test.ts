@@ -57,7 +57,11 @@ describe.skipIf(!local)("the sync engine on a local Supabase", () => {
         expect(pendingBlobs.size).toBe(0);
         const engine = Context.get(phone, SyncEngine);
         yield* engine.syncNow;
-        expect(yield* SubscriptionRef.get(engine.status)).toEqual({ _tag: "Idle", problems: [] });
+        expect(yield* SubscriptionRef.get(engine.status)).toEqual({
+          _tag: "Idle",
+          problems: [],
+          unsynced: 0,
+        });
       }).pipe(Effect.scoped, Effect.timeout("45 seconds")),
     ));
 });

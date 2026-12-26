@@ -1,11 +1,13 @@
+import { StoreOutdated } from "@ichinichi/contracts";
 import { describe, expect, it } from "vitest";
 import { syncMachine, type SyncCommand, type SyncEvent, type SyncState } from "../src/index";
 
-const idle: SyncState = { _tag: "Idle", problems: [] };
+const idle: SyncState = { _tag: "Idle", problems: [], unsynced: 0 };
 const syncing: SyncState = { _tag: "Syncing", again: false, failures: 0 };
 const waiting: SyncState = { _tag: "Waiting", failures: 1 };
 const standby: SyncState = { _tag: "Standby" };
 const signedOut: SyncState = { _tag: "SignedOut" };
+const stopped: SyncState = { _tag: "Stopped", error: new StoreOutdated() };
 const problem = { _tag: "Refused", item: null, message: "no" } as const;
 
 const finished = (outcome: Extract<SyncEvent, { _tag: "RoundFinished" }>["outcome"]): SyncEvent => ({
@@ -42,7 +44,7 @@ describe("syncMachine", () => {
       const [next, commands] = step(syncing, { _tag });
       expect([next, commands]).toEqual([{ ...syncing, again: true }, []]);
       expect(step(next, { _tag })).toEqual([next, []]);
-      expect(step(next, finished({ _tag: "Done", problems: [] }))).toEqual([syncing, ["RunRound"]]);
+      expect(step(next, finished({ _tag: "Done", problems: [], unsynced: 0 }))).toEqual([syncing, ["RunRound"]]);
     },
   );
 
@@ -51,8 +53,8 @@ describe("syncMachine", () => {
   });
 
   it("looks for remote changes later when a round is done, and shows its problems", () => {
-    expect(syncMachine.transition(syncing, finished({ _tag: "Done", problems: [problem] }))).toEqual([
-      { _tag: "Idle", problems: [problem] },
+    expect(syncMachine.transition(syncing, finished({ _tag: "Done", problems: [problem], unsynced: 1 }))).toEqual([
+      { _tag: "Idle", problems: [problem], unsynced: 1 },
       [{ _tag: "StartTimer", key: "timer", failures: 0 }],
     ]);
   });
@@ -66,7 +68,7 @@ describe("syncMachine", () => {
     const [twice, second] = syncMachine.transition(again, finished({ _tag: "Offline" }));
     expect(twice).toEqual({ _tag: "Waiting", failures: 2 });
     expect(second).toEqual([{ _tag: "StartTimer", key: "timer", failures: 2 }]);
-    const [back] = syncMachine.transition(again, finished({ _tag: "Done", problems: [] }));
+    const [back] = syncMachine.transition(again, finished({ _tag: "Done", problems: [], unsynced: 0 }));
     expect(back).toEqual(idle);
   });
 
@@ -82,12 +84,15 @@ describe("syncMachine", () => {
     expect(step(state, finished({ _tag: "Offline" }))).toEqual([waiting, ["StartTimer"]]);
   });
 
-  it("stops when signed out, until asked", () => {
-    expect(step(syncing, finished({ _tag: "Unauthorized" }))).toEqual([signedOut, []]);
+  it.each([
+    [signedOut, { _tag: "Unauthorized" }],
+    [stopped, { _tag: "StoreClosed", error: new StoreOutdated() }],
+  ] as const)("stops until asked: $0._tag", (stop, outcome) => {
+    expect(step(syncing, finished(outcome))).toEqual([stop, []]);
     for (const _tag of ["LocalChange", "RemoteChange", "TimerFired"] as const) {
-      expect(step(signedOut, { _tag })).toEqual([signedOut, []]);
+      expect(step(stop, { _tag })).toEqual([stop, []]);
     }
-    expect(step(signedOut, { _tag: "Requested" })).toEqual([syncing, ["RunRound"]]);
+    expect(step(stop, { _tag: "Requested" })).toEqual([syncing, ["RunRound"]]);
   });
 
   it("ignores results and timers that arrive too late", () => {

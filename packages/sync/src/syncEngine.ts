@@ -57,25 +57,26 @@ const make = Effect.fnUntraced(function* ({ journalId }: SyncPermit) {
   const remote = yield* RemoteJournal;
   const lock = yield* SyncLock;
   const scope = yield* Effect.scope;
-  const round = yield* makeRound(journalId);
+  const { round, unmerged } = yield* makeRound(journalId);
   const started = yield* Deferred.make<Actor<SyncState, SyncEvent>>();
   const send = (event: SyncEvent) =>
     Effect.flatMap(Deferred.await(started), (actor) => actor.send(event));
 
-  /** The engine's own writes also raise change events, but leave nothing to send. */
-  const hasSomethingToSend = (recordId: RecordId) =>
-    Effect.map(
-      records.get(recordId),
-      (record) =>
-        !!record?.local &&
-        !record.incoming &&
-        !sameEnvelope(record.local, record.base?.envelope ?? null),
-    );
+  /**
+   * The engine's own writes also raise change events, but leave nothing to do. A
+   * record reported as unmerged needs a look once it is merged.
+   */
+  const needsRound = (recordId: RecordId) =>
+    Effect.map(records.get(recordId), (record) => {
+      if (!record?.local || record.incoming) return false;
+      const isPending = !sameEnvelope(record.local, record.base?.envelope ?? null);
+      return isPending || unmerged.has(recordId);
+    });
 
   // Before the first round, so no edit falls between the two.
   yield* records.changes.pipe(
     Stream.runForEach((recordId) =>
-      hasSomethingToSend(recordId).pipe(
+      needsRound(recordId).pipe(
         // The round will meet the same store and report what is wrong with it.
         Effect.catch(() => Effect.succeed(true)),
         Effect.flatMap((changed) => (changed ? send({ _tag: "LocalChange" }) : Effect.void)),
@@ -110,7 +111,7 @@ const make = Effect.fnUntraced(function* ({ journalId }: SyncPermit) {
         case "RunRound":
           return {
             _tag: "RoundFinished",
-            outcome: { _tag: "Done", problems: [{ _tag: "Crashed" }] },
+            outcome: { _tag: "Done", problems: [{ _tag: "Crashed" }], unsynced: 0 },
           };
         // The lock only saves traffic. Better to sync twice than never.
         case "AcquireLock":
@@ -129,7 +130,7 @@ const make = Effect.fnUntraced(function* ({ journalId }: SyncPermit) {
     ),
   );
   yield* SubscriptionRef.changes(actor.state).pipe(
-    Stream.map(({ _tag }) => _tag !== "Standby" && _tag !== "SignedOut"),
+    Stream.map(({ _tag }) => _tag === "Idle" || _tag === "Syncing" || _tag === "Waiting"),
     Stream.changes,
     Stream.switchMap((active) => (active ? hints : Stream.empty)),
     Stream.runForEach(() => send({ _tag: "RemoteChange" })),

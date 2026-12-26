@@ -10,23 +10,42 @@ export type SyncProblem =
   | { readonly _tag: "KeepsFailing"; readonly item: RecordId | BlobId }
   /** The server has no record, or only an older one, where it had accepted a newer one. */
   | { readonly _tag: "LostByServer"; readonly item: RecordId }
+  /** The server's version waits to be merged, but the journal could not open it. */
+  | { readonly _tag: "Unmerged"; readonly item: RecordId }
+  /** What this device stored cannot be understood any more. */
+  | { readonly _tag: "Damaged"; readonly item: string }
   | { readonly _tag: "StoreFailed"; readonly error: StoreError }
   /** A bug. Details are in the log. */
   | { readonly _tag: "Crashed" };
 
+/** Errors that no retry can cure: the user must reload, or close another tab. */
+export type StoreClosed = Extract<StoreError, { _tag: "StoreOutdated" | "StoreBlocked" }>;
+
 export type SyncState =
   /** Another tab does the syncing. */
   | { readonly _tag: "Standby" }
-  | { readonly _tag: "Idle"; readonly problems: ReadonlyArray<SyncProblem> }
+  /** Everything is in step only if there are no problems. `unsynced` counts the notes. */
+  | {
+      readonly _tag: "Idle";
+      readonly problems: ReadonlyArray<SyncProblem>;
+      readonly unsynced: number;
+    }
   /** `again`: something changed meanwhile, so another round follows. */
   | { readonly _tag: "Syncing"; readonly again: boolean; readonly failures: number }
   /** No connection. `failures` rounds in a row have failed. */
   | { readonly _tag: "Waiting"; readonly failures: number }
   /** The session ended. Request a sync after signing in. */
-  | { readonly _tag: "SignedOut" };
+  | { readonly _tag: "SignedOut" }
+  /** The local storage cannot be used until the user acts on `error`. */
+  | { readonly _tag: "Stopped"; readonly error: StoreClosed };
 
 export type RoundOutcome =
-  | { readonly _tag: "Done"; readonly problems: ReadonlyArray<SyncProblem> }
+  | {
+      readonly _tag: "Done";
+      readonly problems: ReadonlyArray<SyncProblem>;
+      readonly unsynced: number;
+    }
+  | { readonly _tag: "StoreClosed"; readonly error: StoreClosed }
   | { readonly _tag: "Offline" }
   | { readonly _tag: "Unauthorized" };
 
@@ -66,11 +85,16 @@ function finishRound(again: boolean, failures: number, outcome: RoundOutcome): S
     case "Done":
       return again
         ? startRound(0)
-        : [{ _tag: "Idle", problems: outcome.problems }, [startTimer(0)]];
+        : [
+            { _tag: "Idle", problems: outcome.problems, unsynced: outcome.unsynced },
+            [startTimer(0)],
+          ];
     case "Offline":
       return [{ _tag: "Waiting", failures: failures + 1 }, [startTimer(failures + 1)]];
     case "Unauthorized":
       return [{ _tag: "SignedOut" }];
+    case "StoreClosed":
+      return [{ _tag: "Stopped", error: outcome.error }];
   }
 }
 
@@ -89,6 +113,7 @@ function wake(
     case "Waiting":
       return reason === "LocalChange" ? [state] : startRound(state.failures);
     case "SignedOut":
+    case "Stopped":
       return reason === "Requested" ? startRound(0) : [state];
   }
 }

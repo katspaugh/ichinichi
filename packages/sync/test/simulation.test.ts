@@ -1,4 +1,4 @@
-import { Context, Deferred, Effect, Exit, Layer, Random, Scope, Stream } from "effect";
+import { Context, Deferred, Effect, Exit, Layer, Random, Scope, Stream, SubscriptionRef } from "effect";
 import { TestClock } from "effect/testing";
 import {
   BlobId,
@@ -19,6 +19,7 @@ import {
   type MemoryServer,
 } from "@ichinichi/testing";
 import { describe, expect, it } from "vitest";
+import type { SyncEngine } from "../src/index";
 import { journalId, makeBlobStore, startEngine } from "./support";
 
 /**
@@ -36,6 +37,8 @@ const seeds = process.env.SYNC_SEED
 const days = ["24-12-2026", "25-12-2026", "26-12-2026"].map((day) => parseDay(day) as Day);
 const DEVICES = 3;
 const STEPS = 40;
+/** Before and again after every step of the app. */
+const KILL = 0.03;
 
 const chance = (probability: number) => Effect.map(Random.next, (value) => value < probability);
 
@@ -58,6 +61,7 @@ const makeDevice = Effect.fnUntraced(function* (name: string, world: World) {
   const blobDisk = yield* makeBlobStore;
   const failedUploads = new Map<BlobId, number>();
   let isOnline = true;
+  let engine: SyncEngine["Service"];
   let app: { scope: Scope.Closeable; journal: Journal["Service"]; killed: Deferred.Deferred<void> };
 
   /** One step of the app, before or after which it may be killed. */
@@ -68,9 +72,9 @@ const makeDevice = Effect.fnUntraced(function* (name: string, world: World) {
         world.count.kills++;
         return Effect.andThen(Deferred.succeed(killed, undefined), Effect.never);
       });
-      if (world.trouble.on && (yield* chance(0.01))) return yield* kill;
+      if (world.trouble.on && (yield* chance(KILL))) return yield* kill;
       const result = yield* work;
-      if (world.trouble.on && (yield* chance(0.01))) return yield* kill;
+      if (world.trouble.on && (yield* chance(KILL))) return yield* kill;
       return result;
     });
 
@@ -101,6 +105,7 @@ const makeDevice = Effect.fnUntraced(function* (name: string, world: World) {
   const records: RecordStore["Service"] = {
     get: (...args) => step(disk.get(...args)),
     list: step(disk.list),
+    damaged: step(disk.damaged),
     listPending: step(disk.listPending),
     writeLocal: (...args) => step(disk.writeLocal(...args)),
     absorbIncoming: (...args) => step(disk.absorbIncoming(...args)),
@@ -162,7 +167,7 @@ const makeDevice = Effect.fnUntraced(function* (name: string, world: World) {
     yield* journal.absorb;
     app = { scope, killed, journal };
     world.trouble.on = wasOn;
-    yield* startEngine({ records, blobs, remote }).pipe(Scope.provide(scope));
+    engine = yield* startEngine({ records, blobs, remote }).pipe(Scope.provide(scope));
   });
   yield* start;
 
@@ -201,6 +206,7 @@ const makeDevice = Effect.fnUntraced(function* (name: string, world: World) {
     pending: Effect.all([disk.listPending, blobDisk.listPending]).pipe(
       Effect.map(([notes, images]): ReadonlyArray<RecordId | BlobId> => [...notes, ...images]),
     ),
+    status: Effect.suspend(() => SubscriptionRef.get(engine.status)),
     stop: Effect.suspend(() => Scope.close(app.scope, Exit.void)),
   };
 });
@@ -239,10 +245,18 @@ const simulate = Effect.gen(function* () {
 
   const texts = yield* Effect.forEach(devices, (device) => device.read);
   const pending = yield* Effect.forEach(devices, (device) => device.pending);
+  // A routine look at the server may be under way. It must end soon.
+  const states = yield* Effect.forEach(devices, (device) =>
+    device.status.pipe(
+      Effect.tap(({ _tag }) => (_tag === "Syncing" ? TestClock.adjust("1 second") : Effect.void)),
+      Effect.repeat({ until: ({ _tag }) => _tag !== "Syncing", times: 30 }),
+    ),
+  );
   yield* Effect.forEach(devices, (device) => device.stop);
 
   for (const text of texts) expect(text).toEqual(texts[0]);
   expect(pending.flat()).toEqual([]);
+  for (const state of states) expect(state).toEqual({ _tag: "Idle", problems: [], unsynced: 0 });
   expect(world.lateImages).toEqual([]);
   const blocks = texts[0].flat();
   expect(blocks).toEqual(expect.arrayContaining(saved));

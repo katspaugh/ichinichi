@@ -1,6 +1,7 @@
 export {
   syncMachine,
   type RoundOutcome,
+  type StoreClosed,
   type SyncCommand,
   type SyncEvent,
   type SyncProblem,

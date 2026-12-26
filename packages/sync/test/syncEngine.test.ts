@@ -1,4 +1,4 @@
-import { Context, Effect, Exit, Layer, Queue, Scope, Stream, SubscriptionRef } from "effect";
+import { Context, Effect, Exit, Fiber, Layer, Queue, Scope, Stream, SubscriptionRef } from "effect";
 import { TestClock } from "effect/testing";
 import {
   BlobId,
@@ -6,18 +6,22 @@ import {
   RecordId,
   RecordStore,
   Rejected,
+  StoreBlocked,
+  StoreDamaged,
   StoreFull,
+  StoreOutdated,
   Unauthorized,
   type RemoteJournal,
 } from "@ichinichi/contracts";
 import { envelope, makeMemoryServer, MemoryRecordStore } from "@ichinichi/testing";
 import { describe, expect, it } from "vitest";
-import { SyncLock } from "../src/index";
+import { SyncLock, type SyncEngine, type SyncState } from "../src/index";
 import { journalId, makeBlobStore, runOnTestClock, settle, startEngine } from "./support";
 
 const [r1, r2, r3] = ["r1", "r2", "r3"].map((id) => RecordId.make(id));
 const [b1, b2] = ["b1", "b2"].map((id) => BlobId.make(id));
 type Remote = RemoteJournal["Service"];
+const clean = { _tag: "Idle", problems: [], unsynced: 0 };
 
 const setup = Effect.gen(function* () {
   const server = yield* makeMemoryServer;
@@ -40,28 +44,48 @@ const setup = Effect.gen(function* () {
     yield* records.writeLocal(recordId, local, record?.revision ?? 0);
     return local;
   });
+  /** What the journal does with records this device has not edited, until the scope closes. */
+  const mergeEverything = records.changes.pipe(
+    Stream.runForEach(
+      Effect.fnUntraced(function* (recordId) {
+        const record = yield* records.get(recordId);
+        if (!record?.incoming) return;
+        yield* records.absorbIncoming(recordId, record.incoming.envelope, record.revision);
+      }),
+    ),
+    Effect.forkScoped({ startImmediately: true }),
+  );
   const stored = Effect.map(server.remote.pull(journalId, null, 100), (page) => page.records);
-  return { server, records, blobs, remote, log, write, stored };
+  return { server, records, blobs, remote, log, write, mergeEverything, stored };
 });
 type Setup = Effect.Success<typeof setup>;
 
 const test = <E>(title: string, body: (context: Setup) => Effect.Effect<void, E, Scope.Scope>) =>
   it(title, () => runOnTestClock(Effect.flatMap(setup, body)));
 
+test.each =
+  <A>(cases: ReadonlyArray<A>) =>
+  <E>(
+    title: string,
+    body: (value: A) => (context: Setup) => Effect.Effect<void, E, Scope.Scope>,
+  ) =>
+    it.each(cases)(title, (value) => runOnTestClock(Effect.flatMap(setup, body(value))));
+
 describe("a round", () => {
   test("sends what is pending and receives what is new", Effect.fnUntraced(function* (context) {
     const theirs = envelope("theirs");
     yield* context.server.remote.push(journalId, r2, 0, theirs);
     const mine = yield* context.write(r1);
+    yield* context.mergeEverything;
     const engine = yield* startEngine(context);
     yield* engine.syncNow;
     expect(yield* context.stored).toMatchObject([
       { recordId: r2, envelope: theirs },
       { recordId: r1, envelope: mine },
     ]);
-    expect((yield* context.records.get(r2))?.incoming?.envelope).toEqual(theirs);
+    expect((yield* context.records.get(r2))?.local).toEqual(theirs);
     expect(yield* context.records.listPending).toEqual([]);
-    expect(yield* SubscriptionRef.get(engine.status)).toEqual({ _tag: "Idle", problems: [] });
+    expect(yield* SubscriptionRef.get(engine.status)).toEqual(clean);
   }));
 
   test("uploads blobs before records", Effect.fnUntraced(function* (context) {
@@ -114,6 +138,7 @@ describe("a round", () => {
   test("pulls every page", Effect.fnUntraced(function* (context) {
     const ids = Array.from({ length: 250 }, (_, index) => RecordId.make(`n${index}`));
     for (const id of ids) yield* context.server.remote.push(journalId, id, 0, envelope());
+    yield* context.mergeEverything;
     const engine = yield* startEngine(context);
     yield* engine.syncNow;
     expect(yield* context.records.list).toHaveLength(250);
@@ -156,6 +181,7 @@ describe("trouble with one item", () => {
         { _tag: "Refused", item: b1, message: "too large" },
         { _tag: "Refused", item: r2, message: "too large" },
       ],
+      unsynced: 1,
     });
   }));
 
@@ -179,6 +205,7 @@ describe("trouble with one item", () => {
         { _tag: "KeepsFailing", item: b1 },
         { _tag: "KeepsFailing", item: r1 },
       ],
+      unsynced: 1,
     });
   }));
 
@@ -192,6 +219,7 @@ describe("trouble with one item", () => {
     expect(yield* SubscriptionRef.get(engine.status)).toEqual({
       _tag: "Idle",
       problems: [{ _tag: "LostByServer", item: r1 }],
+      unsynced: 1,
     });
     expect((yield* context.records.get(r1))?.local).toEqual(second);
     context.log.length = 0;
@@ -201,6 +229,7 @@ describe("trouble with one item", () => {
 
   test("reports a full or broken store and tries again later", Effect.fnUntraced(function* (context) {
     yield* context.server.remote.push(journalId, r1, 0, envelope());
+    yield* context.mergeEverything;
     let broken: "full" | "crash" | null = "full";
     const records = {
       ...context.records,
@@ -221,9 +250,125 @@ describe("trouble with one item", () => {
     });
     broken = null;
     yield* TestClock.adjust("5 minutes");
-    expect(yield* SubscriptionRef.get(engine.status)).toEqual({ _tag: "Idle", problems: [] });
+    expect(yield* SubscriptionRef.get(engine.status)).toEqual(clean);
     expect(yield* context.records.list).toHaveLength(1);
   }));
+});
+
+describe("a clean state means that everything is in step", () => {
+  /** Asks for a sync and lets enough time pass for it. */
+  const sync = (engine: SyncEngine["Service"]) =>
+    Effect.gen(function* () {
+      const fiber = yield* Effect.forkChild(engine.syncNow);
+      yield* settle;
+      yield* Fiber.join(fiber);
+      return yield* SubscriptionRef.get(engine.status);
+    });
+
+  test("so a version nobody can open is counted, until it is merged", Effect.fnUntraced(function* (context) {
+    const mine = yield* context.write(r1);
+    yield* context.server.remote.push(journalId, r1, 0, envelope("unreadable"));
+    yield* context.write(r2);
+    const engine = yield* startEngine(context);
+    const states: SyncState[] = [];
+    yield* SubscriptionRef.changes(engine.status).pipe(
+      Stream.runForEach((state) => Effect.sync(() => void states.push(state))),
+      Effect.forkScoped({ startImmediately: true }),
+    );
+    const stuck = { _tag: "Idle", problems: [{ _tag: "Unmerged", item: r1 }], unsynced: 1 };
+    expect(yield* sync(engine)).toEqual(stuck);
+    expect((yield* context.stored).map(({ recordId }) => recordId)).toEqual([r1, r2]);
+    yield* TestClock.adjust("1 hour");
+    expect(yield* sync(engine)).toEqual(stuck);
+    expect(states).not.toContainEqual(clean);
+
+    const record = yield* context.records.get(r1);
+    expect(record?.local).toEqual(mine);
+    yield* context.records.absorbIncoming(r1, envelope("merged"), record?.revision ?? 0);
+    yield* settle;
+    expect(yield* SubscriptionRef.get(engine.status)).toEqual(clean);
+    expect((yield* context.records.get(r1))?.base?.seq).toBe(2);
+  }));
+
+  test("and it becomes clean even if the merge leaves nothing to send", Effect.fnUntraced(function* (context) {
+    yield* context.server.remote.push(journalId, r1, 0, envelope("unreadable"));
+    const engine = yield* startEngine(context);
+    expect(yield* sync(engine)).toMatchObject({ unsynced: 1 });
+    yield* context.mergeEverything;
+    const record = yield* context.records.get(r1);
+    if (!record?.incoming) throw new Error("nothing to merge");
+    yield* context.records.absorbIncoming(r1, record.incoming.envelope, record.revision);
+    yield* settle;
+    expect(yield* SubscriptionRef.get(engine.status)).toEqual(clean);
+  }));
+
+  test("while an ordinary merge never shows as a problem, however long the first sync is", Effect.fnUntraced(function* (context) {
+    const ids = Array.from({ length: 20 }, (_, index) => RecordId.make(`n${index}`));
+    for (const id of ids) yield* context.server.remote.push(journalId, id, 0, envelope());
+    // Opens one record a second.
+    yield* context.records.changes.pipe(
+      Stream.runForEach(
+        Effect.fnUntraced(function* (recordId) {
+          const record = yield* context.records.get(recordId);
+          if (!record?.incoming) return;
+          yield* Effect.sleep("1 second");
+          yield* context.records.absorbIncoming(recordId, record.incoming.envelope, record.revision);
+        }),
+      ),
+      Effect.forkScoped({ startImmediately: true }),
+    );
+    const engine = yield* startEngine(context);
+    const idle: SyncState[] = [];
+    yield* SubscriptionRef.changes(engine.status).pipe(
+      Stream.filter(({ _tag }) => _tag === "Idle"),
+      Stream.runForEach((state) => Effect.sync(() => void idle.push(state))),
+      Effect.forkScoped({ startImmediately: true }),
+    );
+    yield* settle.pipe(Effect.repeat({ times: 8 }));
+    expect(idle.length).toBeGreaterThan(0);
+    for (const state of idle) expect(state).toEqual(clean);
+  }));
+
+  test("so a damaged record is counted, and the others still sync", Effect.fnUntraced(function* (context) {
+    for (const id of [r1, r2, r3]) yield* context.write(id);
+    let isDamaged = true;
+    const failing = new StoreDamaged({ id: r2 });
+    const records = {
+      ...context.records,
+      get: (id: RecordId) => (isDamaged && id === r2 ? Effect.fail(failing) : context.records.get(id)),
+      startPush: (id: RecordId) =>
+        Effect.suspend(() =>
+          isDamaged && id === r2 ? Effect.fail(failing) : context.records.startPush(id),
+        ),
+      damaged: Effect.sync(() => (isDamaged ? [r2] : [])),
+    };
+    const engine = yield* startEngine({ ...context, records });
+    const hurt = { _tag: "Idle", problems: [{ _tag: "Damaged", item: r2 }], unsynced: 1 };
+    expect(yield* sync(engine)).toEqual(hurt);
+    expect((yield* context.stored).map(({ recordId }) => recordId)).toEqual([r1, r3]);
+    context.log.length = 0;
+    yield* TestClock.adjust("4 minutes");
+    expect(context.log).toEqual([]);
+    isDamaged = false;
+    expect(yield* sync(engine)).toEqual(clean);
+  }));
+
+  test.each([new StoreOutdated(), new StoreBlocked()])("and it stops when the whole store is closed: $_tag", (error) =>
+    Effect.fnUntraced(function* (context) {
+      let isClosed = true;
+      const records = {
+        ...context.records,
+        cursor: Effect.suspend(() => (isClosed ? Effect.fail(error) : context.records.cursor)),
+      };
+      const engine = yield* startEngine({ ...context, records });
+      expect(yield* sync(engine)).toEqual({ _tag: "Stopped", error });
+      yield* context.write(r1);
+      yield* TestClock.adjust("1 day");
+      expect(context.log).toEqual([]);
+      isClosed = false;
+      expect(yield* sync(engine)).toEqual(clean);
+    }),
+  );
 });
 
 describe("without anyone asking", () => {
@@ -278,7 +423,7 @@ describe("without a connection", () => {
     context.server.setOnline(true);
     yield* TestClock.adjust("5 minutes");
     expect(yield* context.stored).toHaveLength(1);
-    expect(yield* SubscriptionRef.get(engine.status)).toEqual({ _tag: "Idle", problems: [] });
+    expect(yield* SubscriptionRef.get(engine.status)).toEqual(clean);
   }));
 
   test("gives up on a request that never answers", Effect.fnUntraced(function* (context) {
@@ -349,7 +494,7 @@ describe("several tabs", () => {
     yield* settle;
     yield* context.write(r2);
     yield* settle;
-    expect(yield* SubscriptionRef.get(second.status)).toEqual({ _tag: "Idle", problems: [] });
+    expect(yield* SubscriptionRef.get(second.status)).toEqual(clean);
     expect(yield* context.stored).toHaveLength(2);
   }));
 });
