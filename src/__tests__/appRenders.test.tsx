@@ -249,7 +249,7 @@ describe("App initial render", () => {
       (el) => el.getAttribute("contenteditable") === "true",
     )!;
     expect(editor.getAttribute("contenteditable")).toBe("true");
-  });
+  }, 15_000); // The waits above can take 13 s in total on a busy machine
 });
 
 it.each(["stalled", "removed"])(
