@@ -1442,6 +1442,17 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@effect/atom-react@npm:4.2.2":
+  version: 4.2.2
+  resolution: "@effect/atom-react@npm:4.2.2"
+  peerDependencies:
+    effect: ^4.2.2
+    react: ">=19.0.0 <20.0.0"
+    scheduler: ">=0.25.0 <0.29.0"
+  checksum: 10c0/42e63d2a991f22515a97b25625a567a89874c2d4d69f5ab0c5d575057e784c79c8b310f0477c1475e590c65aac75227decbc3489b926890ff31e91bbbe95cef1
+  languageName: node
+  linkType: hard
+
 "@emnapi/core@npm:1.10.0":
   version: 1.10.0
   resolution: "@emnapi/core@npm:1.10.0"
@@ -2043,7 +2054,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@ichinichi/journal@workspace:packages/journal":
+"@ichinichi/journal@workspace:*, @ichinichi/journal@workspace:packages/journal":
   version: 0.0.0-use.local
   resolution: "@ichinichi/journal@workspace:packages/journal"
   dependencies:
@@ -2054,7 +2065,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@ichinichi/machine@workspace:packages/machine":
+"@ichinichi/machine@workspace:*, @ichinichi/machine@workspace:packages/machine":
   version: 0.0.0-use.local
   resolution: "@ichinichi/machine@workspace:packages/machine"
   dependencies:
@@ -2068,6 +2079,29 @@ __metadata:
   dependencies:
     "@ichinichi/contracts": "workspace:*"
     effect: "npm:4.2.2"
+  languageName: unknown
+  linkType: soft
+
+"@ichinichi/web@workspace:apps/web":
+  version: 0.0.0-use.local
+  resolution: "@ichinichi/web@workspace:apps/web"
+  dependencies:
+    "@effect/atom-react": "npm:4.2.2"
+    "@ichinichi/contracts": "workspace:*"
+    "@ichinichi/core": "workspace:*"
+    "@ichinichi/journal": "workspace:*"
+    "@ichinichi/machine": "workspace:*"
+    "@ichinichi/testing": "workspace:*"
+    "@playwright/test": "npm:^1.57.0"
+    "@testing-library/react": "npm:^16.1.0"
+    "@vitejs/plugin-react": "npm:^6.0.1"
+    dompurify: "npm:^3.4.2"
+    effect: "npm:4.2.2"
+    jsdom: "npm:^28.1.0"
+    lucide-react: "npm:^0.563.0"
+    react: "npm:^19.2.0"
+    react-dom: "npm:^19.2.0"
+    vite: "npm:^8.0.10"
   languageName: unknown
   linkType: soft
 
