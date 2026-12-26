@@ -29,7 +29,12 @@ export type Save =
 export interface Open {
   readonly _tag: "Open";
   readonly day: Day;
+  /** The date that decides the layout. */
   readonly today: Day;
+  /** The date by now, if it changed while the user was writing. */
+  readonly nextToday: Day | null;
+  /** The user is in the middle of writing, so the layout must not change. */
+  readonly isWriting: boolean;
   /** The day was empty when it was opened, so it may still be filled in. */
   readonly wasEmpty: boolean;
   /** The stored note that `text` is based on. */
@@ -75,8 +80,13 @@ export type EditorEvent =
       readonly after: Blocks;
       readonly seq: number;
     }
+  /** The user finished the new entry, or has not written anything for a while. */
   | { readonly _tag: "EntryFinished" }
+  /** The caret left a text. */
+  | { readonly _tag: "CaretLeft" }
   | { readonly _tag: "EntryRemoved"; readonly id: string }
+  /** The day comes on screen, maybe again. */
+  | { readonly _tag: "Entered" }
   /** The day is no longer on screen. */
   | { readonly _tag: "Left" }
   | { readonly _tag: "Saved"; readonly note: Note }
@@ -94,11 +104,15 @@ export type EditorCommand = Command &
     | { readonly _tag: "Save"; readonly blocks: Blocks; readonly base: Note | null }
     | { readonly _tag: "RetryLater" | "FinishLater"; readonly seconds: number }
     | { readonly _tag: "TellKeptBoth" }
+    /** A failed save, or null once there is nothing unsaved any more. */
+    | { readonly _tag: "TellSave"; readonly error: EditorError | null }
   );
 
 type Next = Step<EditorState, EditorCommand>;
+type NextOpen = Step<Open, EditorCommand>;
 
 const read = (epoch: number): EditorCommand => ({ _tag: "Read", key: "read", epoch });
+const saveIsFine: EditorCommand = { _tag: "TellSave", error: null };
 const finishLater: EditorCommand = { _tag: "FinishLater", key: "finish", seconds: 600 };
 
 /** Failures that may pass by themselves. */
@@ -111,7 +125,7 @@ const passing: ReadonlySet<EditorError["_tag"]> = new Set([
 
 /** `entries`: a box and a list. `page`: one free text. `closed`: read only. */
 export function modeOf(state: Open): "entries" | "page" | "closed" {
-  if (state.day === state.today || state.composer !== null) return "entries";
+  if (state.day === state.today) return "entries";
   return canEdit(state.day, { today: state.today, isEmpty: state.wasEmpty }) ? "page" : "closed";
 }
 
@@ -147,6 +161,8 @@ function beforeOpen(state: Exclude<EditorState, Open>, event: EditorEvent): Next
           _tag: "Open",
           day,
           today,
+          nextToday: null,
+          isWriting: false,
           wasEmpty: isBlank(event.note?.blocks ?? []),
           base: event.note,
           text: event.note?.blocks ?? [],
@@ -173,22 +189,37 @@ function beforeOpen(state: Exclude<EditorState, Open>, event: EditorEvent): Next
 function whileOpen(state: Open, event: EditorEvent): Next {
   const { save } = state;
   switch (event._tag) {
-    case "Edited":
-      return edited(state, event);
+    case "Edited": {
+      const [next, commands = []] = edited(state, event);
+      if (same(next.text, state.text)) return [next, commands];
+      return [{ ...next, isWriting: true }, [...commands, finishLater]];
+    }
     case "EntryFinished":
-      if (state.composer === null) return [state];
-      return [{ ...state, composer: null, finished: state.composer }];
+      return [
+        settled({
+          ...state,
+          isWriting: false,
+          composer: null,
+          finished: state.composer ?? state.finished,
+        }),
+      ];
+    case "CaretLeft":
+      return [settled({ ...state, isWriting: false })];
     case "EntryRemoved":
       return saveIfNeeded({ ...state, text: withoutEntry(state.text, event.id) });
+    case "Entered":
+      return [settled({ ...state, wasEmpty: isBlank(state.text) })];
     case "Left": {
-      const text = withoutBlankEntries(state.text);
-      return saveIfNeeded({
-        ...state,
-        text: same(text, state.text) ? state.text : text,
-        composer: null,
-        finished: null,
-        wasEmpty: isBlank(text),
-      });
+      // A closed day is only looked at, and that must not change it.
+      const text = modeOf(state) === "closed" ? state.text : withoutBlankEntries(state.text);
+      const left = { ...state, isWriting: false, composer: null, finished: null };
+      return saveIfNeeded(
+        settled({
+          ...left,
+          text: same(text, state.text) ? state.text : text,
+          wasEmpty: isBlank(text),
+        }),
+      );
     }
 
     case "Read":
@@ -203,27 +234,34 @@ function whileOpen(state: Open, event: EditorEvent): Next {
     case "Saved": {
       if (save._tag !== "Saving") return [state];
       const next = rebased(state, save.sent, event.note);
+      const told = save.attempts > 0 ? [...next.commands, saveIsFine] : next.commands;
       const [after, commands = []] = saveIfNeeded({
         ...next.state,
         save: { _tag: "Idle" },
         epoch: state.epoch + 1,
       });
-      if (!save.changed) return [after, [...next.commands, ...commands]];
-      if (after._tag === "Open" && after.save._tag === "Saving") {
+      if (!save.changed) return [after, [...told, ...commands]];
+      if (after.save._tag === "Saving") {
         return [
           { ...after, save: { ...after.save, changed: true } },
-          [...next.commands, ...commands],
+          [...told, ...commands],
         ];
       }
-      return [after, [...next.commands, ...commands, read(state.epoch + 1)]];
+      return [after, [...told, ...commands, read(state.epoch + 1)]];
     }
     case "SaveFailed": {
       if (save._tag !== "Saving") return [state];
       const attempts = save.attempts + 1;
       const seconds = Math.min(60, 2 ** attempts);
+      const { error } = event;
       return [
-        { ...state, save: { _tag: "Failed", error: event.error, attempts } },
-        passing.has(event.error._tag) ? [{ _tag: "RetryLater", key: "retry", seconds }] : [],
+        { ...state, save: { _tag: "Failed", error, attempts } },
+        [
+          { _tag: "TellSave", error },
+          ...(passing.has(error._tag)
+            ? [{ _tag: "RetryLater", key: "retry", seconds } as const]
+            : []),
+        ],
       ];
     }
     case "RetryDue":
@@ -234,18 +272,23 @@ function whileOpen(state: Open, event: EditorEvent): Next {
     case "ReadFailed":
       return [state];
     case "DayPassed":
-      return event.today === state.today ? [state] : [dayPassed(state, event.today)];
+      return [settled({ ...state, nextToday: event.today })];
   }
 }
 
-function dayPassed(state: Open, today: Day): Open {
+/** Takes over a new date, unless that would interrupt the user's writing. */
+function settled(state: Open): Open {
+  const { nextToday: today } = state;
+  if (today === null || state.isWriting || state.composer !== null) return state;
+  if (today === state.today) return { ...state, nextToday: null };
   // Only an older day that is being filled in stays open because it was empty.
   const isRecent = canEdit(state.day, { today: state.today, isEmpty: false });
-  return { ...state, today, wasEmpty: isRecent ? isBlank(state.text) : state.wasEmpty };
+  const wasEmpty = isRecent ? isBlank(state.text) : state.wasEmpty;
+  return { ...state, today, nextToday: null, wasEmpty };
 }
 
 /** Edits are taken in any layout: one that arrives late is still the user's writing. */
-function edited(state: Open, event: Extract<EditorEvent, { _tag: "Edited" }>): Next {
+function edited(state: Open, event: Extract<EditorEvent, { _tag: "Edited" }>): NextOpen {
   const { region, before, after, seq } = event;
   const apply = (current: Blocks) =>
     same(current, before) ? after : merge(before, after, current).blocks;
@@ -262,30 +305,29 @@ function edited(state: Open, event: Extract<EditorEvent, { _tag: "Edited" }>): N
   if (open === null) {
     if (isBlank(after)) return [{ ...state, seen: seq }];
     const composer = newId(state.text, region.rule);
-    const [next, commands = []] = saveIfNeeded({
+    return saveIfNeeded({
       ...state,
       seen: seq,
       text: [...state.text, region.rule, ...after],
       composer,
     });
-    return [next, [...commands, finishLater]];
   }
   const blocks = apply(blocksOf(state.text, open));
   const isEmptied = state.composer !== null && isBlank(blocks);
-  const [next, commands = []] = saveIfNeeded({
+  return saveIfNeeded({
     ...state,
     seen: seq,
     text: isEmptied ? withoutEntry(state.text, open) : withEntry(state.text, open, blocks),
     composer: isEmptied ? null : state.composer,
   });
-  return [next, state.composer === null ? commands : [...commands, finishLater]];
 }
 
 /** Starts a save if there is something to store and none is running. */
-function saveIfNeeded(state: Open): Next {
+function saveIfNeeded(state: Open): NextOpen {
   if (state.save._tag === "Saving") return [state];
   if (sameNote(state.text, stored(state))) {
-    return [state.save._tag === "Idle" ? state : { ...state, save: { _tag: "Idle" } }];
+    if (state.save._tag === "Idle") return [state];
+    return [{ ...state, save: { _tag: "Idle" } }, [saveIsFine]];
   }
   const attempts = state.save._tag === "Failed" ? state.save.attempts : 0;
   return [

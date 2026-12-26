@@ -199,6 +199,66 @@ test("at midnight the day moves on, after the entry is finished", async ({ page 
   await expect(page.getByText("nearly tomorrow")).toBeVisible();
 });
 
+test("midnight does not interrupt a sentence", async ({ page }) => {
+  await open(page, `/?date=${TODAY}`);
+  await composer(page).pressSequentially("first");
+  await composer(page).press("ControlOrMeta+Enter");
+  await entries(page).click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" before");
+  await page.clock.setSystemTime(new Date("2026-12-27T00:00:05+01:00"));
+  await expect(page.getByRole("button", { name: /December 27, 2026/ })).toHaveAttribute(
+    "aria-current",
+    "date",
+  );
+  await page.keyboard.type(" after");
+  await stored(page, TODAY, "first before after");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("textbox", { name: "Note" })).toContainText("first before after");
+});
+
+test("a save that fails after the day was left is shown on every screen", async ({ page }) => {
+  await open(page, `/?date=${YESTERDAY}`);
+  await page.evaluate(() => window.harness.setFull(true));
+  await page.getByRole("textbox", { name: "Note" }).pressSequentially("precious");
+  await expect(page.getByRole("alert")).toContainText("Not saved");
+  await page.getByRole("button", { name: "Go to year view" }).click();
+  const message = page.getByRole("alert");
+  await expect(message).toContainText("Friday, December 25, 2026 is not saved");
+  await message.getByRole("button", { name: "Show" }).click();
+  await expect(page.getByRole("textbox", { name: "Note" })).toHaveText("precious");
+  await page.evaluate(() => window.harness.setFull(false));
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await stored(page, YESTERDAY, "precious");
+});
+
+test("keys: n goes to the box, Shift+Enter breaks a line, Escape leaves an entry", async ({ page }) => {
+  await open(page, `/?date=${TODAY}`);
+  await expect(composer(page)).toBeFocused();
+  await composer(page).blur();
+  await page.keyboard.press("n");
+  await expect(composer(page)).toBeFocused();
+  await page.keyboard.type("one");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("two ");
+  await page.keyboard.press("ControlOrMeta+b");
+  await page.keyboard.type("bold");
+  await page.keyboard.press("ControlOrMeta+b");
+  await page.keyboard.press("ControlOrMeta+i");
+  await page.keyboard.type("slanted");
+  await page.keyboard.press("ControlOrMeta+i");
+  await page.keyboard.press("ControlOrMeta+u");
+  await page.keyboard.type("lined");
+  await stored(page, TODAY, "<div>one<br>two <b>bold</b><i>slanted</i><u>lined</u></div>");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await entries(page).click();
+  await expect(entries(page)).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(entries(page)).not.toBeFocused();
+  await expect(entries(page)).toContainText("bold");
+});
+
 test("hostile HTML in a stored note does not run", async ({ page }) => {
   const requests: string[] = [];
   page.on("request", (request) => requests.push(request.url()));
@@ -238,4 +298,26 @@ test("pasted HTML is cleaned", async ({ page }) => {
   await expect(text.locator("b")).toHaveText("bold");
   await expect(text.locator("img")).toHaveCount(0);
   await stored(page, YESTERDAY, "<b>bold</b>");
+});
+
+test("HTML dragged in from another page is cleaned before it is shown", async ({ page }) => {
+  const requests: string[] = [];
+  page.on("request", (request) => requests.push(request.url()));
+  await open(page, `/?date=${YESTERDAY}`);
+  await page.evaluate(() => {
+    const other = document.createElement("iframe");
+    other.style.cssText = "position:fixed;top:0;left:0;width:200px;height:60px;z-index:9999";
+    other.srcdoc = `<p id="source" draggable="true">drag me</p><script>
+      document.getElementById("source").ondragstart = (event) => event.dataTransfer.setData("text/html",
+        '<b style="color:red">dragged</b><img src="https://evil.example/z.png" onerror="parent.hacked=1">');
+    </script>`;
+    document.body.append(other);
+  });
+  const text = page.getByRole("textbox", { name: "Note" });
+  await page.frameLocator("iframe").locator("#source").dragTo(text);
+  await expect(text.locator("b")).toHaveText("dragged");
+  await expect(text.locator("img")).toHaveCount(0);
+  await stored(page, YESTERDAY, "<b>dragged</b>");
+  expect(await page.evaluate(() => "hacked" in window)).toBe(false);
+  expect(requests.filter((url) => url.includes("evil.example"))).toEqual([]);
 });

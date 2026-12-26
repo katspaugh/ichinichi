@@ -2,12 +2,15 @@ import { dayFromDate, type Day } from "@ichinichi/core";
 import { Context, Effect, Layer, Schedule, Stream, SubscriptionRef } from "effect";
 import { wakes } from "./wake";
 
-const MINUTE = 60_000;
+const SECOND = 1_000;
 
-/** Milliseconds until midnight, but at most a minute: the clock may be changed. */
+/**
+ * Milliseconds until midnight, but at most a second: timers stop while the device
+ * sleeps, and what is written after waking up belongs to the new day.
+ */
 export function untilNextCheck(now: Date): number {
   const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-  return Math.min(MINUTE, Math.max(1, midnight.getTime() - now.getTime()));
+  return Math.min(SECOND, Math.max(1, midnight.getTime() - now.getTime()));
 }
 
 /** The day on the device's clock. Changes at midnight, and when the app wakes up. */

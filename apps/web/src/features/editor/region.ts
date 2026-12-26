@@ -23,6 +23,18 @@ export interface Region {
 /** The stored form of a block on the page, valid while the page still shows `html`. */
 const origins = new WeakMap<Node, { readonly html: string; readonly block: string }>();
 let edits = 0;
+/** What is being dragged comes from this page. */
+let isOwnDrag = false;
+
+/** The place in the text at a point of the window. Safari has only the older function. */
+function placeAt(x: number, y: number): readonly [Node, number] | null {
+  if (document.caretPositionFromPoint) {
+    const at = document.caretPositionFromPoint(x, y);
+    return at && [at.offsetNode, at.offset];
+  }
+  const range = document.caretRangeFromPoint(x, y);
+  return range && [range.startContainer, range.startOffset];
+}
 
 const isBlock = (node: Node): node is HTMLElement =>
   node instanceof HTMLElement && /^(DIV|P|H[1-6]|HR|BLOCKQUOTE)$/.test(node.tagName);
@@ -72,7 +84,43 @@ function render(block: string): Node[] {
   return nodes;
 }
 
-/** Remembers where the caret is. The returned function puts it back. */
+/** How many characters of `a` come before a place in it. */
+function charactersBefore(a: Node, node: Node, offset: number): number {
+  const range = document.createRange();
+  range.setStart(a, 0);
+  range.setEnd(node, offset);
+  return range.toString().length;
+}
+
+/** The place after so many characters of `a`. */
+function placeAfter(a: Node, characters: number): readonly [Node, number] {
+  const texts = document.createTreeWalker(a, NodeFilter.SHOW_TEXT);
+  let left = characters;
+  let last: readonly [Node, number] = [a, 0];
+  while (texts.nextNode()) {
+    const text = texts.currentNode as Text;
+    if (left <= text.length) return [text, left];
+    left -= text.length;
+    last = [text, text.length];
+  }
+  return last;
+}
+
+/** How many characters two texts share at their start and at their end. */
+function shared(a: string, b: string): readonly [start: number, end: number] {
+  const most = Math.min(a.length, b.length);
+  let start = 0;
+  while (start < most && a[start] === b[start]) start++;
+  let end = 0;
+  while (end < most - start && a.at(-1 - end) === b.at(-1 - end)) end++;
+  return [start, end];
+}
+
+/**
+ * Remembers where the caret is. The returned function puts it back. If the
+ * paragraph was replaced meanwhile, it looks between the same neighbours for the
+ * one that is most like it, and goes after the same words.
+ */
 function getCaret(element: HTMLElement): (() => void) | null {
   const selection = element.ownerDocument.getSelection();
   if (!selection?.anchorNode || !selection.focusNode) return null;
@@ -81,32 +129,46 @@ function getCaret(element: HTMLElement): (() => void) | null {
     [selection.focusNode, selection.focusOffset],
   ] as const;
   if (!ends.every(([node]) => element.contains(node))) return null;
-  const places = ends.map(([node, offset]) => ({ node, offset, path: pathTo(element, node) }));
+  const old = [...element.childNodes];
+  const places = ends.map(([node, offset]) => {
+    const index = old.findIndex((block) => block.contains(node));
+    const text = old[index]?.textContent ?? "";
+    const before = index < 0 ? 0 : charactersBefore(old[index], node, offset);
+    return { node, offset, index, text, before };
+  });
+
+  const find = ({ node, offset, index, text, before }: (typeof places)[number]) => {
+    if (node.isConnected) {
+      const length = node instanceof Text ? node.length : node.childNodes.length;
+      return [node, Math.min(offset, length)] as const;
+    }
+    const isStill = (block: ChildNode) => block.parentNode === element;
+    const above = old.slice(0, index).reverse().find(isStill);
+    const below = old.slice(index + 1).find(isStill);
+    const now = [...element.childNodes];
+    const between = now.slice(above ? now.indexOf(above) + 1 : 0, below && now.indexOf(below));
+    const best = between
+      .map((block) => ({ block, same: shared(text, block.textContent ?? "") }))
+      .reduce<{ block: ChildNode; same: readonly [number, number] } | null>(
+        (one, other) =>
+          one && one.same[0] + one.same[1] >= other.same[0] + other.same[1] ? one : other,
+        null,
+      );
+    if (!best) {
+      const near = above ?? below;
+      if (!near) return [element, 0] as const;
+      return placeAfter(near, above ? (above.textContent ?? "").length : 0);
+    }
+    const [start, end] = best.same;
+    const length = (best.block.textContent ?? "").length;
+    const fromEnd = text.length - before;
+    if (before <= start) return placeAfter(best.block, before);
+    return placeAfter(best.block, fromEnd <= end ? length - fromEnd : start);
+  };
   return () => {
-    const [anchor, focus] = places.map(({ node, offset, path }) => {
-      const at = node.isConnected ? node : follow(element, path);
-      const length = at instanceof Text ? at.length : at.childNodes.length;
-      return [at, Math.min(offset, length)] as const;
-    });
+    const [anchor, focus] = places.map(find);
     selection.setBaseAndExtent(...anchor, ...focus);
   };
-}
-
-function pathTo(element: HTMLElement, node: Node): number[] {
-  const path: number[] = [];
-  for (let at = node; at !== element && at.parentNode; at = at.parentNode) {
-    path.unshift([...at.parentNode.childNodes].indexOf(at as ChildNode));
-  }
-  return path;
-}
-
-function follow(element: HTMLElement, path: number[]): Node {
-  let at: Node = element;
-  for (const index of path) {
-    if (at.childNodes.length === 0) break;
-    at = at.childNodes[Math.min(index, at.childNodes.length - 1)];
-  }
-  return at;
 }
 
 const same = (a: Blocks, b: Blocks) => a.length === b.length && a.every((one, i) => one === b[i]);
@@ -157,25 +219,38 @@ export function connectRegion(element: HTMLElement, onEdit: (edit: RegionEdit) =
     markEmpty();
   };
 
-  /** Pasted text is cleaned before it reaches the page. */
-  const paste = (event: ClipboardEvent) => {
-    const html = event.clipboardData?.getData("text/html");
-    if (!html && !event.clipboardData?.files.length) return;
+  /** HTML from elsewhere is cleaned before it reaches the page. Files are left out. */
+  function insertClean(event: Event, data: DataTransfer | null) {
+    const html = data?.getData("text/html");
+    if (!html && !data?.files.length) return false;
     event.preventDefault();
-    if (!html) return;
+    if (!html) return false;
     const box = document.createElement("div");
     box.append(sanitize(html));
     // The only way to insert that the browser can undo.
-    document.execCommand("insertHTML", false, box.innerHTML);
+    return () => document.execCommand("insertHTML", false, box.innerHTML);
+  }
+  const paste = (event: ClipboardEvent) => {
+    const insert = insertClean(event, event.clipboardData);
+    if (insert) insert();
   };
   const drop = (event: DragEvent) => {
-    if (event.dataTransfer?.files.length) event.preventDefault();
+    // The browser moves text within the page itself. It was cleaned before.
+    if (isOwnDrag && !event.dataTransfer?.files.length) return;
+    const insert = insertClean(event, event.dataTransfer);
+    if (!insert) return;
+    element.focus();
+    const at = placeAt(event.clientX, event.clientY);
+    if (at && element.contains(at[0])) getSelection()?.collapse(...at);
+    insert();
   };
 
   markEmpty();
   element.addEventListener("input", edited, { signal });
   element.addEventListener("paste", paste, { signal });
   element.addEventListener("drop", drop, { signal });
+  document.addEventListener("dragstart", () => void (isOwnDrag = true), { signal });
+  document.addEventListener("dragend", () => void (isOwnDrag = false), { signal });
   element.addEventListener("compositionstart", () => void (isComposing = true), { signal });
   element.addEventListener(
     "compositionend",

@@ -1,4 +1,4 @@
-import { composer, expect, open, stored, test, TODAY } from "./app";
+import { composer, expect, open, stored, test, TODAY, YESTERDAY } from "./app";
 
 test("says that the development version does not encrypt", async ({ page }) => {
   await open(page);
@@ -82,4 +82,19 @@ test("says why it cannot start when storage is not available", async ({ page }) 
   });
   await page.goto("/");
   await expect(page.getByRole("alert")).toContainText("does not let the app store anything");
+});
+
+test("the chosen theme is there before the app's code arrives", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("dailynote_theme_v1", "dark"));
+  await page.route("**/main.tsx*", () => undefined);
+  await page.goto("/", { waitUntil: "commit" });
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(page.locator("#root")).toBeEmpty();
+});
+
+test("remembers that the month beside the day is hidden", async ({ page }) => {
+  await open(page, `/?date=${YESTERDAY}`);
+  await page.getByRole("button", { name: "Collapse sidebar" }).click();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Expand sidebar" })).toBeVisible();
 });

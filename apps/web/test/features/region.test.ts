@@ -90,6 +90,19 @@ describe("a change from elsewhere", () => {
     expect(caretAt()).toEqual([textOf(1), 3]);
   });
 
+  it("finds its paragraph again when it changed and another came in above it", () => {
+    region.show({ blocks: [p("a"), p("inserted"), p("mine too"), p("z")], seen: 0 });
+    caret(textOf(2), 8);
+    region.show({ blocks: [p("a"), p("one"), p("inserted"), p("mine too!"), p("z")], seen: 0 });
+    expect(caretAt()).toEqual([textOf(3), 8]);
+  });
+
+  it("stays after the same words when text is added before it in the paragraph", () => {
+    caret(textOf(1), 4);
+    region.show({ blocks: [p("a"), p("all mine"), p("z")], seen: 0 });
+    expect(caretAt()).toEqual([textOf(1), 8]);
+  });
+
   it("does not take the caret from another place on the page", () => {
     const other = document.createElement("div");
     other.append("x");

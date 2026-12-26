@@ -14,7 +14,15 @@ export type Storage = RecordStore | JournalCrypto;
 
 /** Everything the app runs on, except where notes are stored. */
 export function appLayer(features: ReadonlyArray<Feature>) {
-  const extra = features.flatMap(({ layer }) => (layer ? [layer] : []));
+  const extra = features.flatMap(({ name, layer }) =>
+    layer
+      ? [
+          Layer.catchCause(layer, (cause) =>
+            Layer.effectDiscard(Effect.logError(`The feature "${name}" cannot start`, cause)),
+          ),
+        ]
+      : [],
+  );
   // Runs last, when everyone who listens to the journal has subscribed.
   const absorb = Layer.effectDiscard(Effect.flatMap(Journal, (journal) => journal.absorb));
   return absorb.pipe(

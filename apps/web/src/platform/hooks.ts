@@ -14,11 +14,14 @@ export function useWindowEvent<Type extends keyof WindowEventMap>(
   }, [type]);
 }
 
-/** Runs once the component leaves the screen. */
-export function useOnLeave(leave: () => void): void {
-  const latest = useRef(leave);
-  useLayoutEffect(() => void (latest.current = leave));
-  useEffect(() => () => latest.current(), []);
+/** Runs `enter` when the component comes on screen, and `leave` when it goes. */
+export function useVisit(enter: () => void, leave: () => void): void {
+  const latest = useRef({ enter, leave });
+  useLayoutEffect(() => void (latest.current = { enter, leave }));
+  useEffect(() => {
+    latest.current.enter();
+    return () => latest.current.leave();
+  }, []);
 }
 
 /** Runs after the element is on the page, and again when `key` changes. */

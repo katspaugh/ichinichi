@@ -44,8 +44,13 @@ function received(record: LocalRecord, server: ServerRecord): LocalRecord | null
   });
 }
 
-/** While true, nobody hears of changes, like a tab that the browser has frozen. */
-export const sleep = { isDeaf: false };
+/** Trouble that the browser tests can cause. */
+export const trouble = {
+  /** Nobody hears of changes, like a tab that the browser has frozen. */
+  isDeaf: false,
+  /** Nothing can be stored. */
+  isFull: false,
+};
 
 /**
  * Stands in for `@ichinichi/store` until it is merged, so that the dev server and
@@ -90,6 +95,10 @@ export const layer = (name: string) =>
           all.onsuccess = () => {
             const rows = all.result as LocalRecord[];
             outcome = change(new Map(rows.map((record) => [record.recordId, record])));
+            if (trouble.isFull && outcome.put.length > 0) {
+              resume(Effect.fail(new StoreFull()));
+              return transaction.abort();
+            }
             for (const record of outcome.put) records.put(record);
             if (cursor !== undefined) transaction.objectStore("meta").put(cursor, "cursor");
           };
@@ -98,7 +107,7 @@ export const layer = (name: string) =>
         }).pipe(
           Effect.tap(({ put }) =>
             Effect.sync(() => {
-              if (sleep.isDeaf) return;
+              if (trouble.isDeaf) return;
               for (const { recordId } of put) {
                 PubSub.publishUnsafe(bus, recordId);
                 tabs.postMessage(recordId);

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { RecordStore, StoreFull } from "@ichinichi/contracts";
 import { Journal } from "@ichinichi/journal";
 import { FakeCrypto, MemoryRecordStore } from "@ichinichi/testing";
 import { act, cleanup, screen, waitFor } from "@testing-library/react";
@@ -29,12 +30,16 @@ const sample: Feature = {
 };
 
 let runtime: Awaited<ReturnType<typeof start>> | undefined;
-const run = async (address: string, features: ReadonlyArray<Feature>) => {
+const run = async (
+  address: string,
+  features: ReadonlyArray<Feature>,
+  store: Layer.Layer<RecordStore> = MemoryRecordStore.layer,
+) => {
   window.history.replaceState(null, "", address);
   const root = document.createElement("div");
   document.body.replaceChildren(root);
   await act(async () => {
-    runtime = await start(root, Layer.mergeAll(MemoryRecordStore.layer, FakeCrypto.layer()), features);
+    runtime = await start(root, Layer.mergeAll(store, FakeCrypto.layer()), features);
   });
   return runtime as NonNullable<typeof runtime>;
 };
@@ -77,4 +82,61 @@ it("keeps the app running when a feature crashes", async () => {
   ]);
   await waitFor(() => screen.getByText("Nothing written on this day."));
   expect(screen.getByRole("button", { name: "Open settings" })).toBeTruthy();
+});
+
+it("keeps the day on screen when a feature's dots, day header or services fail", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const app = await run("/?date=01-01-2020", [
+    { name: "hook", useMarks: Crashing },
+    {
+      name: "marks",
+      useMarks: () => () => {
+        throw new Error("broken marks");
+      },
+    },
+    { name: "header", DayHeader: Crashing },
+    { name: "failing", layer: Layer.effectDiscard(Effect.fail(new StoreFull())) },
+    { name: "dying", layer: Layer.effectDiscard(Effect.die("broken layer")) },
+    { name: "working", useMarks: () => () => [{ label: "fine", hue: 1 }] },
+  ]);
+  await waitFor(() => screen.getByText("Nothing written on this day."));
+  expect(screen.getByRole("heading", { name: /January 1, 2020/ })).toBeTruthy();
+  const { parseDay } = await import("@ichinichi/core");
+  const day = parseDay("02-01-2020");
+  if (!day) throw new Error("not a day");
+  await act(() =>
+    app.runPromise(
+      Journal.use((journal) => journal.write(day, { blocks: ["<div>x</div>"] }, null)),
+    ),
+  );
+  await waitFor(() => screen.getByRole("button", { name: /January 2, 2020.*fine/ }));
+});
+
+it("gives a feature a day only once it is read", async () => {
+  const notes: unknown[] = [];
+  const DayHeader: Feature["DayHeader"] = ({ note }) => {
+    notes.push(note?.blocks);
+    return null;
+  };
+  const store = await run("/", []);
+  const { parseDay } = await import("@ichinichi/core");
+  const day = parseDay("01-01-2020");
+  if (!day) throw new Error("not a day");
+  const kept = Context.get(await store.runPromise(Effect.context<RecordStore>()), RecordStore);
+  const slow = Layer.succeed(RecordStore, {
+    ...kept,
+    get: (id) => Effect.delay(kept.get(id), 100),
+  });
+  await store.runPromise(
+    Journal.use((journal) => journal.write(day, { blocks: ["<div>kept</div>"] }, null)),
+  );
+  await run("/?date=01-01-2020", [{ name: "weather", DayHeader }], slow);
+  await waitFor(() => screen.getByText("kept"));
+  expect(notes.every((blocks) => blocks !== undefined)).toBe(true);
+});
+
+it("starts in a browser that reports a language nobody knows", async () => {
+  vi.spyOn(navigator, "language", "get").mockReturnValue("en-US@posix");
+  await run("/?date=01-01-2020", []);
+  await waitFor(() => screen.getByText("Nothing written on this day."));
 });

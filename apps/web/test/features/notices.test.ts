@@ -16,7 +16,7 @@ describe("notices", () => {
         { _tag: "KeptBoth", day: second },
         { _tag: "KeptBoth", day: first },
       ),
-    ).toEqual({ keptBoth: [first, second], problem: null });
+    ).toMatchObject({ keptBoth: [first, second], problem: null });
   });
 
   it("shows the latest problem", () => {
@@ -24,6 +24,17 @@ describe("notices", () => {
     expect(
       after({ _tag: "Problem", error: old }, { _tag: "Problem", error: latest }).problem,
     ).toBe(latest);
+  });
+
+  it("lists days that are not saved until they are, also when the rest is dismissed", () => {
+    const error = new StoreFull();
+    const failed = [
+      { _tag: "SaveFailed", day: first, error },
+      { _tag: "SaveFailed", day: second, error },
+      { _tag: "Dismissed" },
+    ] as const;
+    expect([...after(...failed).notSaved.keys()]).toEqual([first, second]);
+    expect([...after(...failed, { _tag: "Saved", day: first }).notSaved.keys()]).toEqual([second]);
   });
 
   it("clears everything when dismissed", () => {

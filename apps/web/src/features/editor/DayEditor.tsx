@@ -1,7 +1,7 @@
 import type { Day, Note } from "@ichinichi/core";
 import { Check } from "lucide-react";
 import { useMemo, type KeyboardEvent, type ReactNode } from "react";
-import { useConnection, useOnLeave, useOnShow, useWindowEvent } from "../../platform/hooks";
+import { useConnection, useOnShow, useVisit, useWindowEvent } from "../../platform/hooks";
 import { useActor, useService } from "../../platform/runtime";
 import { Button } from "../../ui/Button";
 import { dateOf, dayName } from "../../ui/dates";
@@ -226,13 +226,21 @@ export interface DayParts {
 export function DayEditor({ day, header, extras }: DayParts & { readonly day: Day }) {
   const [state, send] = useActor(useService(Editors).open(day));
   const [{ today }, navigate] = useActor(useService(Navigation));
-  useOnLeave(() => send({ _tag: "Left" }));
+  useVisit(
+    () => send({ _tag: "Entered" }),
+    () => send({ _tag: "Left" }),
+  );
 
   const mode = state._tag === "Open" ? modeOf(state) : null;
-  const note = state._tag === "Open" ? state.base : null;
   const moon = moonOn(dateOf(day));
   return (
-    <div className={mode === "page" ? styles.editor : list.cardStack}>
+    <div
+      className={mode === "page" ? styles.editor : list.cardStack}
+      onBlur={() => {
+        // The caret comes back when only the window lost the focus.
+        if (document.hasFocus()) send({ _tag: "CaretLeft" });
+      }}
+    >
       <div className={styles.header}>
         <div className={styles.headerTitle}>
           <h1 className={styles.date}>
@@ -241,7 +249,7 @@ export function DayEditor({ day, header, extras }: DayParts & { readonly day: Da
             </span>{" "}
             {dayName(day)}
           </h1>
-          {header(note)}
+          {state._tag === "Open" && header(state.base)}
           {mode === "closed" && (
             <>
               <span className={styles.readonlyBadge}>Read only</span>
@@ -264,18 +272,18 @@ export function DayEditor({ day, header, extras }: DayParts & { readonly day: Da
         </div>
       )}
       {state._tag === "Open" && mode === "entries" && (
-        <Entries state={state} send={send} extras={extras(note)} />
+        <Entries state={state} send={send} extras={extras(state.base)} />
       )}
       {state._tag === "Open" && mode === "page" && (
         <>
           <Page state={state} send={send} />
-          {extras(note)}
+          {extras(state.base)}
         </>
       )}
       {state._tag === "Open" && mode === "closed" && (
         <>
           <ClosedDay text={state.text} />
-          {extras(note)}
+          {extras(state.base)}
         </>
       )}
     </div>

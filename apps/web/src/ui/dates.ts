@@ -1,5 +1,14 @@
 import { dayParts, type Day } from "@ichinichi/core";
 
+/** The user's language. Some systems report one that no browser function accepts. */
+export function userLocale(): string {
+  try {
+    return Intl.getCanonicalLocales(navigator.language)[0] ?? "en-US";
+  } catch {
+    return "en-US";
+  }
+}
+
 export const dateOf = (day: Day): Date => {
   const { year, month, day: date } = dayParts(day);
   return new Date(year, month - 1, date);

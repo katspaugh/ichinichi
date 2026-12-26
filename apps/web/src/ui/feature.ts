@@ -18,7 +18,7 @@ export type MarksFor = (day: Day, sectionTypes: ReadonlyArray<string>) => Readon
 
 export interface DayExtraProps {
   readonly day: Day;
-  /** The stored note, or null while there is none. */
+  /** The stored note, or null if the day has none. Not drawn before that is known. */
   readonly note: Note | null;
 }
 
@@ -27,7 +27,8 @@ export type AppServices = Journal | RecordStore | JournalCrypto | Today | Naviga
 
 /**
  * What a feature adds to the app. Everything is optional. Each part is drawn in
- * its own error boundary, so a crash in one does not take the app down.
+ * its own error boundary, and a layer that fails only leaves its own feature without
+ * services. So a feature that is broken does not take the app down.
  */
 export interface Feature {
   /** Must be unique. */

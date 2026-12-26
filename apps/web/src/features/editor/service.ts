@@ -54,6 +54,12 @@ export class Editors extends Context.Service<
             return Effect.as(Effect.sleep(command.seconds * 1000), { _tag: "EntryFinished" });
           case "TellKeptBoth":
             return notices.send({ _tag: "KeptBoth", day });
+          case "TellSave":
+            return notices.send(
+              command.error
+                ? { _tag: "SaveFailed", day, error: command.error }
+                : { _tag: "Saved", day },
+            );
         }
       };
 

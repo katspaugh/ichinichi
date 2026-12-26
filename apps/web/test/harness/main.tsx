@@ -5,7 +5,7 @@ import { FakeCrypto, makeMemoryServer, MemoryRecordStore, syncOnce } from "@ichi
 import { Effect, Layer, ManagedRuntime } from "effect";
 import { features } from "../../src/app/features";
 import { start } from "../../src/app/start";
-import { layer as storeLayer, sleep } from "./store";
+import { layer as storeLayer, trouble } from "./store";
 
 declare global {
   interface Window {
@@ -19,6 +19,8 @@ declare global {
       writeElsewhere: (day: string, edit: (blocks: string[]) => string[]) => Promise<void>;
       /** Hides changes from the app, as if the browser had frozen the tab. */
       setDeaf: (isDeaf: boolean) => void;
+      /** Lets every attempt to store something fail. */
+      setFull: (isFull: boolean) => void;
     };
   }
 }
@@ -46,7 +48,8 @@ const sync = Effect.gen(function* () {
 const dayOf = (text: string) => parseDay(text) as Day;
 
 window.harness = {
-  setDeaf: (isDeaf) => void (sleep.isDeaf = isDeaf),
+  setDeaf: (isDeaf) => void (trouble.isDeaf = isDeaf),
+  setFull: (isFull) => void (trouble.isFull = isFull),
   read: (day) => runtime.runPromise(Journal.use((journal) => journal.read(dayOf(day)))),
   write: (day, change) =>
     runtime.runPromise(

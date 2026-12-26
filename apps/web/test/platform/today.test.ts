@@ -16,7 +16,7 @@ it("moves to the next day at midnight", () =>
     }).pipe(Effect.provide(Today.layer)),
   ));
 
-it("checks at midnight, and every minute in case the clock was changed", () => {
-  expect(untilNextCheck(new Date(2026, 11, 26, 12, 0))).toBe(60_000);
+it("checks at midnight, and every second in case the device slept or its clock was changed", () => {
+  expect(untilNextCheck(new Date(2026, 11, 26, 12, 0))).toBe(1_000);
   expect(untilNextCheck(new Date(2026, 11, 26, 23, 59, 59, 500))).toBe(500);
 });

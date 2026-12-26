@@ -1,6 +1,6 @@
 import { canEdit, compareDays, dayParts, type Day } from "@ichinichi/core";
 import { useActor, useService } from "../../platform/runtime";
-import { monthName } from "../../ui/dates";
+import { monthName, userLocale } from "../../ui/dates";
 import type { MarksFor } from "../../ui/feature";
 import { Navigation } from "../navigation";
 import { Preferences } from "../preferences";
@@ -105,7 +105,7 @@ export function MonthGrid({
         </div>
       )}
       <div className={styles.weekdays}>
-        {weekdays(navigator.language || "en-US", weekStart).map(({ index, label }) =>
+        {weekdays(userLocale(), weekStart).map(({ index, label }) =>
           index === 0 ? (
             <button
               key={index}

@@ -157,11 +157,25 @@ describe("a save that fails", () => {
   it("keeps the text and tries again, waiting longer each time", () => {
     const { e, commands } = failed();
     expect(e.open()).toMatchObject({ text: [p("a")], save: { _tag: "Failed", attempts: 1 } });
-    expect(commands).toEqual([{ _tag: "RetryLater", key: "retry", seconds: 2 }]);
+    expect(commands).toContainEqual({ _tag: "RetryLater", key: "retry", seconds: 2 });
     expect(saves(e.send({ _tag: "RetryDue" }))).toHaveLength(1);
-    expect(e.send({ _tag: "SaveFailed", error: new StoreFull() })).toEqual([
-      { _tag: "RetryLater", key: "retry", seconds: 4 },
-    ]);
+    expect(e.send({ _tag: "SaveFailed", error: new StoreFull() })).toContainEqual({
+      _tag: "RetryLater",
+      key: "retry",
+      seconds: 4,
+    });
+  });
+
+  it("is told to the user on every screen, until the text is stored or taken back", () => {
+    const { e, commands } = failed();
+    expect(commands).toContainEqual({ _tag: "TellSave", error: new StoreFull() });
+    e.send({ _tag: "RetryDue" });
+    expect(e.send({ _tag: "Saved", note: note([p("a")], 1) })).toContainEqual({
+      _tag: "TellSave",
+      error: null,
+    });
+    const undone = failed().e;
+    expect(undone.type([p("a")], [])).toContainEqual({ _tag: "TellSave", error: null });
   });
 
   it("tries again with the next edit", () => {
@@ -175,7 +189,9 @@ describe("a save that fails", () => {
     const e = run();
     e.load(null);
     e.type([], [p("a")]);
-    expect(e.send({ _tag: "SaveFailed", error: new NewerFormat() })).toEqual([]);
+    expect(e.send({ _tag: "SaveFailed", error: new NewerFormat() })).toEqual([
+      { _tag: "TellSave", error: new NewerFormat() },
+    ]);
     expect(saves(e.send({ _tag: "Retry" }))).toHaveLength(1);
   });
 
@@ -414,6 +430,63 @@ describe("which layout a day has", () => {
     expect(modeOf(e.open())).toBe("page");
     e.send({ _tag: "DayPassed", today: day("28-12-2026") });
     expect(modeOf(e.open())).toBe("closed");
+  });
+
+  it("waits at midnight until the user stops writing in an entry", () => {
+    const e = run();
+    e.load(note([rule, p("a")], 1));
+    const region = { _tag: "Entry", id: `${rule}#0` } as const;
+    const edit = (before: string, after: string, seq: number) =>
+      e.send({ _tag: "Edited", region, before: [p(before)], after: [p(after)], seq });
+    expect(edit("a", "ab", 1)).toContainEqual({ _tag: "FinishLater", key: "finish", seconds: 600 });
+    e.send({ _tag: "DayPassed", today: tomorrow });
+    edit("ab", "abc", 2);
+    expect(modeOf(e.open())).toBe("entries");
+    e.send({ _tag: "CaretLeft" });
+    expect(modeOf(e.open())).toBe("page");
+    expect(e.open().text).toEqual([rule, p("abc")]);
+  });
+
+  it("waits at midnight until the user stops writing in yesterday's note", () => {
+    const e = run(day("25-12-2026"));
+    e.load(note([p("a")], 1));
+    e.type([p("a")], [p("ab")]);
+    e.send({ _tag: "DayPassed", today: tomorrow });
+    expect(modeOf(e.open())).toBe("page");
+    e.send({ _tag: "EntryFinished" });
+    expect(modeOf(e.open())).toBe("closed");
+  });
+
+  it("keeps the box after midnight while the new entry is rephrased", () => {
+    const e = run();
+    e.load(null);
+    e.write([], [p("h")]);
+    e.send({ _tag: "DayPassed", today: tomorrow });
+    e.write([p("h")], ["<div><br></div>"]);
+    expect(modeOf(e.open())).toBe("entries");
+    e.write([], [p("again")]);
+    e.send({ _tag: "CaretLeft" });
+    // The entry in the box is not finished yet.
+    expect(modeOf(e.open())).toBe("entries");
+    e.send({ _tag: "EntryFinished" });
+    expect(modeOf(e.open())).toBe("page");
+    expect(e.open().text).toEqual([rule, p("again")]);
+  });
+
+  it("is decided again when an older day is opened again", () => {
+    const e = run(day("20-12-2026"));
+    e.load(null);
+    e.send({ _tag: "Left" });
+    e.send({ _tag: "Read", note: note([p("from elsewhere")], 1), epoch: 0 });
+    e.send({ _tag: "Entered" });
+    expect(modeOf(e.open())).toBe("closed");
+  });
+
+  it("never changes a closed day by looking at it", () => {
+    const e = run(day("20-12-2026"));
+    e.load(note([rule, "<div><br></div>", later, p("b")], 1));
+    expect(e.send({ _tag: "Left" })).toEqual([]);
+    expect(e.open().text).toHaveLength(4);
   });
 
   it("keeps a keystroke that arrives after the day has closed", () => {

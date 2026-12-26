@@ -4,6 +4,8 @@ import styles from "./ErrorBoundary.module.css";
 
 interface Props {
   readonly title: string;
+  /** Shown instead of the title when the part fails. */
+  readonly fallback?: ReactNode;
   readonly children: ReactNode;
 }
 
@@ -17,6 +19,7 @@ export class ErrorBoundary extends Component<Props, { readonly hasFailed: boolea
 
   render() {
     if (!this.state.hasFailed) return this.props.children;
+    if (this.props.fallback !== undefined) return this.props.fallback;
     return (
       <div className={styles.boundary} role="alert">
         <div className={styles.title}>{this.props.title}</div>
