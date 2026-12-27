@@ -130,7 +130,8 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
       named in a message with the reason, and the text stays as it was.
 - [x] **Differs:** an image that is not on this device yet keeps its space and says so.
       It is looked for again when sync starts and when the app is opened again.
-- [x] **Differs:** a file dropped beside the text does not replace the app in its tab.
+- [x] **Differs:** a file dropped beside the text is added at the end, and does not
+      replace the app in its tab. On a day that is read only, a message says so.
 - [ ] A line that shows where a dragged image will land. [Later]
 - [ ] Photos shared from other apps on the phone. [Task 9, with the PWA]
 

@@ -14,7 +14,7 @@ import { Today } from "../../src/platform/today";
 vi.mock("../../src/platform/pictures", async () => {
   const { Effect } = await import("effect");
   const picture = { bytes: Uint8Array.from([1]), type: "image/png", width: 4, height: 3 };
-  return { safeType: (type: string) => type, readPicture: () => Effect.succeed(picture) };
+  return { showable: () => Effect.die("not needed here"), readPicture: () => Effect.succeed(picture) };
 });
 
 const today = dayFromDate(new Date());

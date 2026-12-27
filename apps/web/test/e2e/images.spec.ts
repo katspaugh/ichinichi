@@ -33,16 +33,15 @@ async function choose(page: Page, files: Parameters<ReturnType<Page["locator"]>[
   await (await chooser).setFiles(files);
 }
 
-/** Puts files on the clipboard or drops them, as far as a script can. */
-const give = (page: Page, how: "paste" | "drop", text: string, file: { name: string; mimeType: string; buffer: Buffer }) =>
+/** Pastes or drops a file at a line, or beside the text, as far as a script can. */
+const give = (page: Page, how: "paste" | "drop", text: string | null, file: { name: string; mimeType: string; buffer: Buffer }) =>
   page.evaluate(
     async ([kind, on, name, type, base64]) => {
       const data = new DataTransfer();
       const bytes = Uint8Array.from(atob(base64), (one) => one.charCodeAt(0));
       data.items.add(new File([bytes], name, { type }));
-      const line = [...document.querySelectorAll("[contenteditable] div")].find(
-        (one) => one.textContent === on,
-      ) as HTMLElement;
+      const lines = [...document.querySelectorAll("[contenteditable] div")];
+      const line = lines.find((one) => one.textContent === on) ?? document.body;
       const box = line.getBoundingClientRect();
       const init = { bubbles: true, cancelable: true };
       // Firefox does not let a script choose the clipboard of an event.
@@ -176,4 +175,38 @@ test("a picture can be dragged to another line", async ({ page, browserName }) =
     .toBe(true);
   await expect(pictures(page)).toHaveCount(1);
   await expect(noteOf(page).locator("img")).toHaveCount(1);
+});
+
+test("images of another device appear once sync is there, whatever is known of them", async ({ page }) => {
+  await open(page, `/?date=${YESTERDAY}`);
+  const png = (await draw(page, "image/png", [40, 30], "red")).buffer.toString("base64");
+  const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="50" height="20"/>').toString("base64");
+  const block =
+    '<div><img data-image-id="a" data-image-type="image/png"><img data-image-id="b">' +
+    '<img data-image-id="c" data-image-type="image/svg+xml"></div>';
+  await page.evaluate(
+    ([day, image]) => window.harness.writeElsewhere(day, () => [image]),
+    [YESTERDAY, block],
+  );
+  await expect(noteOf(page).locator("img[data-state=Missing]")).toHaveCount(3);
+  await page.evaluate((images) => window.harness.offerImages(images), { a: png, b: png, c: svg });
+  await expect(pictures(page)).toHaveCount(3);
+  // They are on this device now, and still what they claimed to be.
+  await page.reload();
+  await expect(pictures(page)).toHaveCount(3);
+  await expect(noteOf(page).locator("img[data-state=Failed]")).toHaveCount(0);
+  await stored(page, YESTERDAY, block);
+});
+
+test("a file dropped beside the text goes to the end, and on a closed day it is refused aloud", async ({ page }) => {
+  await open(page, `/?date=${YESTERDAY}`);
+  await noteOf(page).pressSequentially("one");
+  const file = await draw(page, "image/png", [40, 30], "red");
+  await give(page, "drop", null, file);
+  await expect(pictures(page)).toHaveCount(1);
+  await page.evaluate(() => window.harness.write("01-12-2026", { blocks: ["<div>old</div>"] }));
+  await open(page, "/?date=01-12-2026");
+  await expect(page.getByText("Read only")).toBeVisible();
+  await give(page, "drop", null, file);
+  await expect(page.getByRole("alert")).toHaveText(/“photo\.png”\. This day is read only\./);
 });

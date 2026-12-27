@@ -58,6 +58,24 @@ describe("adding text", () => {
   });
 });
 
+it("reports what was typed even if making a link fails", () => {
+  region.show({ blocks: [p("a")], seen: 0 });
+  document.execCommand = vi.fn(() => {
+    throw new Error("broken");
+  });
+  // The browser reports it, and it must not be lost either.
+  const reported = vi.fn((event: Event) => event.preventDefault());
+  window.addEventListener("error", reported);
+  type(textOf(0), "https://a.example ");
+  type(textOf(0), "https://a.example b");
+  window.removeEventListener("error", reported);
+  expect(reported).toHaveBeenCalled();
+  expect(edits.map(({ after }) => after)).toEqual([
+    [p("https://a.example ")],
+    [p("https://a.example b")],
+  ]);
+});
+
 describe("showing a note", () => {
   it("puts its blocks on the page, sanitised", () => {
     region.show({ blocks: [p("a"), `<div onclick="x()">b</div>`, "<script>x()</script>"], seen: 0 });

@@ -18,6 +18,8 @@ export function explain(error: { readonly _tag: string }): string {
       return "Something stored is damaged. It is kept as it is.";
     case "RolledBack":
       return "The server sent an older version. Yours is kept.";
+    case "DayClosed":
+      return "This day is read only.";
     case "UnreadableImage":
       return "This browser cannot read it as an image.";
     case "JournalBusy":

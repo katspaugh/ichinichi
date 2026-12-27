@@ -11,6 +11,7 @@ import { LastWords } from "./lastWords";
 import {
   isUnsaved,
   machine,
+  modeOf,
   unsavedOf,
   type EditorCommand,
   type EditorEvent,
@@ -209,11 +210,19 @@ export class Editors extends Context.Service<
           const editor = open(day);
           // The entry may be finished before the images are stored.
           const state = SubscriptionRef.getUnsafe(editor.state);
+          const isClosed = state._tag !== "Open" || modeOf(state) === "closed";
           const id = state._tag === "Open" ? state.composer : null;
           const target: Region =
             region._tag === "Composer" && id !== null ? { _tag: "Entry", id } : region;
           add(
             Effect.gen(function* () {
+              if (isClosed) {
+                const error = { _tag: "DayClosed" } as const;
+                for (const { name } of files) {
+                  yield* notices.send({ _tag: "ImageNotAdded", name, error });
+                }
+                return;
+              }
               const added = (yield* Effect.forEach(files, addImage)).flat();
               if (added.length === 0) return;
               yield* editor.send({ _tag: "ImagesAdded", region: target, place, images: added });

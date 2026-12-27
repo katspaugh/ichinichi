@@ -239,12 +239,16 @@ function Entries({
 }
 
 /** Text that is only shown. Goes through the same cleaning as text that is edited. */
-function ReadOnlyText({ blocks }: { readonly blocks: Blocks }) {
+function ReadOnlyText({ day, blocks }: { readonly day: Day; readonly blocks: Blocks }) {
   const value = useMemo(() => ({ blocks, seen: 0 }), [blocks]);
-  const { watchImage } = useService(Editors);
+  const { addImages, watchImage } = useService(Editors);
   const [connect] = useConnection(
     (element: HTMLDivElement) =>
-      connectRegion(element, () => undefined, { watch: watchImage, onFiles: () => undefined }),
+      connectRegion(element, () => undefined, {
+        watch: watchImage,
+        // Says that the day is closed.
+        onFiles: (files) => addImages(day, { _tag: "Note" }, null, files),
+      }),
     value,
   );
   return (
@@ -252,7 +256,7 @@ function ReadOnlyText({ blocks }: { readonly blocks: Blocks }) {
   );
 }
 
-function ClosedDay({ text }: { readonly text: Blocks }) {
+function ClosedDay({ day, text }: { readonly day: Day; readonly text: Blocks }) {
   const entries = entriesOf(text);
   if (entries.length === 0) return <div className={list.emptyState}>Nothing written on this day.</div>;
   return (
@@ -260,7 +264,7 @@ function ClosedDay({ text }: { readonly text: Blocks }) {
       {entries.reverse().map(({ id, label, blocks }) => (
         <div key={id} className={card.card}>
           {label && <div className={card.timestamp}>{label}</div>}
-          <ReadOnlyText blocks={blocks} />
+          <ReadOnlyText day={day} blocks={blocks} />
         </div>
       ))}
     </div>
@@ -302,21 +306,27 @@ export interface DayParts {
 }
 
 export function DayEditor({ day, header, extras }: DayParts & { readonly day: Day }) {
-  const [state, send] = useActor(useService(Editors).open(day));
+  const editors = useService(Editors);
+  const [state, send] = useActor(editors.open(day));
   const [{ today }, navigate] = useActor(useService(Navigation));
   useVisit(
     () => send({ _tag: "Entered" }),
     () => send({ _tag: "Left" }),
   );
 
-  // A file that misses the text would replace the app in this tab.
-  const refuseFiles = (event: DragEvent) => {
-    if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
-  };
-  useWindowEvent("dragover", refuseFiles);
-  useWindowEvent("drop", refuseFiles);
-
   const mode = state._tag === "Open" ? modeOf(state) : null;
+  // A file that misses the text would replace the app in this tab.
+  useWindowEvent("dragover", (event) => {
+    if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
+  });
+  useWindowEvent("drop", (event) => {
+    const files = [...(event.dataTransfer?.files ?? [])];
+    if (event.defaultPrevented || files.length === 0) return;
+    event.preventDefault();
+    const region: Region =
+      mode === "entries" ? { _tag: "Composer", rule: ruleFor(new Date()) } : { _tag: "Note" };
+    editors.addImages(day, region, null, files);
+  });
   const moon = moonOn(dateOf(day));
   return (
     <div
@@ -367,7 +377,7 @@ export function DayEditor({ day, header, extras }: DayParts & { readonly day: Da
       )}
       {state._tag === "Open" && mode === "closed" && (
         <>
-          <ClosedDay text={state.text} />
+          <ClosedDay day={day} text={state.text} />
           {extras(state.base, null)}
         </>
       )}

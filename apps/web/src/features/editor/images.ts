@@ -1,6 +1,6 @@
 import { BlobId, BlobStore, JournalCrypto, type StoreError } from "@ichinichi/contracts";
 import { Context, Effect, Layer, Stream, SubscriptionRef } from "effect";
-import { readPicture, safeType, type UnreadableImage } from "../../platform/pictures";
+import { readPicture, showable, type UnreadableImage } from "../../platform/pictures";
 import { RemoteImages, type FetchImage } from "../../platform/remoteImages";
 import { wakes } from "../../platform/wake";
 
@@ -52,8 +52,7 @@ export class Images extends Context.Service<
           const bytes = yield* crypto.openBlob(id, envelope);
           // Without space for it, the image can still be shown this once.
           if (!known) yield* Effect.ignore(blobs.put(id, envelope, true));
-          const blob = new Blob([Uint8Array.from(bytes)], { type: safeType(type) });
-          return { _tag: "Picture", blob } as const;
+          return { _tag: "Picture", blob: yield* showable(bytes, type) } as const;
         }).pipe(Effect.orElseSucceed((): Shown => ({ _tag: "Failed" })));
 
       return Images.of({

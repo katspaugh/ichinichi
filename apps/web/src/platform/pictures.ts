@@ -20,11 +20,6 @@ const portable: ReadonlySet<string> = new Set([
   "image/avif",
 ]);
 
-/**
- * The type to give a stored image. A note may claim anything, and a page or an SVG
- * would run with the rights of the app if the user opened it in a tab of its own.
- */
-export const safeType = (type: string) => (portable.has(type) ? type : "application/octet-stream");
 
 const MOST_BYTES = 2 * 1024 * 1024;
 const LONGEST_SIDE = 3000;
@@ -104,3 +99,19 @@ export const readPicture = (file: Blob): Effect.Effect<Picture, UnreadableImage>
       return yield* attempt(() => convert(image, width, height));
     }),
   );
+
+/**
+ * A stored image, ready to be shown. A note may claim any type, and a page or an SVG
+ * would run with the rights of the app if the user opened it in a tab of its own. So
+ * other formats are converted, and what cannot be converted gets a type without meaning.
+ */
+export const showable = (bytes: Uint8Array, type: string): Effect.Effect<Blob> => {
+  const blob = (content: Uint8Array, as: string) => new Blob([Uint8Array.from(content)], { type: as });
+  if (portable.has(type)) return Effect.succeed(blob(bytes, type));
+  const unknown = blob(bytes, "application/octet-stream");
+  if (!type.startsWith("image/")) return Effect.succeed(unknown);
+  return readPicture(blob(bytes, type)).pipe(
+    Effect.map((picture) => blob(picture.bytes, picture.type)),
+    Effect.orElseSucceed(() => unknown),
+  );
+};
