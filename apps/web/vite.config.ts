@@ -29,9 +29,13 @@ const plainStyleLinks: Plugin = {
   },
 };
 
-/** The headers that the host sends for every page, so that the built app is tested with them. */
+/**
+ * The headers that the host sends for every page, so that the built app is tested with
+ * them. Without the switch to https, which WebKit also makes on this computer.
+ */
 const headers = Object.fromEntries(
   readFileSync(new URL("public/_headers", import.meta.url), "utf8")
+    .replace("; upgrade-insecure-requests", "")
     .split(/^\/\*\n/m)[1]
     .split(/\n(?!\s)/)[0]
     .split("\n")
