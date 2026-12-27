@@ -40,6 +40,8 @@ export default defineConfig({
       name: "webkit",
       // It takes two to four times as long as the others.
       timeout: 40_000,
+      // It sometimes fails to open a page, with "WebKit encountered an internal error".
+      retries: process.env.CI ? 1 : 0,
       use: {
         ...devices["Desktop Safari"],
         // Behind a service worker, requests go past the answers of the tests, and would
