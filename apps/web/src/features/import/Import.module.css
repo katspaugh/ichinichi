@@ -1,0 +1,121 @@
+/* As the other sections of the settings. */
+.settings {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.settingsLabel {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.settings .settingsButton {
+  height: 40px;
+  border-radius: 10px;
+  background-color: var(--color-surface);
+  font-size: 14px;
+}
+
+.title {
+  margin: 0 0 var(--spacing-sm);
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-semibold);
+}
+
+.text {
+  margin: 0 0 var(--spacing-lg);
+  color: var(--color-text-muted);
+}
+
+.problem {
+  margin: 0 0 var(--spacing-md);
+  color: var(--color-sync-error);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--spacing-sm);
+  margin: 0 0 var(--spacing-lg);
+  padding: var(--spacing-md);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.formTitle {
+  margin: 0;
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-semibold);
+}
+
+.formText {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  width: 100%;
+  font-size: var(--font-size-sm);
+}
+
+.choice {
+  display: flex;
+  align-items: baseline;
+  gap: var(--spacing-sm);
+  font-size: var(--font-size-sm);
+}
+
+.field input {
+  width: 100%;
+  padding: var(--spacing-sm);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background-color: var(--color-control);
+  color: var(--color-text);
+  /* Smaller text makes iPhones zoom in. */
+  font-size: 16px;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--spacing-sm);
+}
+
+.progress {
+  width: 100%;
+  margin-bottom: var(--spacing-md);
+}
+
+.list {
+  max-height: 40vh;
+  margin: 0 0 var(--spacing-lg);
+  padding-left: var(--spacing-lg);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  font-size: var(--font-size-sm);
+}
+
+.list li {
+  margin-bottom: var(--spacing-sm);
+}
+
+.leftOut {
+  margin: var(--spacing-xs) 0 0;
+  padding: var(--spacing-sm);
+  border-radius: var(--radius);
+  background-color: var(--color-control);
+  font: inherit;
+  white-space: pre-wrap;
+  user-select: text;
+}
