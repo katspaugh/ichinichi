@@ -262,6 +262,24 @@ it("stops listening when it is disconnected", () => {
   expect(listener).not.toHaveBeenCalled();
 });
 
+it("takes no marks away elsewhere if the browser has replaced the line that became code", () => {
+  const original = document.execCommand;
+  const commands: string[] = [];
+  document.execCommand = vi.fn((command: string, _: boolean, html: string) => {
+    commands.push(command);
+    // The old line, with its code, is no longer in the note.
+    element.innerHTML = p(html);
+    return true;
+  });
+  region.show({ blocks: [p("<code>a</code>")], seen: 0 });
+  getSelection()?.selectAllChildren(element.querySelector("code") as Element);
+  const keys = { key: "m", shiftKey: true, ctrlKey: true, bubbles: true, cancelable: true };
+  element.dispatchEvent(new KeyboardEvent("keydown", keys));
+  document.execCommand = original;
+  expect(commands).toEqual(["insertHTML"]);
+  expect(element.innerHTML).toBe(p("a"));
+});
+
 describe("images", () => {
   // Not in the order in which the page would write it, as in notes from elsewhere.
   const image = `<div><img alt="a" data-image-id="i" width="40" height="30" class="old"></div>`;

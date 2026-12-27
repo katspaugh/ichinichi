@@ -6,11 +6,25 @@ import { wakes } from "../../platform/wake";
 
 /** What to show in the place of an image. */
 export type Shown =
-  /** `notKept`: why it is not on this device now, although it was fetched. */
+  /** `notKept`: why it could not be stored on this device when it was fetched. */
   | { readonly _tag: "Picture"; readonly blob: Blob; readonly notKept: StoreError | null }
   /** Not on this device, and at the moment there is no way to get it. */
   | { readonly _tag: "Missing" }
   | { readonly _tag: "Failed" };
+
+interface Found {
+  readonly shown: Shown;
+  /** Stores what was fetched, if that has failed. */
+  readonly keep: Effect.Effect<void, StoreError> | null;
+}
+
+/** Tries again whenever the app wakes, until it works. Emits nothing. */
+const keepLater = (keep: Effect.Effect<void, StoreError>) =>
+  wakes.pipe(
+    Stream.mapEffect(() => Effect.isSuccess(keep)),
+    Stream.takeUntil((isKept) => isKept),
+    Stream.drain,
+  );
 
 /** The images in notes. They are sealed, and lie beside the notes. */
 export class Images extends Context.Service<
@@ -19,8 +33,8 @@ export class Images extends Context.Service<
     /** Stores a file. Returns the block that shows it in a note. */
     readonly add: (file: File) => Effect.Effect<string, UnreadableImage | StoreError>;
     /**
-     * An image, fetched if necessary. While it is missing, or cannot be kept on this
-     * device, it is looked for again.
+     * An image, fetched if necessary. While it is missing, it is looked for again. Once
+     * it is shown it stays, and only storing it is tried again.
      */
     readonly watch: (id: BlobId, type: string) => Stream.Stream<Shown>;
   }
@@ -47,22 +61,26 @@ export class Images extends Context.Service<
         return line.outerHTML;
       });
 
+      const missing: Found = { shown: { _tag: "Missing" }, keep: null };
+      const failed: Found = { shown: { _tag: "Failed" }, keep: null };
       const find = (id: BlobId, type: string, fetch: FetchImage | null) =>
         Effect.gen(function* () {
           const known = yield* blobs.get(id);
           const envelope =
             known ?? (yield* Effect.orElseSucceed(fetch?.(id) ?? Effect.succeed(null), () => null));
-          if (!envelope) return { _tag: "Missing" } as const;
+          if (!envelope) return missing;
           const bytes = yield* crypto.openBlob(id, envelope);
+          const keep = blobs.put(id, envelope, true);
           // Without space for it, the image can still be shown this once.
           const notKept = known
             ? null
-            : yield* blobs.put(id, envelope, true).pipe(
+            : yield* keep.pipe(
                 Effect.as(null),
                 Effect.catch((error) => Effect.succeed(error)),
               );
-          return { _tag: "Picture", blob: yield* showable(bytes, type), notKept } as const;
-        }).pipe(Effect.orElseSucceed((): Shown => ({ _tag: "Failed" })));
+          const blob = yield* showable(bytes, type);
+          return { shown: { _tag: "Picture", blob, notKept }, keep: notKept && keep } satisfies Found;
+        }).pipe(Effect.orElseSucceed(() => failed));
 
       return Images.of({
         add,
@@ -73,8 +91,11 @@ export class Images extends Context.Service<
                 Stream.mapEffect(() => find(id, type, fetch)),
               ),
             ),
-            Stream.takeUntil((shown) => shown._tag === "Picture" && shown.notKept === null),
-            Stream.changesWith((a, b) => a._tag === b._tag),
+            Stream.takeUntil(({ shown }) => shown._tag === "Picture"),
+            Stream.changesWith((a, b) => a.shown._tag === b.shown._tag),
+            Stream.flatMap(({ shown, keep }) =>
+              keep ? Stream.concat(Stream.make(shown), keepLater(keep)) : Stream.make(shown),
+            ),
           ),
       });
     }),

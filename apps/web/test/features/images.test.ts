@@ -1,6 +1,6 @@
 import { BlobId, BlobStore, JournalCrypto, Offline, StoreFull, type Envelope } from "@ichinichi/contracts";
 import { FakeCrypto, MemoryBlobStore, runTest } from "@ichinichi/testing";
-import { Deferred, Effect, Layer, Stream, type Scope } from "effect";
+import { Deferred, Effect, Layer, Stream, SubscriptionRef, type Scope } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Images, type Shown } from "../../src/features/editor/images";
 import { RemoteImages, type FetchImage } from "../../src/platform/remoteImages";
@@ -148,16 +148,23 @@ describe("showing an image", () => {
       Effect.gen(function* () {
         const store = yield* BlobStore;
         const envelope = yield* seal;
-        yield* (yield* RemoteImages).provideWhileOpen(() => Effect.succeed(envelope));
+        const { fetch } = yield* RemoteImages;
+        let asked = 0;
+        yield* SubscriptionRef.set(fetch, () => Effect.sync(() => (asked++, envelope)));
         isFull = true;
         const seen = yield* watching(1, Effect.void);
         expect(seen).toMatchObject([{ _tag: "Picture", notKept: { _tag: "StoreFull" } }]);
+        // It stays on the screen, also without a connection.
+        yield* SubscriptionRef.set(fetch, null);
+        wake();
+        yield* Effect.sleep(30);
+        expect(tags(seen)).toEqual(["Picture"]);
         expect(yield* store.get(id)).toBeNull();
         isFull = false;
         wake();
         while (!(yield* store.get(id))) yield* Effect.sleep(5);
-        // It is on the screen already.
-        expect(seen).toHaveLength(1);
+        expect(tags(seen)).toEqual(["Picture"]);
+        expect(asked).toBe(1);
       }),
     ));
 });
