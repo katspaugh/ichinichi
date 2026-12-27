@@ -47,6 +47,9 @@ database `sealed-journal/local`, but are no longer shown.
 - Today's weather, saved once with the note, with settings for place and unit.
 - Search over all notes and by section type (Cmd/Ctrl+K), and pinned habits with streaks
   and dots in the calendar. The list of habits is stored encrypted.
+- Copying the notes of the current app that are stored in the same browser: settings,
+  "Copy notes from the old app". It only reads the old data, can be repeated without
+  adding anything twice, and lists what it could not read.
 - Export of notes and images as Markdown. It lists what it could not read.
 - Several tabs at once, use without a connection, and an offer to update.
 
@@ -58,7 +61,6 @@ database `sealed-journal/local`, but are no longer shown.
 | Activity tags | being written |
 | Section headers, links | reviewed, findings are being fixed |
 | Images, Restore, phone gestures | next |
-| Import of existing notes | the import itself is merged and tested, its screen is being written |
 
 ## Known gaps
 
@@ -83,6 +85,9 @@ Privacy:
 
 Elsewhere:
 
+- The import finds notes only at the web address where they were written, so on
+  `127.0.0.1` it finds none of yours. Copying from the old account on the server is
+  switched off unless a build names that server, and was only tried against a stand-in.
 - Served from the web address of the current app, the new app replaces the exact location
   that the current app stored with one rounded to about 10 km. Notes are not touched.
 - If a damaged row held an edit that was not synced, only the log says so.

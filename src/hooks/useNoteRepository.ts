@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
+import { combineLatest } from "rxjs";
 import type { RepositoryError } from "../domain/errors";
 import type { NoteRepository } from "../storage/noteRepository";
 import type { ImageRepository } from "../storage/imageRepository";
@@ -18,6 +19,7 @@ import type { Note, SavedWeather } from "../types";
 import { useAutoTagIndex } from "./useAutoTagIndex";
 import type { AutoTagStatus } from "../types/autoTags";
 import type { NoteSections } from "../utils/habits";
+import { mergeNotes } from "../utils/mergeNotes";
 import { reportError, onError } from "../utils/errorReporter";
 import { isContentEmpty } from "../utils/sanitize";
 
@@ -40,7 +42,8 @@ export interface UseNoteRepositoryReturn {
   pendingOps: { notes: number; images: number; total: number };
   canSync: boolean;
   content: string;
-  setContent: (content: string) => void;
+  /** `base` is the text the edit started from. */
+  setContent: (content: string, base: string) => void;
   hasEdits: boolean;
   isSaving: boolean;
   hasNote: (date: string) => boolean;
@@ -120,7 +123,9 @@ export type NoteRepoAction =
   | { type: "NOTE_DATES_CHANGED"; dates: Set<string>; sections: NoteSections }
   | { type: "CONTENT_EDITED"; content: string }
   | { type: "SAVE_STARTED" }
-  | { type: "SAVE_COMPLETED"; error?: RepositoryError | null }
+  | { type: "SAVE_FAILED"; error: RepositoryError }
+  /** `stored` also has the changes that came from another device meanwhile. */
+  | { type: "SAVE_COMPLETED"; date: string; content: string; stored: string }
   | { type: "WEATHER_CHANGED"; weather: SavedWeather | null };
 
 const initialState: NoteRepoState = {
@@ -252,7 +257,7 @@ export function noteRepoReducer(
       return {
         ...state,
         syncStatus: action.status,
-        syncError: action.error ?? state.syncError,
+        syncError: action.status === SyncStatus.Error ? (action.error ?? state.syncError) : null,
       };
 
     case "NOTE_DOC_CHANGED": {
@@ -293,13 +298,14 @@ export function noteRepoReducer(
     case "SAVE_STARTED":
       return { ...state, isSaving: true };
 
-    case "SAVE_COMPLETED":
-      return {
-        ...state,
-        isSaving: false,
-        hasEdits: action.error ? state.hasEdits : false,
-        noteError: action.error ?? null,
-      };
+    case "SAVE_FAILED":
+      return { ...state, isSaving: false, noteError: action.error };
+
+    case "SAVE_COMPLETED": {
+      const next = { ...state, isSaving: false, noteError: null };
+      const hasNewerEdits = action.date !== state.date || action.content !== state.localContent;
+      return hasNewerEdits ? next : { ...next, hasEdits: false, localContent: action.stored };
+    }
 
     case "WEATHER_CHANGED":
       return { ...state, weather: action.weather };
@@ -317,6 +323,8 @@ export function noteRepoReducer(
 // broken migration ran.
 const LEGACY_MIGRATED_KEY = "ichinichi_legacy_migrated_v2";
 const SAVE_DEBOUNCE_MS = 500;
+const UNSENT_NOTES_MESSAGE =
+  "Some notes are only on this device. The cloud has other versions of them that can't be decrypted here.";
 
 export function useNoteRepository({
   mode,
@@ -334,8 +342,9 @@ export function useNoteRepository({
   // Mutable refs kept in sync without an effect — written in callbacks/effects only
   const keyringRef = useRef(keyring);
   keyringRef.current = keyring;
-  const localContentRef = useRef(state.localContent);
-  localContentRef.current = state.localContent;
+  const repositoryRef = useRef<NoteRepository | null>(null);
+  const shownRef = useRef({ date: state.date, content: state.localContent });
+  shownRef.current = { date: state.date, content: state.localContent };
   // Weather set before the day's first save, when there is no note to hold it
   const weatherRef = useRef<{ date: string; weather: SavedWeather | null } | null>(null);
   const weatherFor = useCallback(
@@ -344,7 +353,7 @@ export function useNoteRepository({
     [],
   );
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pendingSaveRef = useRef<{ date: string; content: string } | null>(null);
+  const pendingSaveRef = useRef<{ date: string; content: string; base: string } | null>(null);
   const prevDateRef = useRef(date);
 
   // --- Effect 1: Forward prop changes into reducer + flush on date change ---
@@ -352,13 +361,13 @@ export function useNoteRepository({
     // Flush pending save when date changes
     if (date !== prevDateRef.current) {
       if (pendingSaveRef.current && repository) {
-        const { date: saveDate, content: saveContent } = pendingSaveRef.current;
+        const { date: saveDate, content: saveContent, base } = pendingSaveRef.current;
         pendingSaveRef.current = null;
         if (saveTimerRef.current) {
           clearTimeout(saveTimerRef.current);
           saveTimerRef.current = null;
         }
-        void repository.save(saveDate, saveContent, weatherFor(saveDate));
+        void repository.save(saveDate, saveContent, weatherFor(saveDate), base);
       }
       prevDateRef.current = date;
     }
@@ -435,11 +444,16 @@ export function useNoteRepository({
     // Track last emitted status to avoid redundant dispatches that cause re-renders
     let lastStatus: SyncStatus | null = null;
 
-    subs.push(handle.notes.active$.subscribe((active) => {
-      const next = active ? SyncStatus.Syncing : SyncStatus.Synced;
+    subs.push(combineLatest([handle.notes.active$, handle.unsentCount$]).subscribe(([active, unsentCount]) => {
+      const finished = unsentCount > 0 ? SyncStatus.Error : SyncStatus.Synced;
+      const next = active ? SyncStatus.Syncing : finished;
       if (next !== lastStatus) {
         lastStatus = next;
-        dispatch({ type: "SYNC_STATUS", status: next });
+        dispatch({
+          type: "SYNC_STATUS",
+          status: next,
+          error: next === SyncStatus.Error ? UNSENT_NOTES_MESSAGE : undefined,
+        });
       }
     }));
 
@@ -648,11 +662,17 @@ export function useNoteRepository({
     [state.db, mode, activeKeyId, userId, supabase, e2eeFactory],
   );
 
+  repositoryRef.current = repository;
+
   // --- Callbacks ---
   const setContent = useCallback(
-    (newContent: string) => {
+    (editedContent: string, editBase: string) => {
+      const shown = shownRef.current.date === date ? shownRef.current.content : editBase;
+      // An editor can lag behind if another device changed the note meanwhile
+      const newContent =
+        editBase === shown ? editedContent : mergeNotes(editBase, editedContent, shown);
       dispatch({ type: "CONTENT_EDITED", content: newContent });
-      localContentRef.current = newContent;
+      shownRef.current = { date, content: newContent };
 
       if (!date || !repository) return;
 
@@ -660,7 +680,8 @@ export function useNoteRepository({
         clearTimeout(saveTimerRef.current);
       }
 
-      pendingSaveRef.current = { date, content: newContent };
+      const base = pendingSaveRef.current?.base ?? shown;
+      pendingSaveRef.current = { date, content: newContent, base };
 
       saveTimerRef.current = setTimeout(() => {
         saveTimerRef.current = null;
@@ -669,11 +690,19 @@ export function useNoteRepository({
         pendingSaveRef.current = null;
 
         dispatch({ type: "SAVE_STARTED" });
-        void repository.save(pending.date, pending.content, weatherFor(pending.date)).then((result) => {
-          dispatch({
-            type: "SAVE_COMPLETED",
-            error: result.ok ? null : result.error,
-          });
+        const { date, content, base } = pending;
+        void repository.save(date, content, weatherFor(date), base).then((result) => {
+          if (result.ok) {
+            dispatch({ type: "SAVE_COMPLETED", date, content, stored: result.value });
+            return;
+          }
+          // Save this text with the next edit, or when the day is closed. `base`
+          // must stay: the text since then was never stored.
+          const next = pendingSaveRef.current ?? pending;
+          if (next.date === date && repositoryRef.current === repository) {
+            pendingSaveRef.current = { ...next, base };
+          }
+          dispatch({ type: "SAVE_FAILED", error: result.error });
         });
       }, SAVE_DEBOUNCE_MS);
     },
@@ -690,7 +719,7 @@ export function useNoteRepository({
       const pending = pendingSaveRef.current;
       if (pending && repository) {
         pendingSaveRef.current = null;
-        void repository.save(pending.date, pending.content, weatherFor(pending.date));
+        void repository.save(pending.date, pending.content, weatherFor(pending.date), pending.base);
       }
     };
   }, [repository, weatherFor]);

@@ -135,8 +135,9 @@ Every new `catch` block in storage or domain code must call `reportError(context
 
 - RxDB replication with custom Supabase handlers: `src/storage/rxdb/replication.ts`
 - Pull by `(_modified, date)` checkpoint; realtime events in between
-- Push guarded by the last seen `updated_at`. On conflict the server version wins and the local change is dropped, even if it is newer
+- Push guarded by the last seen `updated_at`. On conflict `conflictHandler.ts` keeps the text of both versions (`src/utils/mergeNotes.ts`)
 - Undecryptable rows are skipped, never written as empty notes
+- If the server's version cannot be decrypted, the local note is kept, listed in `src/storage/unsentNotes.ts` and shown as a sync error. Both versions are merged once the key arrives
 
 ## Editor & Images
 

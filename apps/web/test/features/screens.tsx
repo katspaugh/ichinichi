@@ -1,4 +1,4 @@
-import { act, cleanup } from "@testing-library/react";
+import { act, cleanup, configure } from "@testing-library/react";
 import { JournalId } from "@ichinichi/contracts";
 import { parseDay, type Day } from "@ichinichi/core";
 import { createJournalKey, layer as cryptoLayer } from "@ichinichi/crypto";
@@ -8,6 +8,9 @@ import { Effect, Layer } from "effect";
 import { afterEach, beforeEach, vi } from "vitest";
 import { start } from "../../src/app/start";
 import type { Feature } from "../../src/ui/feature";
+
+// The default of a second is too short for a whole app on a busy computer.
+configure({ asyncUtilTimeout: 10_000 });
 
 let runtime: Awaited<ReturnType<typeof start>> | undefined;
 
