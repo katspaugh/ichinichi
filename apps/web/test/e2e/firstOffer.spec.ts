@@ -69,6 +69,7 @@ function watchReader(page: Page): () => Promise<boolean> {
   };
 }
 
+test.use({ offersOldNotes: true });
 // These tests load the page again at once. WebKit calls a forecast that this cuts off an error.
 test.beforeEach(({ page }) =>
   page.addInitScript(() => localStorage.setItem("dailynote_show_weather_v1", "false")),

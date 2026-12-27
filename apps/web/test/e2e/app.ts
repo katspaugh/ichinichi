@@ -52,14 +52,21 @@ export const stayLocal = async (context: BrowserContext, onEscape: (address: str
   ]);
 };
 
-/** A page whose clock runs from NOW, where the introduction was already seen. */
-export const test = base.extend({
-  page: async ({ page }, provide) => {
+/**
+ * A page whose clock runs from NOW, where the introduction was already seen. Unless a test
+ * sets `offersOldNotes`, the offer to copy old notes was answered there too.
+ */
+export const test = base.extend<{ offersOldNotes: boolean }>({
+  offersOldNotes: [false, { option: true }],
+  page: async ({ page, offersOldNotes }, provide) => {
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(String(error)));
     await stayLocal(page.context(), (address) => errors.push(`A request to ${address}`));
     await page.clock.install({ time: NOW });
     await page.addInitScript(() => localStorage.setItem("dailynote_intro_seen_v1", "1"));
+    if (!offersOldNotes) {
+      await page.addInitScript(() => localStorage.setItem("ichinichi_import_settled_v1", "1"));
+    }
     await provide(page);
     if (errors.length) throw new Error(`Errors on the page:\n${errors.join("\n")}`);
   },
