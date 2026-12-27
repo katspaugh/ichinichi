@@ -1,77 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAppDatabase, type AppDatabase } from "../../storage/rxdb/database";
 import {
   createNotesPullHandler,
   createPullModifier,
   startReplication,
   type ReplicationCrypto,
-  type SupabaseNoteRow,
 } from "../../storage/rxdb/replication";
-
-type Row = SupabaseNoteRow;
-
-/** In-memory stand-in for the parts of the Supabase client replication uses. */
-function fakeSupabase(rows: Row[], requests = { count: 0 }) {
-  const from = () => {
-    requests.count++;
-    let result = [...rows].sort(
-      (a, b) => a._modified.localeCompare(b._modified) || a.date.localeCompare(b.date),
-    );
-    const keep = (test: (row: Row) => boolean) => {
-      result = result.filter(test);
-      return query;
-    };
-    const query = {
-      select: () => query,
-      order: () => query,
-      eq: (column: keyof Row, value: unknown) => keep((r) => r[column] === value),
-      in: (column: keyof Row, values: unknown[]) => keep((r) => values.includes(r[column])),
-      or: (expression: string) => {
-        const [, modified, date] = /^_modified\.gt\.(.+?),and\(.*date\.gt\.(.+)\)$/.exec(expression)!;
-        return keep((r) => r._modified > modified || (r._modified === modified && r.date > date));
-      },
-      limit: (count: number) => {
-        result = result.slice(0, count);
-        return query;
-      },
-      range: (first: number, last: number) => {
-        result = result.slice(first, last + 1);
-        return query;
-      },
-      then: (resolve: (value: { data: Row[]; error: null }) => void) =>
-        resolve({ data: result, error: null }),
-    };
-    return query;
-  };
-  const channel = { on: () => channel, subscribe: () => ({ unsubscribe: () => {} }) };
-  return { from, channel: () => channel } as unknown as SupabaseClient;
-}
-
-function noteRow(day: number, keyId = "known", content = `note ${day}`): Row {
-  const date = `${String(day).padStart(2, "0")}-01-2024`;
-  const time = new Date(Date.UTC(2024, 0, day)).toISOString();
-  return {
-    date,
-    key_id: keyId,
-    ciphertext: btoa(content),
-    nonce: "n",
-    updated_at: time,
-    _modified: time,
-    _deleted: false,
-  };
-}
-
-/** Decrypts only rows whose key is in `keys`, as a device keyring does. */
-function cryptoWith(...keys: string[]): ReplicationCrypto {
-  return {
-    encrypt: async () => ({ ok: false, error: { type: "EncryptFailed", message: "unused" } }),
-    decrypt: async (record) =>
-      keys.includes(record.keyId ?? "")
-        ? { ok: true, value: { content: atob(record.ciphertext), weather: null } }
-        : { ok: false, error: { type: "KeyMissing", message: "no key" } },
-  } as ReplicationCrypto;
-}
+import { createUnsentNotes } from "../../storage/unsentNotes";
+import { cryptoWith, fakeSupabase, noteRow, type Row } from "../helpers/fakeSupabase";
 
 describe("notes skipped because their key was missing", () => {
   let db: AppDatabase;
@@ -127,6 +63,7 @@ describe("createNotesPullHandler paging", () => {
       fakeSupabase(rows),
       createPullModifier(cryptoWith("known")),
       async () => new Map(),
+      createUnsentNotes("user-1"),
     );
     const result = await handler(undefined, 2);
     expect(result.documents.map((d) => d.date)).toEqual(["03-01-2024"]);
@@ -139,6 +76,7 @@ describe("createNotesPullHandler paging", () => {
       fakeSupabase([noteRow(1), noteRow(2, "late")], requests),
       createPullModifier({ ...cryptoWith(), decrypt: (record) => cryptoWith(...keys).decrypt(record) }),
       async () => new Map(),
+      createUnsentNotes("user-1"),
     );
     const first = await handler(undefined, 100);
     expect(first.documents.map((d) => d.date)).toEqual(["01-01-2024"]);
@@ -164,6 +102,7 @@ describe("createNotesPullHandler paging", () => {
       fakeSupabase([noteRow(1, "late")]),
       createPullModifier({ ...cryptoWith(), decrypt: (record) => cryptoWith(...keys).decrypt(record) }),
       async () => local,
+      createUnsentNotes("user-1"),
     );
     const first = await handler(undefined, 100);
 
@@ -178,6 +117,7 @@ describe("createNotesPullHandler paging", () => {
       fakeSupabase(rows),
       createPullModifier(cryptoWith("known")),
       async () => new Map([["01-01-2024", "2024-02-01T00:00:00.000Z"]]),
+      createUnsentNotes("user-1"),
     );
     const upToDate = { id: "01-01-2024", modified: rows[0]._modified };
     const result = await handler(upToDate, 100);

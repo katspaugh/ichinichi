@@ -137,6 +137,7 @@ Every new `catch` block in storage or domain code must call `reportError(context
 - Pull by `(_modified, date)` checkpoint; realtime events in between
 - Push guarded by the last seen `updated_at`. On conflict the server version wins and the local change is dropped, even if it is newer
 - Undecryptable rows are skipped, never written as empty notes
+- If the server's version cannot be decrypted, the local note is kept, listed in `src/storage/unsentNotes.ts` and shown as a sync error. This stays so after the key arrives; the versions are not merged
 
 ## Editor & Images
 

@@ -4,6 +4,7 @@ import {
   createPullModifier,
   createNotesPullHandler,
 } from "../../storage/rxdb/replication";
+import { createUnsentNotes } from "../../storage/unsentNotes";
 import type {
   ReplicationCrypto,
   SupabaseNoteRow,
@@ -256,6 +257,7 @@ describe("createNotesPullHandler", () => {
       fakeSupabase(rows),
       pull as (row: SupabaseNoteRow) => Promise<NoteDocType>,
       async () => new Map(),
+      createUnsentNotes("user-1"),
     );
     const result = await handler(undefined, 100);
 
