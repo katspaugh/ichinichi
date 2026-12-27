@@ -95,6 +95,9 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
 - [x] **Differs:** Escape leaves an entry and keeps its text. Today it leaves the text
       on screen but does not save it.
 - [x] Deleted notes with a Restore button.
+- [x] **Differs:** clearing a note deletes it, and the day stays open for writing. Restore
+      brings back what was stored last: all of a note that was cleared at once, but only
+      the last letter of one that was deleted letter by letter.
 
 ## Editor
 

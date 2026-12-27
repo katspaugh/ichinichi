@@ -37,11 +37,7 @@ for (const [name, day] of [
   ["today", TODAY],
   ["an older day", YESTERDAY],
 ] as const) {
-  // Known failure: `rebased` in the editor's machine merges the empty line that is left on
-  // the screen with the restored text, so the note gets an empty line at its top.
-  test.fixme(`a note that was just cleared comes back exactly as it was: ${name}`, async ({
-    page,
-  }) => {
+  test(`a note that was just cleared comes back exactly as it was: ${name}`, async ({ page }) => {
     await open(page, `/?date=${day}`);
     const blocks = [div("dear diary"), div("a long day")];
     await page.evaluate(([on, text]) => window.harness.write(on, { blocks: text }), [

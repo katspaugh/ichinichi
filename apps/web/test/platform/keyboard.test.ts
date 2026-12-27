@@ -11,6 +11,7 @@ const inset = () => document.documentElement.style.getPropertyValue("--keyboard-
 class Viewport extends EventTarget {
   height = 800;
   offsetTop = 0;
+  scale = 1;
   change(type: "resize" | "scroll", to: { readonly height?: number; readonly offsetTop?: number }) {
     Object.assign(this, to);
     this.dispatchEvent(new Event(type));
@@ -62,6 +63,21 @@ it("puts the app back when the page itself is scrolled", async () => {
   window.dispatchEvent(new Event("scroll"));
   expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
   expect(scrollY).toBe(0);
+});
+
+it("does nothing while the page is zoomed, which also makes the visible part smaller", async () => {
+  const viewport = new Viewport();
+  await start(viewport);
+  viewport.scale = 2;
+  viewport.change("resize", { height: 400 });
+  viewport.change("scroll", { offsetTop: 120 });
+  window.dispatchEvent(new Event("scroll"));
+  expect(inset()).toBe("0px");
+  expect(window.scrollTo).not.toHaveBeenCalled();
+  // Phones do not always come back to exactly 1.
+  viewport.scale = 1.001;
+  viewport.change("resize", { height: 500, offsetTop: 0 });
+  expect(inset()).toBe("300px");
 });
 
 it("stops with the app, and does nothing without a visual viewport", async () => {

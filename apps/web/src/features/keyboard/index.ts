@@ -18,12 +18,16 @@ const layer = Layer.effectDiscard(
     const viewport = window.visualViewport;
     if (!viewport) return;
     const { style } = document.documentElement;
+    // Zooming in also shows less of the page, but there the user wants to move it.
+    const isZoomed = () => Math.abs(viewport.scale - 1) > 0.01;
     const stay = () => {
+      if (isZoomed()) return;
       if (window.scrollX > 0 || window.scrollY > 0 || viewport.offsetTop > 0) {
         window.scrollTo(0, 0);
       }
     };
     const follow = () => {
+      if (isZoomed()) return;
       const covered = window.innerHeight - viewport.height - viewport.offsetTop;
       style.setProperty(INSET, `${Math.max(0, covered)}px`);
       stay();
