@@ -3,7 +3,7 @@ import { BlobId, BlobStore, JournalCrypto, RecordStore, StoreFull } from "@ichin
 import { dayFromDate, previousDay, type Day } from "@ichinichi/core";
 import { Journal, layer as journalLayer } from "@ichinichi/journal";
 import { FakeCrypto, MemoryBlobStore, MemoryRecordStore, runTest } from "@ichinichi/testing";
-import { Context, Deferred, Effect, Fiber, Layer, SubscriptionRef } from "effect";
+import { Context, Deferred, Effect, Fiber, Layer, Option, Stream, SubscriptionRef } from "effect";
 import { expect, it, vi } from "vitest";
 import { Editors } from "../../src/features/editor";
 import { Notices } from "../../src/features/notices";
@@ -27,6 +27,12 @@ let isFull = false;
 
 /** Machines take their events from a queue. */
 const settled = Effect.sleep(20);
+
+/** For what must happen, however busy the computer is. */
+const until = (isDone: () => boolean) =>
+  Effect.gen(function* () {
+    while (!isDone()) yield* Effect.sleep(5);
+  });
 
 /** An app whose storage for images waits for `put`. */
 const app = (put: Effect.Effect<void, StoreFull>) =>
@@ -191,12 +197,16 @@ it("shows the image again when a deleted note is restored", () =>
       const removed = yield* journal.removed(today);
       expect(removed).toEqual(before);
       yield* journal.write(today, { blocks: removed ?? [] }, null);
-      yield* settled;
-      expect(yield* SubscriptionRef.get(editor.state)).toMatchObject({ text: before });
+      const isShown = Stream.filter(
+        SubscriptionRef.changes(editor.state),
+        (state) => state._tag === "Open" && state.text.length === before.length,
+      );
+      const shown = yield* Stream.runHead(isShown);
+      expect(Option.getOrNull(shown)).toMatchObject({ text: before });
       const [id] = yield* blobs.listPending;
       const seen: string[] = [];
       const stop = editors.watchImage(id, "image/png", ({ _tag }) => void seen.push(_tag));
-      yield* settled;
+      yield* until(() => seen.length > 0);
       expect(seen).toEqual(["Picture"]);
       stop();
     }),
