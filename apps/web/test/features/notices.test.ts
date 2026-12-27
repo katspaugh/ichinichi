@@ -26,6 +26,14 @@ describe("notices", () => {
     ).toBe(latest);
   });
 
+  it("names every file that was not added, until dismissed", () => {
+    const failed = ["a", "b"].map(
+      (name) => ({ _tag: "ImageNotAdded", name, error: new StoreFull() }) as const,
+    );
+    expect(after(...failed).notAdded?.names).toEqual(["a", "b"]);
+    expect(after(...failed, { _tag: "Dismissed" }).notAdded).toBeNull();
+  });
+
   it("lists days that are not saved until they are, also when the rest is dismissed", () => {
     const error = new StoreFull();
     const failed = [

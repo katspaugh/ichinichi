@@ -4,7 +4,9 @@ import type { Blocks } from "./entries";
 import { FILLER, format } from "./format";
 import { sanitize } from "./html";
 import { linkAddresses, openLink } from "./links";
+import type { Place } from "./machine";
 import { match } from "./match";
+import { showPictures, type WatchImage } from "./pictures";
 import { beginSection, colourSections, renameSections } from "./sections";
 
 export interface RegionEdit {
@@ -24,7 +26,15 @@ export interface Region {
   readonly show: (value: RegionValue) => void;
   /** Adds to the end what the user would else have typed, and puts the caret there. */
   readonly append: (blocks: Blocks) => void;
+  /** The line with the caret, as a place for images. Null if the caret is elsewhere. */
+  readonly place: () => Place | null;
   readonly disconnect: () => void;
+}
+
+export interface Media {
+  readonly watch: WatchImage;
+  /** The user has pasted or dropped files. */
+  readonly onFiles: (files: ReadonlyArray<File>, place: Place | null) => void;
 }
 
 /** The stored form of a block on the page, valid while the page still shows `html`. */
@@ -175,7 +185,11 @@ const same = (a: Blocks, b: Blocks) => a.length === b.length && a.every((one, i)
  * page as the user types; the machine decides what the text is. A change from
  * elsewhere replaces only the blocks that differ, so the caret stays.
  */
-export function connectRegion(element: HTMLElement, onEdit: (edit: RegionEdit) => void): Region {
+export function connectRegion(
+  element: HTMLElement,
+  onEdit: (edit: RegionEdit) => void,
+  { watch, onFiles }: Media,
+): Region {
   let shown: Blocks = [];
   let latest: RegionValue = { blocks: [], seen: 0 };
   let sent = 0;
@@ -185,6 +199,23 @@ export function connectRegion(element: HTMLElement, onEdit: (edit: RegionEdit) =
 
   // Lets the style sheet show the placeholder.
   const markEmpty = () => element.toggleAttribute("data-empty", isBlank(shown));
+
+  /** A picture on the page is not an edit, so the block still stands for the stored one. */
+  const pictures = showPictures(element, watch, (image, make) => {
+    const node = [...element.children].find((child) => child.contains(image));
+    const origin = node && origins.get(node);
+    const isKnown = origin?.html === node?.outerHTML;
+    make();
+    if (node && origin && isKnown) origins.set(node, { ...origin, html: node.outerHTML });
+  });
+
+  const place = (): Place | null => {
+    const at = getSelection()?.focusNode;
+    if (!at || !element.contains(at)) return null;
+    wrapLooseText(element);
+    const index = [...element.children].findIndex((child) => child.contains(at));
+    return index < 0 ? null : { index, block: blockOf(element.children[index] as HTMLElement) };
+  };
 
   function update() {
     // Older than the page, or in the middle of a character: a later one will come.
@@ -202,10 +233,12 @@ export function connectRegion(element: HTMLElement, onEdit: (edit: RegionEdit) =
     shown = latest.blocks;
     markEmpty();
     colourSections(element);
+    pictures.update();
     caret?.();
   }
 
   const edited = () => {
+    pictures.update();
     const after = read(element);
     if (same(after, shown)) return;
     sent = ++edits;
@@ -255,32 +288,35 @@ export function connectRegion(element: HTMLElement, onEdit: (edit: RegionEdit) =
     edited();
   };
 
-  /** HTML from elsewhere is cleaned before it reaches the page. Files are left out. */
-  function insertClean(event: Event, data: DataTransfer | null) {
-    const html = data?.getData("text/html");
-    if (!html && !data?.files.length) return false;
-    event.preventDefault();
-    if (!html) return false;
+  /**
+   * What is pasted or dropped from elsewhere. Its HTML is cleaned before it reaches the
+   * page. Copied pictures come with HTML that has nothing left then, so the file counts.
+   */
+  function insert(data: DataTransfer | null) {
     const box = document.createElement("div");
-    box.append(sanitize(html));
+    box.append(sanitize(data?.getData("text/html") ?? ""));
+    const files = [...(data?.files ?? [])];
+    if (files.length > 0 && isBlank([box.innerHTML])) onFiles(files, place());
     // The only way to insert that the browser can undo.
-    return () => document.execCommand("insertHTML", false, box.innerHTML);
+    else document.execCommand("insertHTML", false, box.innerHTML);
   }
+  const isPlain = (data: DataTransfer | null) =>
+    !data?.files.length && !data?.getData("text/html");
   const paste = (event: ClipboardEvent) => {
-    const insert = insertClean(event, event.clipboardData);
-    if (insert) insert();
+    if (isPlain(event.clipboardData)) return;
+    event.preventDefault();
+    insert(event.clipboardData);
   };
   const drop = (event: DragEvent) => {
-    // The browser itself moves text from one place in the notes to another.
+    // The browser itself moves things from one place in the notes to another.
     const { dataTransfer } = event;
-    const isOwn = ownDrag !== "" && dataTransfer?.getData(OWN_DRAG) === ownDrag;
-    if (isOwn && !dataTransfer.files.length) return;
-    const insert = insertClean(event, dataTransfer);
-    if (!insert) return;
+    if (ownDrag !== "" && dataTransfer?.getData(OWN_DRAG) === ownDrag) return;
+    if (isPlain(dataTransfer)) return;
+    event.preventDefault();
     element.focus();
     const at = placeAt(event.clientX, event.clientY);
     if (at && element.contains(at[0])) getSelection()?.collapse(...at);
-    insert();
+    insert(dataTransfer);
   };
 
   markEmpty();
@@ -320,6 +356,10 @@ export function connectRegion(element: HTMLElement, onEdit: (edit: RegionEdit) =
       if (last) getSelection()?.collapse(...placeAfter(last, last.textContent?.length ?? 0));
       edited();
     },
-    disconnect: () => listeners.abort(),
+    place,
+    disconnect: () => {
+      listeners.abort();
+      pictures.disconnect();
+    },
   };
 }

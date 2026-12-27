@@ -120,16 +120,22 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
 
 ## Images
 
-- [ ] Added by the toolbar button, by pasting, or by dropping a file. [Task 4b]
-- [ ] An image above 2 MB is scaled to at most 3000 px and compressed: PNG if it has
-      transparency, else JPEG. [Task 4b]
-- [ ] Width and height are stored, so text does not jump while an image loads. [Task 4b]
-- [ ] An image that cannot be read shows "Failed to load image". [Task 4b]
-- [ ] Opening the phone's camera or picker does not disturb the entry being written. [Task 4b]
-- [ ] **Differs:** an image appears on its own line after the caret's line once it is
+- [x] Added by the toolbar button, by pasting, or by dropping a file.
+- [x] An image above 2 MB is scaled to at most 3000 px and compressed: PNG if it has
+      transparency, else JPEG.
+- [x] Width and height are stored, so text does not jump while an image loads.
+- [x] An image that cannot be read shows "Failed to load image".
+- [x] Opening the phone's camera or picker does not disturb the entry being written.
+- [x] **Differs:** an image appears on its own line after the caret's line once it is
       safely stored. There is no placeholder, so closing the browser halfway leaves
-      no broken image in the note. [Task 4b]
-- [ ] **Differs:** formats that can carry scripts, such as SVG, are converted to PNG. [Task 4b]
+      no broken image in the note.
+- [x] **Differs:** formats that can carry scripts, such as SVG, are converted to PNG.
+- [x] **Differs:** several files can be added at once. A file that cannot be added is
+      named in a message with the reason, and the text stays as it was.
+- [x] **Differs:** an image that is not on this device yet keeps its space and says so.
+      It is looked for again when sync starts and when the app is opened again.
+- [x] **Differs:** a file dropped beside the text is added at the end, and does not
+      replace the app in its tab. On a day that is read only, a message says so.
 - [ ] A line that shows where a dragged image will land. [Later]
 - [ ] Photos shared from other apps on the phone. [Task 9, with the PWA]
 
@@ -190,9 +196,8 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
 - [x] **Differs:** switched off, nothing is asked for, and the location button is disabled.
 - [ ] On-device activity tags. [Task 7]
 - [x] Export as Markdown, one file for each note, with the same names and text as today.
-- [ ] **Differs:** the archive has the images, and notes show them. Today a comment with an
-      internal number takes their place. [Built, and tested with the markup that
-      the import of old journals writes. To be checked with real images after Task 4b]
+- [x] **Differs:** the archive has the images, and notes show them. Today a comment with an
+      internal number takes their place.
 - [x] **Differs:** notes, images and versions from other devices that could not be read
       are listed in the settings and in `not-exported.txt`. Today they are left out silently.
 - [x] **Differs:** without notes it says "No notes to export". Today it says "Exported!",

@@ -1,11 +1,20 @@
-import { JournalCrypto, JournalId, RecordStore, StoreFull } from "@ichinichi/contracts";
+import {
+  BlobId,
+  BlobStore,
+  JournalCrypto,
+  JournalId,
+  RecordStore,
+  StoreFull,
+  type Envelope,
+} from "@ichinichi/contracts";
 import { parseDay, type Day, type Note } from "@ichinichi/core";
 import { Journal, layer as journalLayer, type NoteChange } from "@ichinichi/journal";
 import { makeMemoryServer, MemoryRecordStore, syncOnce } from "@ichinichi/testing";
-import { Effect, Layer, ManagedRuntime, Stream } from "effect";
+import { Effect, Layer, ManagedRuntime, Stream, SubscriptionRef } from "effect";
 import { features } from "../../src/app/features";
 import { start } from "../../src/app/start";
 import { storage as realStorage } from "../../src/features/account";
+import { RemoteImages } from "../../src/platform/remoteImages";
 import type { AddToNewEntry, Feature } from "../../src/ui/feature";
 
 declare global {
@@ -22,6 +31,8 @@ declare global {
       setDeaf: (isDeaf: boolean) => void;
       /** Lets every attempt to store something fail. */
       setFull: (isFull: boolean) => void;
+      /** Puts images on the server, by id, as base64. Turns sync of images on. */
+      offerImages: (images: Record<string, string>) => Promise<void>;
       /** What a feature under the box for a new entry gets. */
       addToNewEntry: AddToNewEntry;
     };
@@ -34,7 +45,7 @@ const orFull = <A, E>(write: Effect.Effect<A, E>): Effect.Effect<A, E | StoreFul
     trouble.isFull ? Effect.fail(new StoreFull()) : write,
   );
 /** The app's own storage, except for the trouble that a test asks for. */
-const storage = Layer.effect(
+const records = Layer.effect(
   RecordStore,
   Effect.map(RecordStore, (store) =>
     RecordStore.of({
@@ -44,7 +55,14 @@ const storage = Layer.effect(
       changes: Stream.filter(store.changes, () => !trouble.isDeaf),
     }),
   ),
-).pipe(Layer.provideMerge(realStorage));
+);
+const blobs = Layer.effect(
+  BlobStore,
+  Effect.map(BlobStore, (store) =>
+    BlobStore.of({ ...store, put: (...args) => orFull(store.put(...args)) }),
+  ),
+);
+const storage = Layer.mergeAll(records, blobs).pipe(Layer.provideMerge(realStorage));
 
 let addToNewEntry: AddToNewEntry | null = null;
 const probe: Feature = {
@@ -83,6 +101,18 @@ window.harness = {
   addToNewEntry: (blocks) => addToNewEntry?.(blocks),
   setDeaf: (isDeaf) => void (trouble.isDeaf = isDeaf),
   setFull: (isFull) => void (trouble.isFull = isFull),
+  offerImages: (images) =>
+    runtime.runPromise(
+      Effect.gen(function* () {
+        const [crypto, remote] = [yield* JournalCrypto, yield* RemoteImages];
+        const sealed = new Map<string, Envelope>();
+        for (const [id, base64] of Object.entries(images)) {
+          const bytes = Uint8Array.from(atob(base64), (one) => one.charCodeAt(0));
+          sealed.set(id, yield* crypto.sealBlob(BlobId.make(id), bytes));
+        }
+        yield* SubscriptionRef.set(remote.fetch, (id) => Effect.succeed(sealed.get(id) ?? null));
+      }),
+    ),
   read: (day) => runtime.runPromise(Effect.flatMap(Journal, (journal) => journal.read(dayOf(day)))),
   write: (day, change) =>
     runtime.runPromise(

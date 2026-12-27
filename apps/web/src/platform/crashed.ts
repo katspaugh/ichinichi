@@ -5,5 +5,5 @@ export class Crashed extends Schema.TaggedError<Crashed>()("Crashed", {
   message: Schema.String,
 }) {}
 
-export const crashed = (cause: Cause.Cause<never>) =>
+export const crashed = (cause: Cause.Cause<unknown>) =>
   new Crashed({ message: String(Cause.squash(cause)) });
