@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { applyTextTransforms } from "../../services/editorTextTransforms";
 import { applySectionColors } from "../../services/sectionColors";
@@ -46,6 +46,10 @@ export function LogEntry({
 }: LogEntryProps) {
   const editorRef = useRef<HTMLDivElement>(null);
   const isEditingRef = useRef(false);
+  // While editing, keep showing the text the edit started from, and save against
+  // the note as it was then: another device may change this entry meanwhile.
+  const [editedHtml, setEditedHtml] = useState<string | null>(null);
+  const startRef = useRef({ onSave, onDelete, html: "" });
 
   // Auto-focus when this card is the focus target after a deletion
   useEffect(() => {
@@ -61,17 +65,33 @@ export function LogEntry({
   });
 
   const handleStartEdit = useCallback(() => {
-    if (isEditingRef.current) return;
+    const el = editorRef.current;
+    if (isEditingRef.current || !el) return;
     isEditingRef.current = true;
-  }, []);
+    startRef.current = { onSave, onDelete, html: serializeContent(el) };
+    setEditedHtml(html);
+  }, [html, onSave, onDelete]);
 
   const handleSaveEdit = useCallback(() => {
     if (!isEditingRef.current) return;
     const el = editorRef.current;
     if (!el) return;
     isEditingRef.current = false;
-    onSave(serializeContent(el));
-  }, [onSave]);
+    startRef.current.onSave(serializeContent(el));
+    setEditedHtml(null);
+  }, []);
+
+  // The entry goes away while it is edited, for example because another device
+  // deleted it. A layout effect runs before useNoteRepository saves on closing.
+  useLayoutEffect(() => {
+    const el = editorRef.current;
+    return () => {
+      if (!isEditingRef.current || !el) return;
+      isEditingRef.current = false;
+      const edited = serializeContent(el);
+      if (edited !== startRef.current.html) startRef.current.onSave(edited);
+    };
+  }, []);
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
@@ -82,6 +102,7 @@ export function LogEntry({
       if (e.key === "Escape") {
         e.preventDefault();
         isEditingRef.current = false;
+        setEditedHtml(null);
         editorRef.current?.blur();
       }
       if (e.key === "Backspace" && onDelete) {
@@ -91,8 +112,10 @@ export function LogEntry({
         const hasImages = el.querySelector("img") !== null;
         if (!text && !hasImages) {
           e.preventDefault();
+          const deleteEntry = isEditingRef.current ? startRef.current.onDelete : onDelete;
           isEditingRef.current = false;
-          onDelete();
+          setEditedHtml(null);
+          deleteEntry?.();
         }
       }
     },
@@ -126,13 +149,14 @@ export function LogEntry({
   // {__html} object must be stable across renders: a fresh object would reset
   // innerHTML on every re-render and drop the blob src that useInlineImageUrls
   // sets on <img data-image-id> elements, leaving them on the loading shimmer.
+  const shownHtml = editedHtml ?? html;
   const innerHtml = useMemo(() => {
-    const clean = sanitizeHtml(html);
+    const clean = sanitizeHtml(shownHtml);
     const tmp = document.createElement("div");
     tmp.innerHTML = clean; // safe: already sanitized above
     applySectionColors(tmp);
     return { __html: tmp.innerHTML };
-  }, [html]);
+  }, [shownHtml]);
 
   return (
     <div className={styles.card} data-just-saved={justSaved || undefined}>
