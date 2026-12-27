@@ -38,11 +38,15 @@ test("the built app opens and stores notes offline, within its security policy",
   });
   const reply = await page.goto(`${BUILT}/?date=${TODAY}`);
   expect(reply?.headers()["content-security-policy"]).toContain("default-src 'self'");
-  await composer(page).pressSequentially("online");
+  await composer(page).pressSequentially("+run");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("online");
+  const colour = composer(page).locator("[data-section-type]");
+  await expect(colour).toHaveCSS("--section-hue", "225");
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
   await context.setOffline(true);
   await page.reload();
-  await expect(entries(page)).toHaveText("online");
+  await expect(entries(page)).toHaveText("+runonline");
   await composer(page).pressSequentially("offline");
   await page.reload();
   await expect(page.getByText("offline")).toHaveCount(1);

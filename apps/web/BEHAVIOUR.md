@@ -96,16 +96,18 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
 ## Editor
 
 - [x] Cmd/Ctrl with B, I, U.
-- [ ] Cmd/Ctrl with Shift+X for strikethrough, with Shift+M for inline code. [Task 4b]
+- [x] Cmd/Ctrl with Shift+X for strikethrough, with Shift+M for inline code. **Differs:**
+      Shift+M leaves a selection alone that has several lines, images or links in it,
+      because it would lose them.
 - [x] Shift+Enter makes a line break.
-- [ ] An address becomes a link once a space or Enter follows it, and the caret stays
+- [x] An address becomes a link once a space or Enter follows it, and the caret stays
       where it was. Links open in a new tab. Known sites get a small icon that is
-      built in, not fetched. [Task 4b]
-- [ ] A line `+name` followed by Enter becomes a coloured section header with a new
-      line under it. The colour depends only on the name. [Task 4b]
-- [ ] This also works in the first entry of an empty day. *(Broken today:
-      `tests/section-transform.spec.ts`.)* [Task 4b]
-- [ ] In free-form text, a header that no longer reads `+name` becomes plain again. [Task 4b]
+      built in, not fetched.
+- [x] A line `+name` followed by Enter becomes a coloured section header with a new
+      line under it. The colour depends only on the name.
+- [x] This also works in the first entry of an empty day. *(Broken today:
+      `tests/section-transform.spec.ts`.)*
+- [x] In free-form text, a header that no longer reads `+name` becomes plain again.
 - [x] A change from elsewhere is applied around the caret.
 - [x] **Differs:** it is applied while typing too, and both texts are kept. Today it is
       ignored for two seconds and then overwritten.

@@ -6,6 +6,15 @@ interface Address {
   readonly href: string;
 }
 
+/** `URL.canParse` is missing in Safari 16. */
+function parse(address: string): URL | null {
+  try {
+    return new URL(address);
+  } catch {
+    return null;
+  }
+}
+
 const Candidate = /(?<![\p{L}\p{N}_@./-])(?:https?:\/\/|www\.)[^\s<>"']+/giu;
 
 /** Leaves out punctuation that ends the sentence, and a bracket that began before. */
@@ -27,7 +36,7 @@ export function findAddresses(text: string, typingAt?: number): Address[] {
     const isTyping = typingAt !== undefined && start < typingAt && typingAt <= start + found.length;
     const address = trimmed(found);
     const href = /^www\./i.test(address) ? `https://${address}` : address;
-    if (isTyping || /^www\.?$/i.test(address) || !URL.canParse(href)) return [];
+    if (isTyping || /^www\.?$/i.test(address) || !parse(href)) return [];
     return [{ start, end: start + address.length, href }];
   });
 }
@@ -53,8 +62,8 @@ const icons: Readonly<Record<string, ReadonlyArray<string>>> = {
 };
 
 export function iconOf(href: string): string | null {
-  if (!URL.canParse(href)) return null;
-  const { hostname } = new URL(href);
+  const hostname = parse(href)?.hostname;
+  if (!hostname) return null;
   const isPartOf = (site: string) => hostname === site || hostname.endsWith(`.${site}`);
   return Object.keys(icons).find((icon) => icons[icon].some(isPartOf)) ?? null;
 }

@@ -213,17 +213,24 @@ export function connectRegion(element: HTMLElement, onEdit: (edit: RegionEdit) =
   let isTidying = false;
   const tidy = () => {
     isTidying = true;
-    wrapLooseText(element);
-    renameSections(element);
-    linkAddresses(element);
-    isTidying = false;
+    try {
+      wrapLooseText(element);
+      renameSections(element);
+      linkAddresses(element);
+    } finally {
+      isTidying = false;
+    }
   };
   const input = (event: Event) => {
     // Making a link is an input of its own.
     if (isTidying) return;
     const isUndo = event instanceof InputEvent && event.inputType.startsWith("history");
-    if (!isComposing && !isUndo) tidy();
-    edited();
+    try {
+      if (!isComposing && !isUndo) tidy();
+    } finally {
+      // Whatever happens, what the user typed counts.
+      edited();
+    }
   };
   const beforeInput = (event: InputEvent) => {
     if (event.inputType !== "insertParagraph" && event.inputType !== "insertLineBreak") return;
@@ -274,9 +281,12 @@ export function connectRegion(element: HTMLElement, onEdit: (edit: RegionEdit) =
     "compositionend",
     () => {
       isComposing = false;
-      tidy();
-      edited();
-      update();
+      try {
+        tidy();
+      } finally {
+        edited();
+        update();
+      }
     },
     { signal },
   );
