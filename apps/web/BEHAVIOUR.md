@@ -186,8 +186,8 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
 - [ ] Search (Cmd/Ctrl+K), tags and on-device auto tags. [Task 7]
 - [x] Export as Markdown, one file for each note, with the same names and text as today.
 - [ ] **Differs:** the archive has the images, and notes show them. Today a comment with an
-      internal number takes their place. [Built, and tested with the markup of today's
-      editor and of the import. To be checked with real images after Task 4b]
+      internal number takes their place. [Built, and tested with the markup that
+      the import of old journals writes. To be checked with real images after Task 4b]
 - [x] **Differs:** notes, images and versions from other devices that could not be read
       are listed in the settings and in `not-exported.txt`. Today they are left out silently.
 - [x] **Differs:** without notes it says "No notes to export". Today it says "Exported!",

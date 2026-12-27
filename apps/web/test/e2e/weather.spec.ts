@@ -108,6 +108,6 @@ test("a unit chosen offline reaches today's note after a reload", async ({ page,
   await page.getByRole("button", { name: "°F" }).click();
   await expect(page.getByRole("button", { name: "°F" })).toHaveAttribute("aria-pressed", "true");
   isOffline = false;
-  await page.reload();
+  await open(page, `/?date=${TODAY}`);
   await expect.poll(() => savedWeather(page)).toMatchObject({ unit: "F" });
 });
