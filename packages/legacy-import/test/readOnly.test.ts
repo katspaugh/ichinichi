@@ -23,7 +23,15 @@ import {
  * whole import must not write, delete or upgrade anything there.
  */
 it.each([
-  ["everything can be opened", 9, () => {}],
+  [
+    "everything can be opened",
+    10,
+    (old: ReturnType<typeof golden>) => {
+      const edit = { date: "11-03-2026", base: "", content: "<p>not in the database</p>" };
+      old.localStorage["dailynote_unsaved_edit_v1_ichinichi-local_11-03-2026_tab"] =
+        JSON.stringify(edit);
+    },
+  ],
   [
     "keys, rows and files are damaged or gone",
     7,

@@ -164,9 +164,5 @@ Elsewhere:
   refused on the web.
 - The address of the open day goes to the app's own host with every file it loads
   (`Referrer-Policy`).
-- Text in the box for a new entry is lost when the page is loaded again before the entry
-  is saved, in 4 of 4 tries. `docs/app-spec.md` says that leaving the page saves it. An
-  unfinished edit of a saved entry is lost in the same way. A fix for the current app is
-  in pull request #111. The new app keeps the text (`apps/web/test/e2e/unsaved.spec.ts`).
 - With the month hidden, the date covers part of the app's name on a window 1280 pixels
   wide. The new app has the same styles, so it does this as well.

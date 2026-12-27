@@ -13,6 +13,7 @@ import {
   type UnreadNote,
 } from "./oldJournal";
 import { decodeWith, openNotes } from "./sealedNotes";
+import { readUnsaved, withUnsaved } from "./unsaved";
 
 /** What the old app left on this device. */
 export interface OldDevice {
@@ -210,6 +211,8 @@ export const readDevice = Effect.fn("readDevice")(function* (
   );
 
   const journals: OldJournal[] = [];
+  /** What the current storage has. Edits that it does not have yet were made from this. */
+  const isPlainNotes = new Set<OldJournal>();
   let needsKey = false;
   for (const name of names) {
     const sealed = SEALED.exec(name);
@@ -223,7 +226,15 @@ export const readDevice = Effect.fn("readDevice")(function* (
         : readSealed(name, id, keys)
     ).pipe(Effect.orElseSucceed(() => ({ journal: nothing, needsKey: false })));
     journals.push(found.journal);
+    if (plain?.[2] === "notes") isPlainNotes.add(found.journal);
     needsKey ||= found.needsKey;
+  }
+  for (const [id, edits] of yield* readUnsaved) {
+    const at = journals.findIndex((journal) => journal.id === id && isPlainNotes.has(journal));
+    const nothing = { id, notes: [], images: [], unreadNotes: [], unreadDatabases: [] };
+    const journal = yield* withUnsaved(journals[at] ?? nothing, edits);
+    if (at < 0) journals.push(journal);
+    else journals[at] = journal;
   }
   return { journals, keys, isLocked: isLocked && needsKey };
 });
