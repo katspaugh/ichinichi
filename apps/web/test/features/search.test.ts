@@ -204,12 +204,59 @@ describe("a note that changes while results are shown", () => {
     const gone = panelOf(after(...search, { _tag: "Moved", step: 1 }, looked("02-01-2026", null)));
     expect(gone.results[gone.selected].day).toBe("01-01-2026");
   });
+});
 
-  it("counts when tags are found for it", () => {
-    const events = [open, listed, { _tag: "Opened", tag: "trumpet" }] as const;
-    expect(found(after(...events))).toEqual(["03-01-2026"]);
-    const tags = new Map([[day("02-01-2026"), ["trumpet"]]]);
-    expect(found(after(...events, { _tag: "Tagged", tags }))).toEqual(["03-01-2026", "02-01-2026"]);
-    expect(found(after({ _tag: "Tagged", tags }, ...events))).toEqual(["03-01-2026", "02-01-2026"]);
+describe("notes that may be out of date", () => {
+  const error = new StoreFull();
+  const opened: SearchEvent = { _tag: "Opened", tag: null };
+  const listed: SearchEvent = {
+    _tag: "Listed",
+    notes: [{ day: day("01-01-2026"), text: "park", types: [] }],
+  };
+  const commandsOf = (...events: SearchEvent[]) =>
+    after(...events)[1].slice(after(...events.slice(0, -1))[1].length);
+  const read = { _tag: "Read", key: "read" };
+  const lookFailed: SearchEvent = { _tag: "LookFailed", day: day("01-01-2026"), error };
+
+  it("are read again when a changed day could not be read", () => {
+    const [state] = after(opened, listed, lookFailed);
+    expect(state.notes).toMatchObject({ _tag: "Ready", isStale: true, error });
+    expect(commandsOf(opened, listed, lookFailed, { _tag: "Retry" })).toEqual([read]);
+    expect(commandsOf(opened, listed, lookFailed, { _tag: "Closed" }, opened)).toEqual([read]);
+  });
+
+  it("stay marked when reading them again fails, and are still searched", () => {
+    const events: SearchEvent[] = [
+      opened,
+      listed,
+      { _tag: "Typed", query: "park" },
+      { _tag: "Woke" },
+      { _tag: "ListFailed", error },
+    ];
+    const [state] = after(...events);
+    expect(state.notes).toMatchObject({ _tag: "Ready", isStale: true, error });
+    expect(state.panel?.results).toHaveLength(1);
+    expect(commandsOf(...events, { _tag: "Retry" })).toEqual([read]);
+    const [healed] = after(...events, { _tag: "Retry" }, listed);
+    expect(healed.notes).toMatchObject({ _tag: "Ready", isStale: false, error: null });
+  });
+
+  it("are read from the start when the page wakes up during reading", () => {
+    expect(commandsOf(opened, { _tag: "Woke" })).toEqual([read]);
+    const [state] = after(opened, { _tag: "Woke" }, listed);
+    expect(state.notes).toMatchObject({ _tag: "Ready", isStale: false });
+  });
+
+  it("are read again the next time when the journal had trouble, but not in a circle", () => {
+    const missed: SearchEvent = { _tag: "Missed" };
+    expect(commandsOf(opened, listed, missed)).toEqual([]);
+    expect(commandsOf(opened, missed)).toEqual([]);
+    expect(commandsOf(opened, listed, missed, { _tag: "Closed" }, opened)).toEqual([read]);
+  });
+
+  it("include a day that failed while the others were read", () => {
+    expect(commandsOf(opened, lookFailed, listed)).toEqual([
+      { _tag: "Look", key: "look:01-01-2026", day: day("01-01-2026") },
+    ]);
   });
 });

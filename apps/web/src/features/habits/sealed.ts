@@ -1,4 +1,4 @@
-import { JournalCrypto, KeyId, StoreFull } from "@ichinichi/contracts";
+import { JournalCrypto, KeyId, StoreDamaged, StoreFull, type OpenError } from "@ichinichi/contracts";
 import { Effect, Schema, Stream } from "effect";
 import { keepSetting, readSetting } from "../../platform/storage";
 
@@ -10,8 +10,8 @@ const Sealed = Schema.fromJsonString(
 export interface SealedSetting<A> {
   /** Where it is in `localStorage`. */
   readonly key: string;
-  /** Null if nothing is stored, or nothing that this app and journal can read. */
-  readonly read: Effect.Effect<A | null>;
+  /** Null if nothing is stored. What cannot be read is kept as it is. */
+  readonly read: Effect.Effect<A | null, OpenError | StoreDamaged>;
   readonly write: (value: A) => Effect.Effect<void, StoreFull>;
   /** Emits when another tab has stored a value. */
   readonly changes: Stream.Stream<void>;
@@ -29,15 +29,16 @@ export const sealedSetting = Effect.fnUntraced(function* <A, I>(
   const crypto = yield* JournalCrypto;
   const id = yield* crypto.recordIdFor(`setting:${name}`);
   const key = `ichinichi_sealed_v1:${id}`;
+  const damaged = Effect.mapError(() => new StoreDamaged({ id }));
   const Value = Schema.fromJsonString(schema);
   return {
     key,
     read: Effect.gen(function* () {
       const text = readSetting(key);
       if (text === null) return null;
-      const sealed = yield* Schema.decodeUnknownEffect(Sealed)(text);
-      return yield* Schema.decodeUnknownEffect(Value)(yield* crypto.open(id, sealed));
-    }).pipe(Effect.catch(() => Effect.succeed(null))),
+      const sealed = yield* Schema.decodeUnknownEffect(Sealed)(text).pipe(damaged);
+      return yield* Schema.decodeUnknownEffect(Value)(yield* crypto.open(id, sealed)).pipe(damaged);
+    }),
     write: (value) =>
       crypto.seal(id, Schema.encodeSync(Value)(value)).pipe(
         Effect.map((sealed) => keepSetting(key, Schema.encodeSync(Sealed)(sealed))),

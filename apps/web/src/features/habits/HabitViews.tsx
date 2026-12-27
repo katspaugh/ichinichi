@@ -1,5 +1,7 @@
 import { useActor, useService } from "../../platform/runtime";
+import { Button } from "../../ui/Button";
 import type { DayExtraBelowProps, DayExtraProps } from "../../ui/feature";
+import { explain } from "../../ui/problems";
 import { newSection } from "../../ui/sections";
 import { Navigation } from "../navigation";
 import { Preferences } from "../preferences";
@@ -67,11 +69,30 @@ export function HabitChips({ day, addToNewEntry }: DayExtraBelowProps) {
   );
 }
 
+/** Says what went wrong with the list of habits, and offers a way on. */
+function HabitProblem() {
+  const [state, send] = useActor(useService(Habits));
+  if (state._tag === "Reading" || state.error === null) return null;
+  const isUnread = state._tag === "Failed";
+  return (
+    <div className={styles.problem} role="alert">
+      <p className={styles.help}>
+        {isUnread ? "Your habits cannot be read. " : "Your habits are not stored. "}
+        {explain(state.error)}
+      </p>
+      <Button onClick={() => send({ _tag: "Retry" })}>Try again</Button>
+      {isUnread && (
+        <Button onClick={() => send({ _tag: "StartedOver" })}>Start a new list</Button>
+      )}
+    </div>
+  );
+}
+
 const daysText = (days: number) => (days === 1 ? "1 day" : `${days} days`);
 
 /** All section types that notes have. A pinned one is a habit. */
 export function HabitSettings() {
-  const [{ pinned }, send] = useActor(useService(Habits));
+  const [{ _tag, pinned }, send] = useActor(useService(Habits));
   const [, search] = useActor(useService(Search));
   const [, prefer] = useActor(useService(Preferences));
   const types = dayCounts(useDayTypes(), pinned);
@@ -87,6 +108,7 @@ export function HabitSettings() {
       ) : (
         <p className={styles.help}>Switch on what you want to see on the calendar and today.</p>
       )}
+      <HabitProblem />
       {types.map(({ type, days }) => (
         <div key={type} className={styles.row}>
           <button
@@ -109,6 +131,7 @@ export function HabitSettings() {
             role="switch"
             aria-checked={pinned.includes(type)}
             aria-label={`Track ${type} as a habit`}
+            disabled={_tag === "Failed"}
             onClick={() => send({ _tag: "Toggled", type })}
           >
             <span className={styles.switchThumb} />

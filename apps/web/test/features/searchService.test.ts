@@ -4,9 +4,10 @@ import { dayFromDate, parseDay, type Day } from "@ichinichi/core";
 import { Journal, layer as journalLayer } from "@ichinichi/journal";
 import { FakeCrypto, MemoryRecordStore, runTest } from "@ichinichi/testing";
 import { Context, Effect, Layer, SubscriptionRef } from "effect";
-import { beforeEach, expect, it } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { Navigation } from "../../src/features/navigation";
 import { Search } from "../../src/features/search";
+import type { SearchState } from "../../src/features/search/machine";
 import { Today } from "../../src/platform/today";
 
 const day = (text: string) => parseDay(text) as Day;
@@ -36,6 +37,26 @@ const app = Effect.fnUntraced(function* (store: Layer.Layer<RecordStore> = Memor
     results,
   };
 });
+
+const isOutdated = ({ notes }: SearchState) => notes._tag === "Ready" && notes.isStale;
+/**
+ * A store that can be written while `isBroken`, but not read. The first read belongs to
+ * the write and the second to the journal, which announces the change.
+ */
+const failing = (isBroken: () => boolean, spared = 2) =>
+  Layer.effect(
+    RecordStore,
+    Effect.map(RecordStore, (store): RecordStore["Service"] => {
+      let reads = 0;
+      return {
+        ...store,
+        get: (...args: Parameters<typeof store.get>) =>
+          Effect.suspend(() =>
+            isBroken() && ++reads > spared ? Effect.fail(new StoreFull()) : store.get(...args),
+          ),
+      };
+    }),
+  ).pipe(Layer.provide(MemoryRecordStore.layer));
 
 beforeEach(() => {
   localStorage.clear();
@@ -85,18 +106,52 @@ it("opens the chosen day", () =>
     }),
   ));
 
-it("leaves no trace of what was typed or found", () =>
-  runTest(
+it("leaves no trace of notes, queries and tags, also when something fails", () => {
+  const logged: unknown[] = [];
+  for (const method of ["log", "info", "warn", "error", "debug"] as const) {
+    vi.spyOn(console, method).mockImplementation((...all) => void logged.push(...all));
+  }
+  let isBroken = false;
+  return runTest(
     Effect.gen(function* () {
-      const { journal, search, results } = yield* app();
-      yield* journal.write(first, { blocks: [div("a secret garden")] }, null);
-      yield* search.send({ _tag: "Opened", tag: null });
-      yield* search.send({ _tag: "Typed", query: "secret" });
+      const { journal, search, results } = yield* app(failing(() => isBroken));
+      const blocks = [div("a wordofnote garden"), '<div data-section-type="wordoftag">+x</div>'];
+      yield* journal.write(first, { blocks }, null);
+      yield* search.send({ _tag: "Opened", tag: "wordoftag" });
+      yield* search.send({ _tag: "Typed", query: "wordofnote gar" });
       yield* results(first);
-      expect(JSON.stringify({ ...localStorage })).not.toMatch(/secret|garden/);
-      expect(window.location.href).not.toMatch(/secret/);
+      yield* search.send({ _tag: "Typed", query: "wordofquery" });
+      yield* results();
+      isBroken = true;
+      yield* journal.write(second, { blocks }, null);
+      while (!isOutdated(yield* SubscriptionRef.get(search.state))) yield* Effect.sleep(5);
+      const traces = JSON.stringify([{ ...localStorage }, window.location.href, logged.map(String)]);
+      expect(traces).not.toMatch(/wordof/);
     }),
-  ));
+  ).finally(() => vi.restoreAllMocks());
+});
+
+it.each([
+  ["the search", 2],
+  ["the journal", 1],
+])("knows that it is out of date when %s cannot read a change, and recovers", (_, spared) => {
+  let isBroken = false;
+  return runTest(
+    Effect.gen(function* () {
+      const { journal, search, results } = yield* app(failing(() => isBroken, spared));
+      const old = yield* journal.write(first, { blocks: [div("park")] }, null);
+      yield* search.send({ _tag: "Opened", tag: null });
+      yield* search.send({ _tag: "Typed", query: "park" });
+      yield* results(first);
+      isBroken = true;
+      yield* journal.write(first, { blocks: [div("home")] }, old);
+      while (!isOutdated(yield* SubscriptionRef.get(search.state))) yield* Effect.sleep(5);
+      isBroken = false;
+      yield* search.send({ _tag: "Retry" });
+      yield* results();
+    }),
+  );
+});
 
 it("says when notes cannot be read, and tries again on request", () => {
   let isBroken = true;

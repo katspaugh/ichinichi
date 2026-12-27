@@ -11,9 +11,6 @@ export interface SearchNote {
 /** All notes, newest first. */
 export type SearchIndex = ReadonlyArray<SearchNote>;
 
-/** Tags that a day has without a section in its note. */
-export type ExtraTags = ReadonlyMap<Day, ReadonlyArray<string>>;
-
 export interface SearchQuery {
   /** What the user typed. */
   readonly query: string;
@@ -29,8 +26,10 @@ export interface SearchResult {
   readonly after: string;
 }
 
-/** How many characters are shown on each side of a match. */
-const AROUND = 50;
+/** How many characters are shown before a match: few, so that it is in view on a phone. */
+const BEFORE = 20;
+/** And after it. */
+const AFTER = 50;
 
 /** Tags after which the text goes on elsewhere, so that words do not run together. */
 const BREAK = /<(?=\/?(?:blockquote|br|div|h[1-6]|hr|img|li|p)\b)/gi;
@@ -60,8 +59,8 @@ const patternFor = (query: string) =>
   new RegExp(query.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&"), "iu");
 
 function excerpt(text: string, from: number, length: number): Omit<SearchResult, "day"> {
-  const start = Math.max(0, from - AROUND);
-  const end = Math.min(text.length, from + length + AROUND);
+  const start = Math.max(0, from - BEFORE);
+  const end = Math.min(text.length, from + length + AFTER);
   return {
     before: (start > 0 ? "..." : "") + text.slice(start, from),
     match: text.slice(from, from + length),
@@ -69,19 +68,13 @@ function excerpt(text: string, from: number, length: number): Omit<SearchResult,
   };
 }
 
-const noTags: ExtraTags = new Map();
-
 /** Notes that contain the text and have the tag, newest first. */
-export function find(
-  index: SearchIndex,
-  { query, tag }: SearchQuery,
-  extra: ExtraTags = noTags,
-): SearchResult[] {
+export function find(index: SearchIndex, { query, tag }: SearchQuery): SearchResult[] {
   const wanted = clean(query);
   if (!wanted && tag === null) return [];
   const pattern = wanted ? patternFor(wanted) : null;
   return index.flatMap(({ day, text, types }) => {
-    if (tag !== null && !types.includes(tag) && !extra.get(day)?.includes(tag)) return [];
+    if (tag !== null && !types.includes(tag)) return [];
     if (!pattern) return [{ day, ...excerpt(text, 0, 0) }];
     const found = pattern.exec(text);
     return found ? [{ day, ...excerpt(text, found.index, found[0].length) }] : [];

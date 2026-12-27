@@ -1,33 +1,30 @@
 // @vitest-environment jsdom
 import { JournalCrypto, JournalId } from "@ichinichi/contracts";
 import { createJournalKey, layer as cryptoLayer } from "@ichinichi/crypto";
-import { layer as journalLayer } from "@ichinichi/journal";
-import { MemoryRecordStore, runTest } from "@ichinichi/testing";
+import { runTest } from "@ichinichi/testing";
 import { Context, Effect, Layer, SubscriptionRef } from "effect";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { HabitsState } from "../../src/features/habits/machine";
 import { Habits } from "../../src/features/habits/service";
-import { Notices } from "../../src/features/notices";
 
 const OLD = "dailynote_pinned_habits_v1";
 const kept = () => JSON.stringify({ ...localStorage });
 
 const start = (crypto: Layer.Layer<JournalCrypto>) =>
   Effect.gen(function* () {
-    const context = yield* Layer.build(
-      Habits.layer.pipe(
-        Layer.provideMerge(Notices.layer),
-        Layer.provide(journalLayer),
-        Layer.provide(Layer.merge(crypto, MemoryRecordStore.layer)),
-      ),
-    );
-    const habits = Context.get(context, Habits);
-    const pinned = Effect.fnUntraced(function* (...names: string[]) {
-      const isThere = ({ _tag, pinned }: Effect.Success<ReturnType<typeof now>>) =>
-        _tag === "Ready" && JSON.stringify(pinned) === JSON.stringify(names);
-      while (!isThere(yield* now())) yield* Effect.sleep(5);
+    const habits = Context.get(yield* Layer.build(Layer.provide(Habits.layer, crypto)), Habits);
+    /** Waits for a state. */
+    const until = Effect.fnUntraced(function* (isThere: (state: HabitsState) => boolean) {
+      let state = yield* SubscriptionRef.get(habits.state);
+      while (!isThere(state)) {
+        yield* Effect.sleep(5);
+        state = yield* SubscriptionRef.get(habits.state);
+      }
+      return state;
     });
-    const now = () => SubscriptionRef.get(habits.state);
-    return { habits, notices: Context.get(context, Notices), pinned };
+    const pinned = (...names: string[]) =>
+      until((state) => state._tag === "Ready" && state.pinned.join() === names.join());
+    return { habits, pinned, until };
   });
 
 const journal = Effect.map(createJournalKey, (key) => cryptoLayer(JournalId.make("j"), key));
@@ -53,6 +50,7 @@ it("remembers pinned habits after a restart, unreadable on the device", () =>
     }),
   ));
 
+// The current app still uses it, and no data of the user may be deleted.
 it("takes over the list of the current app once, and leaves it as it is", () =>
   runTest(
     Effect.gen(function* () {
@@ -97,17 +95,52 @@ it("hears of a change in another tab", () =>
     }),
   ));
 
-it("keeps a change for now and says so when it cannot be stored", () =>
-  runTest(
-    Effect.gen(function* () {
-      const { habits, notices, pinned } = yield* start(yield* journal);
-      yield* pinned();
+afterEach(() => vi.restoreAllMocks());
+
+const failures = [
+  {
+    tag: "StoreFull",
+    breakIt: () =>
       vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
         throw new DOMException("full", "QuotaExceededError");
-      });
+      }),
+  },
+  {
+    tag: "Crashed",
+    breakIt: () => vi.spyOn(crypto.subtle, "encrypt").mockRejectedValue(new TypeError("bug")),
+  },
+];
+it.each(failures)("keeps a change for now and says so after $tag", ({ tag, breakIt }) =>
+  runTest(
+    Effect.gen(function* () {
+      const { habits, pinned, until } = yield* start(yield* journal);
+      yield* pinned();
+      breakIt();
       yield* habits.send({ _tag: "Toggled", type: "run" });
-      while ((yield* SubscriptionRef.get(notices.state)).problem === null) yield* Effect.sleep(5);
-      yield* pinned("run");
-      expect((yield* SubscriptionRef.get(notices.state)).problem?._tag).toBe("StoreFull");
+      const state = yield* until((now) => now._tag === "Ready" && now.error !== null);
+      expect(state).toMatchObject({ pinned: ["run"], error: { _tag: tag } });
+      vi.restoreAllMocks();
+      yield* habits.send({ _tag: "Retry" });
+      yield* until((now) => now._tag === "Ready" && now.error === null);
     }),
-  ).finally(() => vi.restoreAllMocks()));
+  ),
+);
+
+it("does not fall back to the old list when the new one cannot be read", () =>
+  runTest(
+    Effect.gen(function* () {
+      localStorage.setItem(OLD, JSON.stringify(["run"]));
+      const crypto = yield* journal;
+      const first = yield* start(crypto);
+      yield* first.pinned("run");
+      const before = kept();
+      yield* first.habits.send({ _tag: "Toggled", type: "run" });
+      yield* stored(before);
+      const key = Object.keys(localStorage).find((name) => name !== OLD) ?? "";
+      localStorage.setItem(key, "damaged");
+      const second = yield* start(crypto);
+      const state = yield* second.until((now) => now._tag === "Failed");
+      expect(state.pinned).toEqual([]);
+      expect(localStorage.getItem(key)).toBe("damaged");
+    }),
+  ));

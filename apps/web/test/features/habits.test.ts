@@ -1,4 +1,5 @@
-import { parseDay, type Day } from "@ichinichi/core";
+import { StoreFull, Tampered } from "@ichinichi/contracts";
+import { parseDay, sectionTypes, type Day } from "@ichinichi/core";
 import { describe, expect, it } from "vitest";
 import {
   dayCounts,
@@ -7,7 +8,6 @@ import {
   marksOf,
   MAX_DOTS,
   streakOf,
-  withTags,
   type DayTypes,
 } from "../../src/features/habits/habits";
 import {
@@ -97,17 +97,17 @@ describe("colours and names", () => {
     expect(["run", "read", "dream", "yoga", "a"].map(hueOf)).toEqual([5, 0, 5, 4, 2]);
   });
 
+  it("accepts exactly the names that core finds in notes", () => {
+    for (const name of ["run", "book-notes", "a", "Run", "-run", "", "run 2", "run2", 'a" b', "бег"]) {
+      const inNote = sectionTypes([`<div data-section-type="${name}">x</div>`]);
+      expect([name, isHabitName(name)]).toEqual([name, inNote.includes(name)]);
+    }
+  });
+
   it("accepts only names that a section can have", () => {
     expect(["run", "book-notes"].every(isHabitName)).toBe(true);
     expect(["Run", "-run", "", "run 2"].some(isHabitName)).toBe(false);
   });
-});
-
-it("adds found tags to the section types of a day, without repeating any", () => {
-  const days = types({ "05-09-2026": ["run"], "04-09-2026": ["read"] });
-  const tags = types({ "05-09-2026": ["run", "yoga"] });
-  expect(withTags(days, tags)).toEqual(types({ "05-09-2026": ["run", "yoga"], "04-09-2026": ["read"] }));
-  expect(withTags(days, new Map())).toBe(days);
 });
 
 describe("pinning", () => {
@@ -155,12 +155,35 @@ describe("pinning", () => {
     expect(after({ _tag: "Known", pinned: [] }, toggled("no way"))[1]).toEqual([read]);
   });
 
-  it("keeps what is on screen when a command crashes, and does not repeat it", () => {
-    const known = { _tag: "Known", pinned: [] } as const;
-    const [state, commands] = after(known, toggled("run"), { _tag: "Crashed" });
-    expect(state.pinned).toEqual(["run"]);
-    expect(commands).toEqual([read, store("run")]);
-    expect(after({ _tag: "Crashed" })[1]).toEqual([read]);
+  it("says when the list cannot be read, and changes nothing until it can", () => {
+    const failed: HabitsEvent = { _tag: "ReadFailed", error: new Tampered() };
+    const [state, commands] = after(toggled("run"), failed, toggled("yoga"));
+    expect(state).toMatchObject({ _tag: "Failed", error: failed.error });
+    expect(commands).toEqual([read]);
+    const [again, more] = after(toggled("run"), failed, { _tag: "Retry" }, { _tag: "Known", pinned: ["read"] });
+    expect(again).toMatchObject({ _tag: "Ready", pinned: ["read", "run"] });
+    expect(more).toEqual([read, read, store("read", "run")]);
+  });
+
+  it("replaces a list that cannot be read only when the user asks for it", () => {
+    const failed: HabitsEvent = { _tag: "ReadFailed", error: new Tampered() };
+    const [state, commands] = after(failed, { _tag: "StartedOver" });
+    expect(state).toEqual({ _tag: "Ready", pinned: [], error: null });
+    expect(commands).toEqual([read, store()]);
+    expect(after({ _tag: "Known", pinned: ["run"] }, { _tag: "StartedOver" })[0].pinned).toEqual(["run"]);
+  });
+
+  it("keeps a change that is not stored, says so, and stores it on request", () => {
+    const events: HabitsEvent[] = [
+      { _tag: "Known", pinned: [] },
+      toggled("run"),
+      { _tag: "StoreFailed", error: new StoreFull() },
+    ];
+    expect(after(...events)[0]).toEqual({ _tag: "Ready", pinned: ["run"], error: new StoreFull() });
+    const [state, commands] = after(...events, { _tag: "Retry" });
+    expect(state).toEqual({ _tag: "Ready", pinned: ["run"], error: null });
+    expect(commands).toEqual([read, store("run"), store("run")]);
+    expect(after(...events, toggled("read"))[0]).toMatchObject({ error: null });
   });
 
   it("follows another tab", () => {

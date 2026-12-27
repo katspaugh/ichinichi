@@ -1,4 +1,4 @@
-import { previousDay, type Day } from "@ichinichi/core";
+import { previousDay, sectionTypes, type Day } from "@ichinichi/core";
 import type { DayMark } from "../../ui/feature";
 
 /** The section types of each day that has a note. */
@@ -7,8 +7,9 @@ export type DayTypes = ReadonlyMap<Day, ReadonlyArray<string>>;
 /** More dots than this in one cell of the calendar cannot be told apart. */
 export const MAX_DOTS = 3;
 
-/** Whether a section (`+run`) can have this name. */
-export const isHabitName = (name: string) => /^[a-z][a-z-]*$/.test(name);
+/** Whether a section (`+run`) can have this name. Notes decide what a name is. */
+export const isHabitName = (name: string) =>
+  sectionTypes([`<div data-section-type="${name}">`]).includes(name);
 
 const hues = [0, 1, 2, 3, 4, 5, 6, 7] as const;
 
@@ -60,13 +61,3 @@ export const marksOf = (
     .filter((type) => types.includes(type))
     .slice(0, MAX_DOTS)
     .map((type) => ({ label: `habit: ${type}`, hue: hueOf(type) }));
-
-/** Adds tags that were found in notes without a section. */
-export function withTags(days: DayTypes, tags: DayTypes): DayTypes {
-  if (tags.size === 0) return days;
-  const all = new Map(days);
-  for (const [day, found] of tags) {
-    all.set(day, [...new Set([...(days.get(day) ?? []), ...found])]);
-  }
-  return all;
-}

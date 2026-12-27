@@ -125,6 +125,12 @@ function Answer({ notes, panel, send }: {
   }
   return (
     <>
+      {notes._tag === "Ready" && notes.error && (
+        <div className={styles.outdated} role="alert">
+          Some changes may be missing here. {explain(notes.error)}
+          <Button onClick={() => send({ _tag: "Retry" })}>Try again</Button>
+        </div>
+      )}
       {results.length > 0 ? (
         <Results panel={panel} send={send} />
       ) : (
@@ -139,6 +145,15 @@ function Answer({ notes, panel, send }: {
       </div>
     </>
   );
+}
+
+/** Moves the focus round inside the dialog, so that the keyboard stays with it. */
+function stayInside(event: KeyboardEvent<HTMLElement>) {
+  event.preventDefault();
+  const all = [...event.currentTarget.querySelectorAll<HTMLElement>("input, button")];
+  const now = all.findIndex((element) => element === document.activeElement);
+  const next = event.shiftKey ? (now <= 0 ? all.length : now) - 1 : (now + 1) % all.length;
+  all[next]?.focus();
 }
 
 function OpenSearch({ notes, panel, send }: {
@@ -157,8 +172,9 @@ function OpenSearch({ notes, panel, send }: {
       if (isFree && before instanceof HTMLElement) before.focus();
     };
   });
-  const onKeyDown = (event: KeyboardEvent) => {
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.nativeEvent.isComposing) return;
+    if (event.key === "Tab") return stayInside(event);
     const keys: Readonly<Record<string, SearchEvent>> = {
       Escape: { _tag: "Closed" },
       ArrowDown: { _tag: "Moved", step: 1 },
@@ -178,6 +194,8 @@ function OpenSearch({ notes, panel, send }: {
       role="dialog"
       aria-modal="true"
       aria-label="Search"
+      // A click on the text of a result list must not take the keyboard elsewhere.
+      tabIndex={-1}
       onKeyDown={onKeyDown}
       onClick={(event) => {
         if (event.target === event.currentTarget) send({ _tag: "Closed" });
@@ -214,7 +232,9 @@ function OpenSearch({ notes, panel, send }: {
 export function SearchDialog() {
   const [{ notes, panel }, send] = useActor(useService(Search));
   useWindowEvent("keydown", (event) => {
-    if (event.key !== "k" || !(event.metaKey || event.ctrlKey)) return;
+    // With Caps Lock it is "K". Shift belongs to a shortcut of the browser.
+    const isShortcut = event.key.toLowerCase() === "k" && !event.shiftKey;
+    if (!isShortcut || !(event.metaKey || event.ctrlKey)) return;
     event.preventDefault();
     send({ _tag: "Opened", tag: null });
   });

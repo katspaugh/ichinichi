@@ -5,6 +5,7 @@
   backdrop-filter: var(--backdrop-blur);
   z-index: 50;
   animation: fadeIn 150ms ease;
+  outline: none;
 }
 
 @keyframes fadeIn {
@@ -133,6 +134,16 @@
 .emptyState {
   text-align: center;
   padding: var(--spacing-xl) 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.outdated {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-sm) 0;
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
 }

@@ -144,6 +144,16 @@
   color: var(--color-text-muted);
 }
 
+.problem {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.problem .help {
+  flex-basis: 100%;
+}
+
 .row {
   display: flex;
   align-items: center;
@@ -212,6 +222,11 @@
 
 .switch[aria-checked="true"] {
   background-color: var(--color-primary);
+}
+
+.switch:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .switchThumb {

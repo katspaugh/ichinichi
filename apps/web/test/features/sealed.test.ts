@@ -4,7 +4,7 @@ import { createJournalKey, layer as cryptoLayer } from "@ichinichi/crypto";
 import { runTest } from "@ichinichi/testing";
 import { Effect, Schema } from "effect";
 import { beforeEach, expect, it } from "vitest";
-import { sealedSetting } from "../../src/features/autotags";
+import { sealedSetting } from "../../src/features/habits/sealed";
 
 const Names = Schema.Array(Schema.String);
 const setting = (name: string) => sealedSetting(name, Names);
@@ -56,7 +56,7 @@ it("keeps the values of two journals on one device apart", () =>
     }),
   ));
 
-it("is empty when what is stored is damaged or of another kind", () =>
+it("fails when what is stored is damaged or of another kind, and keeps it", () =>
   runTest(
     withJournal(
       Effect.gen(function* () {
@@ -64,11 +64,14 @@ it("is empty when what is stored is damaged or of another kind", () =>
         yield* one.write(["run"]);
         const text = localStorage.getItem(one.key) ?? "";
         localStorage.setItem(one.key, "{not json");
-        expect(yield* one.read).toBeNull();
-        localStorage.setItem(one.key, text.replace(/"ciphertext":"..../, '"ciphertext":"AAAA'));
-        expect(yield* one.read).toBeNull();
+        expect((yield* Effect.flip(one.read))._tag).toBe("StoreDamaged");
+        const damaged = text.replace(/"ciphertext":"..../, '"ciphertext":"AAAA');
+        localStorage.setItem(one.key, damaged);
+        expect((yield* Effect.flip(one.read))._tag).toBe("Tampered");
+        expect(localStorage.getItem(one.key)).toBe(damaged);
         localStorage.setItem(one.key, text);
-        expect(yield* (yield* sealedSetting("habits", Schema.Finite)).read).toBeNull();
+        const number = yield* sealedSetting("habits", Schema.Finite);
+        expect((yield* Effect.flip(number.read))._tag).toBe("StoreDamaged");
         expect(yield* one.read).toEqual(["run"]);
       }),
     ),

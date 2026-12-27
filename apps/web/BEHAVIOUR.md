@@ -164,20 +164,30 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
       start makes the keys, which cannot be copied out of the browser.
 - [ ] Weather, location and temperature unit. [Task 8]
 - [ ] On-device activity tags. [Task 7]
+- [ ] Export as Markdown. [Task 8]
+- [x] The app opens and works offline after the first visit, and can be installed.
+- [x] It says when a new version is there. Later or Update; updating reloads all tabs.
+- [x] **Differs:** a version that arrives after Later is announced again.
+- [ ] Sharing pictures to the installed app. [After images, Task 4b]
+- [ ] Debug mode and the key inspector. [Not planned]
 
 ## Search
 
 - [x] Cmd/Ctrl+K and the button in the header open it. Escape or a click beside it
-      closes it, and the focus goes back to where it was.
+      closes it, and the focus goes back to where it was. Until then Tab stays inside.
 - [x] Finds text without regard to capitals, the newest day first, with the text around
       the match. A search for a section type lists its days, and can be narrowed.
 - [x] Arrow keys and Enter, or a click, open a day.
-- [x] **Differs:** results are there at once, without a delay or a progress bar. The
-      notes are read when search is first used, and stay in memory only.
-- [x] **Differs:** results follow changes while the search is open.
+- [x] **Differs:** the first search reads all notes, which takes about a second for 3000
+      of them, and says so. They stay in memory only. After that a search starts with
+      each letter, not 300 ms later, and needs no progress bar.
+- [x] **Differs:** results follow changes while the search is open. If a changed note
+      cannot be read, a message says that something may be missing, with "Try again".
 - [x] **Differs:** a word of which a part is bold or a link is found as one word.
 - [x] **Differs:** the count is that of all matches. The first 50 are drawn, and more
       while scrolling.
+- [x] **Differs:** 20 characters are shown before the match, not 50. On a phone the match
+      was cut off.
 
 ## Habits
 
@@ -185,19 +195,14 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
       click searches for that type.
 - [x] **Differs:** a switch beside each type pins it as a habit. The current app lost
       its switches, so nothing can be pinned there any more. A list pinned earlier is
-      taken over.
-- [x] **Differs:** the list of pinned habits is stored encrypted. If the device is out
-      of space, a message says so.
+      taken over. It stays where it is, readable, because the current app uses it.
+- [x] **Differs:** the list of pinned habits is stored encrypted. If it cannot be read or
+      stored, the settings say so, with "Try again". A list that cannot be read is kept
+      until the user starts a new one.
 - [x] Beside today's date: for how many days in a row each habit was done. A streak
       lasts until the day is over.
 - [x] Chips under the box for a new entry start a section there. The chip of a habit
       that was done today is filled.
-- [ ] Export as Markdown. [Task 8]
-- [x] The app opens and works offline after the first visit, and can be installed.
-- [x] It says when a new version is there. Later or Update; updating reloads all tabs.
-- [x] **Differs:** a version that arrives after Later is announced again.
-- [ ] Sharing pictures to the installed app. [After images, Task 4b]
-- [ ] Debug mode and the key inspector. [Not planned]
 
 ## Account and sync
 

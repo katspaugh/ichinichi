@@ -53,8 +53,10 @@ export class Search extends Context.Service<Search, Actor<SearchState, SearchEve
               Effect.map(
                 (note): SearchEvent => ({ _tag: "Looked", day, note: note && prepare(note) }),
               ),
-              // It is still found by its last text. Opening the day shows what is wrong.
-              Effect.catch(() => Effect.void),
+              // It is still found by its last text until it can be read.
+              Effect.catch((error) =>
+                Effect.succeed<SearchEvent>({ _tag: "LookFailed", day, error }),
+              ),
             );
           }
           case "Go":
@@ -64,10 +66,16 @@ export class Search extends Context.Service<Search, Actor<SearchState, SearchEve
 
       const actor = yield* spawn(machine, {
         run,
-        onCrash: (_, cause): SearchEvent => ({ _tag: "ListFailed", error: crashed(cause) }),
+        onCrash: (command, cause): SearchEvent =>
+          command._tag === "Look"
+            ? { _tag: "LookFailed", day: command.day, error: crashed(cause) }
+            : { _tag: "ListFailed", error: crashed(cause) },
       });
       yield* journal.events.pipe(
-        Stream.runForEach((event) => (event._tag === "Changed" ? actor.send(event) : Effect.void)),
+        Stream.runForEach((event) => {
+          if (event._tag === "Changed") return actor.send(event);
+          return event._tag === "Problem" ? actor.send({ _tag: "Missed" }) : Effect.void;
+        }),
         Effect.forkScoped({ startImmediately: true }),
       );
       yield* wakes.pipe(

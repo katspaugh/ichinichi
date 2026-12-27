@@ -1,8 +1,8 @@
-import { habits } from "../features/habits";
-import { Intro } from "../features/intro";
 import { Messages } from "../features/notices";
-import { search } from "../features/search";
+import { Intro } from "../features/intro";
 import { updates } from "../features/updates";
+import { habits } from "../features/habits";
+import { search } from "../features/search";
 import type { Feature } from "../ui/feature";
 
 /**

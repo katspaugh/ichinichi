@@ -6,7 +6,6 @@ import {
   find,
   indexOf,
   withNote,
-  type ExtraTags,
   type SearchIndex,
   type SearchNote,
   type SearchResult,
@@ -30,8 +29,10 @@ export type Notes =
   | {
       readonly _tag: "Ready";
       readonly index: SearchIndex;
-      /** The page slept and may have missed changes. */
+      /** A change may be missing. It is read again as soon as somebody searches. */
       readonly isStale: boolean;
+      /** Why it is still stale after an attempt to read it again. */
+      readonly error: JournalError | Crashed | null;
     };
 
 export interface Panel {
@@ -46,8 +47,6 @@ export interface Panel {
 
 export interface SearchState {
   readonly notes: Notes;
-  /** Tags that were found in notes without a section. */
-  readonly tags: ExtraTags;
   /** Null while the search is closed. */
   readonly panel: Panel | null;
 }
@@ -67,9 +66,12 @@ export type SearchEvent =
   | { readonly _tag: "Changed"; readonly day: Day }
   /** `note` is null when the day has none. */
   | { readonly _tag: "Looked"; readonly day: Day; readonly note: SearchNote | null }
-  | { readonly _tag: "Tagged"; readonly tags: ExtraTags }
+  /** The day has changed, but its note could not be read. */
+  | { readonly _tag: "LookFailed"; readonly day: Day; readonly error: JournalError | Crashed }
   /** The page is seen again, and may have missed changes. */
-  | { readonly _tag: "Woke" };
+  | { readonly _tag: "Woke" }
+  /** The journal had trouble with a record, so a change may be missing. */
+  | { readonly _tag: "Missed" };
 
 export type SearchCommand = Command &
   (
@@ -84,7 +86,7 @@ const look = (day: Day): SearchCommand => ({ _tag: "Look", key: `look:${day}`, d
 const read: SearchCommand = { _tag: "Read", key: "read" };
 
 export const machine: Machine<SearchState, SearchEvent, SearchCommand> = {
-  initial: [{ notes: { _tag: "Unread" }, tags: new Map(), panel: null }],
+  initial: [{ notes: { _tag: "Unread" }, panel: null }],
   transition,
 };
 
@@ -115,34 +117,44 @@ function transition(state: SearchState, event: SearchEvent): Next {
 
     case "Listed": {
       if (notes._tag !== "Reading") return [state];
-      return ready(state, indexOf(event.notes), notes.changed);
+      return ready(state, indexOf(event.notes), notes.changed, null);
     }
     case "ListFailed":
       if (notes._tag !== "Reading") return [state];
-      if (notes.known) return ready(state, notes.known, notes.changed);
+      if (notes.known) return ready(state, notes.known, notes.changed, event.error);
       return [{ ...state, notes: { _tag: "Failed", error: event.error } }];
     case "Retry":
-      return notes._tag === "Failed" ? withNotes(state) : [state];
+      return withNotes(state);
     case "Woke":
+      // The changes that were missed may be of days that were read already.
+      if (notes._tag === "Reading") {
+        return [{ ...state, notes: { ...notes, changed: new Set() } }, [read]];
+      }
       if (notes._tag !== "Ready") return [state];
       return withNotes({ ...state, notes: { ...notes, isStale: true } });
 
+    case "Missed":
+      // Reading causes this too, for records that are damaged. So it does not read again.
+      return [notes._tag === "Ready" ? { ...state, notes: { ...notes, isStale: true } } : state];
+
     case "Changed":
     case "Looked":
+    case "LookFailed":
       if (notes._tag === "Reading") {
         const changed = new Set([...notes.changed, event.day]);
         return [{ ...state, notes: { ...notes, changed } }];
       }
       if (notes._tag !== "Ready") return [state];
       if (event._tag === "Changed") return [state, [look(event.day)]];
+      if (event._tag === "LookFailed") {
+        return [{ ...state, notes: { ...notes, isStale: true, error: event.error } }];
+      }
       return [
         refreshed({
           ...state,
           notes: { ...notes, index: withNote(notes.index, event.day, event.note) },
         }),
       ];
-    case "Tagged":
-      return [refreshed({ ...state, tags: event.tags })];
   }
 }
 
@@ -157,8 +169,13 @@ function withNotes(state: SearchState): Next {
   return [{ ...state, notes: { _tag: "Reading", known, changed: new Set() } }, [read]];
 }
 
-const ready = (state: SearchState, index: SearchIndex, changed: ReadonlySet<Day>): Next => [
-  refreshed({ ...state, notes: { _tag: "Ready", index, isStale: false } }),
+const ready = (
+  state: SearchState,
+  index: SearchIndex,
+  changed: ReadonlySet<Day>,
+  error: JournalError | Crashed | null,
+): Next => [
+  refreshed({ ...state, notes: { _tag: "Ready", index, isStale: error !== null, error } }),
   [...changed].map(look),
 ];
 
@@ -167,7 +184,7 @@ const indexIn = ({ notes }: SearchState): SearchIndex =>
 
 /** A panel with the answer to a new question. */
 function search(state: SearchState, { tag, query }: Pick<Panel, "tag" | "query">): Panel {
-  const results = find(indexIn(state), { tag, query }, state.tags);
+  const results = find(indexIn(state), { tag, query });
   return { tag, query, results, selected: 0, shown: PAGE };
 }
 

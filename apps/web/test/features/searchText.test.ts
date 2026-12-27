@@ -85,7 +85,7 @@ describe("finding notes", () => {
     const text = "A".repeat(60) + "MATCH" + "B".repeat(60);
     const [result] = find(indexOf([note("01-01-2026", text)]), { query: "match", tag: null });
     expect(result).toMatchObject({
-      before: "..." + "A".repeat(50),
+      before: "..." + "A".repeat(20),
       match: "MATCH",
       after: "B".repeat(50) + "...",
     });
@@ -116,11 +116,6 @@ describe("a tag", () => {
   it("limits a text search to its notes", () => {
     expect(days(index, "scales", "trumpet")).toEqual(["20-10-2026"]);
     expect(days(index, "book", "trumpet")).toEqual([]);
-  });
-
-  it("also finds days that were tagged without a section", () => {
-    const tags = new Map([[day("18-10-2026"), ["trumpet"]]]);
-    expect(find(index, { query: "", tag: "trumpet" }, tags)).toHaveLength(3);
   });
 });
 
