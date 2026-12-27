@@ -6,6 +6,7 @@ import { getRxStorageDexie } from "rxdb/plugins/storage-dexie";
 
 addRxPlugin(RxDBAttachmentsPlugin);
 addRxPlugin(RxDBMigrationSchemaPlugin);
+import { noteConflictHandler } from "./conflictHandler";
 import {
   noteSchema,
   noteMigrationStrategies,
@@ -75,7 +76,11 @@ async function doCreate(
   });
 
   await db.addCollections({
-    notes: { schema: noteSchema, migrationStrategies: noteMigrationStrategies },
+    notes: {
+      schema: noteSchema,
+      migrationStrategies: noteMigrationStrategies,
+      conflictHandler: noteConflictHandler,
+    },
     images: { schema: imageSchema },
   });
 

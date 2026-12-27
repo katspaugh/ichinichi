@@ -97,6 +97,12 @@ Object.defineProperty(window, "matchMedia", {
   })),
 });
 
+// Keep weather lookups off the network. A real reply can arrive after the test
+// environment is gone and fail the whole run.
+vi.stubGlobal("fetch", async () => {
+  throw new Error("offline");
+});
+
 // Mock scrollIntoView
 Element.prototype.scrollIntoView = vi.fn();
 
