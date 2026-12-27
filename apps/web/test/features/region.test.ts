@@ -159,8 +159,17 @@ describe("typing", () => {
     ]);
   });
 
+  it("has a line ready in an empty note, and does not take it for an edit", () => {
+    expect(element.innerHTML).toBe("<div><br></div>");
+    region.show({ blocks: [p("a")], seen: 0 });
+    region.show({ blocks: [], seen: 0 });
+    expect(element.innerHTML).toBe("<div><br></div>");
+    expect(element.hasAttribute("data-empty")).toBe(true);
+    expect(edits).toEqual([]);
+  });
+
   it("wraps loose text in a paragraph, and escapes it", () => {
-    element.append("a < b", document.createElement("b"), document.createElement("div"));
+    element.replaceChildren("a < b", document.createElement("b"), document.createElement("div"));
     element.dispatchEvent(new Event("input"));
     expect(edits[0].after).toEqual([p("a &lt; b<b></b>"), "<div></div>"]);
   });

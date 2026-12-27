@@ -110,12 +110,14 @@ two devices. Use the dev server: the security policy of the built app only allow
   adding anything twice, and lists what it could not read.
 - Export of notes and images as Markdown. It lists what it could not read.
 - Several tabs at once, use without a connection, and an offer to update.
+- The browser tests run in Chromium, Firefox and WebKit, the engine of Safari. What they
+  cannot do in WebKit is listed under "To try by hand".
 
 ## In progress
 
 | Part | State |
 |---|---|
-| Tests in Firefox and WebKit | built, being checked |
+| Offer to copy the old notes at the first start, and a hint for old accounts at sign-in | being built |
 
 ## Known gaps
 
@@ -155,8 +157,23 @@ Elsewhere:
   that the current app stored with one rounded to about 10 km. Notes are not touched.
 - If a damaged row held an edit that was not synced, only the log says so.
 - The desktop shell compiles (`yarn tauri:rewrite:build`), but nobody has opened it yet.
-- Pasting has not been tested in Safari.
+- In Firefox, text from an input method can get a format that was just switched off, if
+  another one was switched on at once.
+- In WebKit, the formats get mixed up when underline is switched off inside struck text.
 - Sharing pictures to the installed app is missing. Debug mode is not planned.
+
+## To try by hand
+
+The tests use Playwright's WebKit on Linux, which is not the same as Safari.
+
+- In Safari: open the app without a connection and write a note. Copy old notes with
+  images. Paste formatted text from another program. Drag a picture to another line.
+  Agree to activity tags and look at the result. Write with an input method, for example
+  Japanese.
+- On an iPhone: write near the end of a long note with the keyboard open, zoom, and pull
+  to the note before or after.
+- In Firefox: sign in or out in a second tab while an image is being stored in the first,
+  and choose to stay when the browser asks. The first tab should load again by itself.
 
 ## Found in the current app, not changed
 

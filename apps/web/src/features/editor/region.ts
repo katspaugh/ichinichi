@@ -204,6 +204,18 @@ export function connectRegion(
   // Lets the style sheet show the placeholder.
   const markEmpty = () => element.toggleAttribute("data-empty", isBlank(shown));
 
+  /**
+   * Gives an empty region the line that the first letter goes into. Without it, the
+   * letter had to be moved into one, and after that Firefox could not redo anything.
+   */
+  const beginLine = () => {
+    if (element.hasChildNodes()) return;
+    const line = document.createElement("div");
+    line.append(document.createElement("br"));
+    element.append(line);
+    if (getSelection()?.focusNode === element) getSelection()?.collapse(line, 0);
+  };
+
   /** A picture on the page is not an edit, so the block still stands for the stored one. */
   const pictures = showPictures(element, watch, (image, make) => {
     const node = [...element.children].find((child) => child.contains(image));
@@ -235,6 +247,7 @@ export function connectRegion(
       ...latest.blocks.flatMap((block, place) => kept.get(place) ?? render(block)),
     );
     shown = latest.blocks;
+    beginLine();
     markEmpty();
     colourSections(element);
     pictures.update();
@@ -331,6 +344,7 @@ export function connectRegion(
     insert(dataTransfer);
   };
 
+  beginLine();
   markEmpty();
   element.addEventListener("input", input, { signal });
   element.addEventListener("beforeinput", beforeInput, { signal });
