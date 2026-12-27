@@ -1449,6 +1449,17 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@effect/atom-react@npm:4.2.2":
+  version: 4.2.2
+  resolution: "@effect/atom-react@npm:4.2.2"
+  peerDependencies:
+    effect: ^4.2.2
+    react: ">=19.0.0 <20.0.0"
+    scheduler: ">=0.25.0 <0.29.0"
+  checksum: 10c0/42e63d2a991f22515a97b25625a567a89874c2d4d69f5ab0c5d575057e784c79c8b310f0477c1475e590c65aac75227decbc3489b926890ff31e91bbbe95cef1
+  languageName: node
+  linkType: hard
+
 "@emnapi/core@npm:1.10.0":
   version: 1.10.0
   resolution: "@emnapi/core@npm:1.10.0"
@@ -2115,7 +2126,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@ichinichi/store@workspace:packages/store":
+"@ichinichi/store@workspace:*, @ichinichi/store@workspace:packages/store":
   version: 0.0.0-use.local
   resolution: "@ichinichi/store@workspace:packages/store"
   dependencies:
@@ -2147,6 +2158,35 @@ __metadata:
   dependencies:
     "@ichinichi/contracts": "workspace:*"
     effect: "npm:4.2.2"
+  languageName: unknown
+  linkType: soft
+
+"@ichinichi/web@workspace:apps/web":
+  version: 0.0.0-use.local
+  resolution: "@ichinichi/web@workspace:apps/web"
+  dependencies:
+    "@effect/atom-react": "npm:4.2.2"
+    "@ichinichi/contracts": "workspace:*"
+    "@ichinichi/core": "workspace:*"
+    "@ichinichi/crypto": "workspace:*"
+    "@ichinichi/journal": "workspace:*"
+    "@ichinichi/machine": "workspace:*"
+    "@ichinichi/store": "workspace:*"
+    "@ichinichi/testing": "workspace:*"
+    "@noble/ciphers": "npm:2.5.0"
+    "@playwright/test": "npm:^1.57.0"
+    "@testing-library/react": "npm:^16.1.0"
+    "@vitejs/plugin-react": "npm:^6.0.1"
+    dompurify: "npm:^3.4.2"
+    effect: "npm:4.2.2"
+    fake-indexeddb: "npm:^6.2.3"
+    jsdom: "npm:^28.1.0"
+    lucide-react: "npm:^0.563.0"
+    react: "npm:^19.2.0"
+    react-dom: "npm:^19.2.0"
+    scheduler: "npm:^0.27.0"
+    vite: "npm:^8.0.10"
+    vite-plugin-pwa: "npm:^1.2.0"
   languageName: unknown
   linkType: soft
 
@@ -2484,6 +2524,13 @@ __metadata:
     "@emnapi/core": ^1.7.1
     "@emnapi/runtime": ^1.7.1
   checksum: 10c0/2e88e1955258949ccf2d18c79975821ad38071b465ef126a5e14110977b97868867b016c1ad046e963cccc42c0bd9db6c8ff5fd1ebb61b87bb3487f339041658
+  languageName: node
+  linkType: hard
+
+"@noble/ciphers@npm:2.5.0":
+  version: 2.5.0
+  resolution: "@noble/ciphers@npm:2.5.0"
+  checksum: 10c0/8c35b67c70275ec2ce9fdf74c6c3272d85a1ccd99cb28f2e0298762666864f881aa60c183b1d4fa8a5e8cbf7d63a4daa25cbf6f5ba0d04a666ae42879242265f
   languageName: node
   linkType: hard
 

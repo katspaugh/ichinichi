@@ -12,7 +12,6 @@ interface NoteEditorHeaderProps {
   isStatusError?: boolean;
   onRestore?: () => void;
   weatherLabel?: string | null;
-  debugKeyId?: string | null;
   /** Pinned habits with their current streaks (today's view only). */
   streaks?: HabitStatus[];
 }
@@ -26,7 +25,6 @@ export function NoteEditorHeader({
   isStatusError = false,
   onRestore,
   weatherLabel,
-  debugKeyId,
   streaks,
 }: NoteEditorHeaderProps) {
   const parsed = parseDate(date);
@@ -72,11 +70,6 @@ export function NoteEditorHeader({
           >
             Jump to today
           </button>
-        )}
-        {debugKeyId && (
-          <code className={styles.debugKeyBadge} title={debugKeyId}>
-            {debugKeyId.slice(0, 8)}
-          </code>
         )}
       </div>
       {statusText && (

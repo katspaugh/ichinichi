@@ -4,7 +4,7 @@ This document explains how key derivation works in this project, why password ch
 
 ## ELI5 overview
 
-Think of your notes as a treasure chest:
+Think of your synced notes as a treasure chest. (Notes on the device are not encrypted, see [data-flow.md](./data-flow.md).)
 
 - The **DEK** (Data Encryption Key) is the real key that locks/unlocks the chest (your notes).
 - The **KEK** (Key Encryption Key) is a separate key used only to lock/unlock the DEK.
@@ -15,32 +15,32 @@ Because notes are encrypted with the DEK, changing your password only changes ho
 ## Where this lives in code
 
 - KEK derivation, DEK wrapping/unwrapping: `src/storage/vault.ts`
-- Cloud unlock flow: `src/hooks/useVault.ts`
+- Cloud unlock flow: `src/hooks/useVault.ts`, `src/services/vaultService.ts`
 - Supabase storage for wrapped DEKs: `src/storage/userKeyring.ts`
-- Note encryption/decryption: `src/services/e2eeService.ts`, `src/storage/noteStorage.ts`
+- Note encryption/decryption: `src/services/e2eeService.ts`, `src/storage/rxdb/replication.ts`
 
 ## Cloud mode flow (step-by-step)
 
 ### First sign-in
 
-1. Generate a new random DEK (`generateDEK` in `src/storage/vault.ts`).
+1. Use this device's local DEK, or generate a random one (`generateDEK` in `src/storage/vault.ts`).
 2. Derive a KEK from the password with PBKDF2 (`deriveKEK` in `src/storage/vault.ts`).
 3. Wrap the DEK with the KEK (`wrapDEK` in `src/storage/vault.ts`).
-4. Store the wrapped DEK plus KDF salt/iterations in Supabase (`saveUserKeys` in `src/storage/userKeys.ts`).
+4. Store the wrapped DEK plus KDF salt/iterations in Supabase (`saveUserKeyringEntry` in `src/storage/userKeyring.ts`).
 
 ### Later sign-in
 
-1. Fetch wrapped DEK and KDF params from Supabase (`fetchUserKeys` in `src/storage/userKeys.ts`).
+1. Fetch wrapped DEK and KDF params from Supabase (`fetchUserKeyring` in `src/storage/userKeyring.ts`).
 2. Re-derive the KEK from the typed password + stored salt/iterations (`deriveKEK`).
 3. Unwrap the DEK (`unwrapDEK`).
-4. Use the DEK to encrypt/decrypt notes (`src/services/e2eeService.ts`, `src/storage/noteStorage.ts`).
+4. Use the DEK to encrypt notes before upload and decrypt them after download (`src/services/e2eeService.ts`).
 
 ## Why password changes do not re-encrypt notes
 
 Notes are encrypted with the DEK, not the password. A password change only:
 
 - derives a new KEK from the new password, and
-- re-wraps the same DEK with that new KEK (`updatePasswordWrappedKey` in `src/storage/vault.ts`).
+- re-wraps the same DEK with that new KEK (`rewrapCloudKeyring` in `src/services/vaultService.ts`).
 
 Since the DEK is unchanged, note ciphertext is unchanged.
 
@@ -52,13 +52,12 @@ To avoid typing the password on every visit, the DEK can be wrapped with a **dev
 - The DEK is wrapped with the device key and stored locally (`storeDeviceWrappedDEK`).
 - On sign-in, the app first tries to unwrap the DEK with the device key (`tryUnlockWithDeviceDEK`).
 
-## Unified dataset keys (multi-key)
+## Multiple keys
 
-- The app can keep multiple DEKs (key_id) for notes/images.
-- Local-only mode: the local DEK is device-wrapped and stored locally.
-- Cloud mode: all locally known DEKs are wrapped with the password-derived KEK and stored in Supabase.
-- Notes/images carry a key_id so they can be decrypted without re-encrypting data.
-- This avoids re-encryption during sign-in; older data remains readable as long as its key is available.
+- An account can have several DEKs. Each synced note and image carries the `key_id` of its key.
+- Local mode: a local DEK is created and stored on the device, wrapped with the device key. It does not encrypt local notes.
+- First sign-in: local DEKs are wrapped with the password-derived KEK and stored in Supabase. If the account already has keys, those are used and local DEKs are not uploaded.
+- Older data stays readable as long as its key is available.
 
 ### What if the device is cleared?
 
@@ -67,7 +66,7 @@ If browser data is cleared (IndexedDB/local storage wiped):
 - The device key and device-wrapped DEK are deleted.
 - Auto-unlock stops working.
 - You must enter the password to re-derive the KEK and unwrap the DEK.
-- No notes are lost because the wrapped DEK is still stored in Supabase.
+- Synced notes can be read again because the wrapped DEK is still stored in Supabase. Notes that were never synced are lost.
 
 ## Supabase token vs password
 

@@ -1,0 +1,175 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { connectRegion, type Region, type RegionEdit } from "../../src/features/editor/region";
+
+let element: HTMLDivElement;
+let edits: RegionEdit[];
+let region: Region;
+const p = (text: string) => `<div>${text}</div>`;
+
+beforeEach(() => {
+  element = document.createElement("div");
+  element.contentEditable = "true";
+  document.body.append(element);
+  edits = [];
+  region = connectRegion(element, (edit) => void edits.push(edit));
+});
+afterEach(() => {
+  region.disconnect();
+  element.remove();
+});
+
+const caret = (node: Node, offset: number) => getSelection()?.setBaseAndExtent(node, offset, node, offset);
+const caretAt = () => [getSelection()?.anchorNode, getSelection()?.anchorOffset];
+const type = (node: Text, text: string) => {
+  node.data = text;
+  caret(node, text.length);
+  element.dispatchEvent(new Event("input", { bubbles: true }));
+};
+const textOf = (index: number) => element.children[index].firstChild as Text;
+
+describe("adding text", () => {
+  it("puts it at the end as if the user had written it, with the caret in it", () => {
+    region.show({ blocks: [p("a")], seen: 0 });
+    region.append([p("+run"), p("<br>")]);
+    expect(edits).toEqual([
+      { before: [p("a")], after: [p("a"), p("+run"), p("<br>")], seq: expect.any(Number) },
+    ]);
+    expect(caretAt()).toEqual([element.children[2], 0]);
+  });
+
+  it("takes the place of an empty line, and is cleaned", () => {
+    element.innerHTML = "<br>";
+    region.append([`<div onclick="x()">b</div>`]);
+    expect(edits[0].after).toEqual([p("b")]);
+    expect(caretAt()).toEqual([textOf(0), 1]);
+  });
+});
+
+describe("showing a note", () => {
+  it("puts its blocks on the page, sanitised", () => {
+    region.show({ blocks: [p("a"), `<div onclick="x()">b</div>`, "<script>x()</script>"], seen: 0 });
+    expect(element.innerHTML).toBe(p("a") + p("b"));
+  });
+
+  it("leaves the page alone when nothing changed", () => {
+    region.show({ blocks: [p("a")], seen: 0 });
+    const node = element.firstChild;
+    region.show({ blocks: [p("a")], seen: 0 });
+    expect(element.firstChild).toBe(node);
+  });
+});
+
+describe("typing", () => {
+  it("reports what the page showed and what it shows now", () => {
+    region.show({ blocks: [p("a")], seen: 0 });
+    type(textOf(0), "ab");
+    type(textOf(0), "abc");
+    expect(edits).toEqual([
+      { before: [p("a")], after: [p("ab")], seq: expect.any(Number) },
+      { before: [p("ab")], after: [p("abc")], seq: edits[0].seq + 1 },
+    ]);
+  });
+
+  it("wraps loose text in a paragraph, and escapes it", () => {
+    element.append("a < b", document.createElement("b"), document.createElement("div"));
+    element.dispatchEvent(new Event("input"));
+    expect(edits[0].after).toEqual([p("a &lt; b<b></b>"), "<div></div>"]);
+  });
+
+  it("does not rewrite blocks that were not touched", () => {
+    const odd = `<div class="old">a&nbsp;</div>`;
+    region.show({ blocks: [odd, p("b")], seen: 0 });
+    type(textOf(1), "bc");
+    expect(edits[0].after).toEqual([odd, p("bc")]);
+  });
+
+  it("does not store what the browser adds: styles, classes and image addresses", () => {
+    element.innerHTML = `<div class="x" style="color:red">a<img data-image-id="i" src="blob:1"></div>`;
+    element.dispatchEvent(new Event("input"));
+    expect(edits[0].after).toEqual([`<div>a<img data-image-id="i"></div>`]);
+  });
+});
+
+describe("a change from elsewhere", () => {
+  beforeEach(() => region.show({ blocks: [p("a"), p("mine"), p("z")], seen: 0 }));
+
+  it("keeps the caret in its paragraph", () => {
+    const mine = textOf(1);
+    caret(mine, 2);
+    region.show({ blocks: [p("new"), p("a!"), p("mine"), p("z!")], seen: 0 });
+    expect(element.innerHTML).toBe(p("new") + p("a!") + p("mine") + p("z!"));
+    expect(caretAt()).toEqual([mine, 2]);
+  });
+
+  it("puts the caret at the same place when its own paragraph changed", () => {
+    caret(textOf(1), 3);
+    region.show({ blocks: [p("a"), p("mine too"), p("z")], seen: 0 });
+    expect(caretAt()).toEqual([textOf(1), 3]);
+  });
+
+  it("finds its paragraph again when it changed and another came in above it", () => {
+    region.show({ blocks: [p("a"), p("inserted"), p("mine too"), p("z")], seen: 0 });
+    caret(textOf(2), 8);
+    region.show({ blocks: [p("a"), p("one"), p("inserted"), p("mine too!"), p("z")], seen: 0 });
+    expect(caretAt()).toEqual([textOf(3), 8]);
+  });
+
+  it("is not misled by a second paragraph with the same text", () => {
+    const mine = textOf(1);
+    caret(mine, 2);
+    region.show({ blocks: [p("mine"), p("a"), p("mine"), p("z")], seen: 0 });
+    expect(caretAt()).toEqual([mine, 2]);
+    expect(element.children[2].firstChild).toBe(mine);
+  });
+
+  it("stays after the same words when text is added before it in the paragraph", () => {
+    caret(textOf(1), 4);
+    region.show({ blocks: [p("a"), p("all mine"), p("z")], seen: 0 });
+    expect(caretAt()).toEqual([textOf(1), 8]);
+  });
+
+  it("does not take the caret from another place on the page", () => {
+    const other = document.createElement("div");
+    other.append("x");
+    document.body.append(other);
+    caret(other.firstChild as Text, 1);
+    region.show({ blocks: [p("a")], seen: 0 });
+    expect(caretAt()).toEqual([other.firstChild, 1]);
+    other.remove();
+  });
+
+  it("waits until the machine has seen everything typed here", () => {
+    type(textOf(1), "mine!");
+    region.show({ blocks: [p("a"), p("mine"), p("theirs")], seen: 0 });
+    expect(element.innerHTML).toBe(p("a") + p("mine!") + p("z"));
+    region.show({ blocks: [p("a"), p("mine!"), p("theirs")], seen: edits[0].seq });
+    expect(element.innerHTML).toBe(p("a") + p("mine!") + p("theirs"));
+  });
+
+  it("waits until a character is composed", () => {
+    element.dispatchEvent(new CompositionEvent("compositionstart"));
+    region.show({ blocks: [p("b")], seen: 0 });
+    expect(element.children).toHaveLength(3);
+    element.dispatchEvent(new CompositionEvent("compositionend"));
+    expect(element.innerHTML).toBe(p("b"));
+  });
+});
+
+it("says when it is empty, for the placeholder", () => {
+  expect(element.hasAttribute("data-empty")).toBe(true);
+  region.show({ blocks: [p("a")], seen: 0 });
+  expect(element.hasAttribute("data-empty")).toBe(false);
+  element.innerHTML = "<div><br></div>";
+  element.dispatchEvent(new Event("input"));
+  expect(element.hasAttribute("data-empty")).toBe(true);
+});
+
+it("stops listening when it is disconnected", () => {
+  const listener = vi.fn();
+  const other = document.createElement("div");
+  connectRegion(other, listener).disconnect();
+  other.append("x");
+  other.dispatchEvent(new Event("input"));
+  expect(listener).not.toHaveBeenCalled();
+});

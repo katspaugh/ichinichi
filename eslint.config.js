@@ -44,7 +44,6 @@ export default defineConfig([
         {
           patterns: [
             { group: ["**/storage/*", "**/storage"], message: "Components cannot import from storage layer.", allowTypeImports: true },
-            { group: ["**/stores/*", "**/stores"], message: "Components cannot import from stores directly — use hooks.", allowTypeImports: true },
             { group: ["**/domain/*", "**/domain"], message: "Components cannot import from domain layer.", allowTypeImports: true },
             { group: ["**/lib/*", "**/lib"], message: "Components cannot import from lib — use a service or context.", allowTypeImports: true },
           ],
@@ -52,7 +51,7 @@ export default defineConfig([
       ],
     },
   },
-  // NoteEditor: allow services (editor-specific), block storage/stores/domain/lib
+  // NoteEditor: allow services (editor-specific), block storage/domain/lib
   {
     files: ["src/components/NoteEditor/**/*.{ts,tsx}"],
     rules: {
@@ -62,7 +61,6 @@ export default defineConfig([
         {
           patterns: [
             { group: ["**/storage/*", "**/storage"], message: "Components cannot import from storage layer.", allowTypeImports: true },
-            { group: ["**/stores/*", "**/stores"], message: "Components cannot import from stores directly — use hooks.", allowTypeImports: true },
             { group: ["**/domain/*", "**/domain"], message: "Components cannot import from domain layer.", allowTypeImports: true },
             { group: ["**/lib/*", "**/lib"], message: "Components cannot import from lib — use a service or context.", allowTypeImports: true },
           ],
@@ -70,7 +68,7 @@ export default defineConfig([
       ],
     },
   },
-  // Domain must not depend on UI, controllers, hooks, or stores.
+  // Domain must not depend on UI, controllers, or hooks.
   {
     files: ["src/domain/**/*.{ts,tsx}"],
     rules: {
@@ -82,24 +80,6 @@ export default defineConfig([
             { group: ["**/components/*", "**/components"], message: "Domain cannot import from components.", allowTypeImports: true },
             { group: ["**/controllers/*", "**/controllers"], message: "Domain cannot import from controllers.", allowTypeImports: true },
             { group: ["**/hooks/*", "**/hooks"], message: "Domain cannot import from hooks.", allowTypeImports: true },
-            { group: ["**/stores/*", "**/stores"], message: "Domain cannot import from stores.", allowTypeImports: true },
-          ],
-        },
-      ],
-    },
-  },
-  // Stores must not depend on UI, controllers, or hooks.
-  {
-    files: ["src/stores/**/*.{ts,tsx}"],
-    rules: {
-      "no-restricted-imports": "off",
-      "@typescript-eslint/no-restricted-imports": [
-        "error",
-        {
-          patterns: [
-            { group: ["**/components/*", "**/components"], message: "Stores cannot import from components.", allowTypeImports: true },
-            { group: ["**/controllers/*", "**/controllers"], message: "Stores cannot import from controllers.", allowTypeImports: true },
-            { group: ["**/hooks/*", "**/hooks"], message: "Stores cannot import from hooks.", allowTypeImports: true },
           ],
         },
       ],
@@ -134,6 +114,10 @@ export default defineConfig([
               importNames: ["useState", "useReducer", "useEffect", "useLayoutEffect"],
               message: "Model this as a state machine (@ichinichi/machine).",
             },
+            ...["effect/reactivity", "@effect/atom-react"].map((name) => ({
+              name,
+              message: "Use the adapters in src/platform/.",
+            })),
           ],
         },
       ],

@@ -39,7 +39,6 @@ interface NoteEditorViewProps {
   dropIndicatorPosition?: DropIndicatorPosition | null;
   footer?: ReactNode;
   weatherLabel?: string | null;
-  debugKeyId?: string | null;
 }
 
 export function NoteEditorView({
@@ -65,7 +64,6 @@ export function NoteEditorView({
   dropIndicatorPosition,
   footer,
   weatherLabel,
-  debugKeyId,
 }: NoteEditorViewProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const bodyClassName = styles.body;
@@ -112,7 +110,6 @@ export function NoteEditorView({
         isStatusError={isStatusError}
         onRestore={onRestore}
         weatherLabel={weatherLabel}
-        debugKeyId={debugKeyId}
       />
       <div className={bodyClassName}>
         <NoteEditorContent

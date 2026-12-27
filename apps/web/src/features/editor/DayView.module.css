@@ -1,0 +1,141 @@
+.editor {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  width: min(100%, 65ch);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 3px;
+  margin-bottom: var(--spacing-lg);
+  gap: var(--spacing-md);
+  width: 100%;
+  max-width: 65ch;
+  position: relative;
+}
+
+.headerTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  flex-wrap: wrap;
+  flex: 1;
+  min-width: 0;
+}
+
+.date {
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+}
+
+.moonEmoji {
+  filter: saturate(0.25) contrast(0.5) brightness(1.3);
+}
+
+.readonlyBadge {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  background-color: var(--color-surface);
+  padding: var(--spacing-xs) var(--spacing-sm);
+  border-radius: var(--radius-sm);
+  white-space: nowrap;
+}
+
+.jumpToTodayButton {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  background: none;
+  border: none;
+  padding: var(--spacing-xs) 0;
+  cursor: pointer;
+  white-space: nowrap;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.jumpToTodayButton:hover {
+  color: var(--color-text);
+}
+
+.jumpToTodayButton:focus-visible {
+  outline: 2px solid var(--color-text-muted);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.status {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  animation: note-status-fade-in 200ms ease forwards;
+}
+
+.statusError {
+  color: var(--color-error, #ef4444);
+}
+
+.body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  min-height: 0;
+  max-width: 65ch;
+}
+
+@keyframes note-status-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Desktop: the date stands in the row of the app's header. */
+@media (min-width: 769px) {
+  .header {
+    position: fixed;
+    top: var(--spacing-md);
+    left: calc(var(--spacing-md) + var(--sidebar-width, 30%) + var(--spacing-md) + var(--editor-h-padding, var(--spacing-xl)));
+    margin: 3px var(--header-margin, 0) 0;
+    z-index: 5;
+  }
+}
+
+@media (min-width: 769px) and (max-width: 930px) {
+  .header {
+    left: 160px;
+  }
+}
+
+@media (max-width: 768px) {
+  .header {
+    flex-shrink: 0;
+  }
+
+  .body {
+    flex: 1;
+  }
+}
+
+.text {
+  flex: 1;
+  min-height: 100%;
+  padding-bottom: max(40vh, var(--keyboard-inset-bottom, 0px));
+}
+
+.text[data-empty]::before {
+  content: attr(data-placeholder);
+  color: var(--color-text-muted);
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: block;
+}
