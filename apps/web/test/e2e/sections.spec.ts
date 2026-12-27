@@ -316,6 +316,20 @@ test("code keeps links, pictures and text that looks like HTML", async ({ page }
   await expect.poll(parts).toEqual(before);
 });
 
+test("a picture alone can be marked as code without being lost", async ({ page }) => {
+  await openWith(page, ['<div>a<img data-image-id="i" alt="a.png">b</div>']);
+  await noteOf(page).getByText("b").click();
+  await noteOf(page).evaluate((note) => {
+    const line = note.firstElementChild as Element;
+    getSelection()?.setBaseAndExtent(line, 1, line, 2);
+  });
+  await press(page, ["ControlOrMeta+Shift+m"]);
+  await expect.poll(() => content(page)).toMatch(/<code><img [^>]*data-image-id="i"[^>]*><\/code>/);
+  await press(page, ["End"]);
+  await page.keyboard.type("c");
+  await expect.poll(() => content(page)).toMatch(/data-image-id="i".*bc/);
+});
+
 test("a note can begin with code", async ({ page }) => {
   await open(page, `/?date=${YESTERDAY}`);
   await noteOf(page).focus();

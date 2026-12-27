@@ -77,6 +77,21 @@ it("leaves headers alone that the user does not change, whatever they say", () =
   expect(edits.at(-1)?.after).toEqual([p("Morning runs"), p("ab")]);
 });
 
+it.each(['<img data-image-id="i">', "<br>"])("keeps code that holds only %s", (held) => {
+  region.show({ blocks: [`<div>a<code>${held}</code></div>`], seen: 0 });
+  type(textOf(0), "ab");
+  expect(edits.at(-1)?.after).toEqual([`<div>ab<code>${held}</code></div>`]);
+});
+
+it("does not store code that nothing was typed into", () => {
+  region.show({ blocks: [p("a")], seen: 0 });
+  const code = document.createElement("code");
+  code.append("\u200b");
+  element.children[0].append(code);
+  type(textOf(0), "ab");
+  expect(edits.at(-1)?.after).toEqual([p("ab")]);
+});
+
 it("does not take the whole note for one line when marking code", () => {
   const original = document.execCommand;
   document.execCommand = vi.fn(() => true);

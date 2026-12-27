@@ -80,7 +80,8 @@ function blockOf(node: HTMLElement): string {
   for (const code of box.querySelectorAll("code")) {
     const first = code.firstChild;
     if (first instanceof Text && first.data.startsWith(FILLER)) first.deleteData(0, FILLER.length);
-    if (!code.textContent) code.remove();
+    // A picture or a break in it is content, too.
+    if (!code.textContent && !code.firstElementChild) code.remove();
   }
   return box.innerHTML;
 }
