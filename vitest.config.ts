@@ -18,6 +18,11 @@ export default defineConfig({
     globals: true,
     environment: "node",
     setupFiles: ["./vitest.setup.ts"],
+    // Instead of what a .env file says: no unit test may ever reach a real project.
+    env: {
+      VITE_SUPABASE_URL: "https://no-such-project.supabase.co",
+      VITE_SUPABASE_PUB_KEY: "public",
+    },
     include: [
       "src/__tests__/**/*.test.{ts,tsx}",
       "{packages,apps}/*/test/**/*.test.{ts,tsx}",
