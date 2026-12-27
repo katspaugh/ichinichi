@@ -17,7 +17,8 @@ import type { DailyWeatherData } from "../../domain/weather/WeatherRepository";
 interface NoteEditorProps {
   date: string;
   content: string;
-  onChange: (content: string) => void;
+  /** `base` is the text the edit started from. */
+  onChange: (content: string, base: string) => void;
   isClosing: boolean;
   hasEdits: boolean;
   isSaving: boolean;
