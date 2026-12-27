@@ -1,5 +1,8 @@
 # Data Flow
 
+> About the app from before December 27, 2026, in `src`. For the present one see
+> [architecture.md](../architecture.md) and [encryption.md](../encryption.md).
+
 How notes and images move between the editor, the device and Supabase.
 
 ## On the device

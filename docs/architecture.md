@@ -1,34 +1,43 @@
 # Architecture
 
-## Layers
+About the app in `apps/web` and `packages`. The app from before December 27, 2026 is still in
+`src`, for going back. It is described in [previous/](previous/architecture.md).
 
-| Layer | Folders | Role |
-| --- | --- | --- |
-| UI | `src/components` | Views |
-| Orchestration | `src/controllers`, `src/contexts`, `src/hooks` | State, effects, view models |
-| Domain | `src/domain` | Types, interfaces and rules for crypto, vault and weather |
-| Infrastructure | `src/storage`, `src/services` | RxDB, sync, encryption, Supabase |
+## Packages
 
-`src/contexts/ServiceProvider.tsx` creates the Supabase-backed services and passes
-them down through React context.
+| Package | Role |
+| --- | --- |
+| `core` | Days, notes, editing rules, merging. Pure functions |
+| `contracts` | Interfaces between the packages: stores, server, encryption |
+| `crypto` | Keys and encryption. See [encryption.md](encryption.md) |
+| `journal` | Reads, writes and merges notes, and encrypts them on the way to the store |
+| `store` | IndexedDB. Sees only sealed bytes |
+| `sync` | Keeps the store and the server in step. Sees only sealed bytes |
+| `remote-supabase` | The server side of `contracts`, and sessions |
+| `machine` | A small runner for state machines |
+| `legacy-import` | Reads the notes from before December 27, 2026 |
+| `testing` | Stand-ins and shared tests for the contracts |
+| `boundaries` | Which package may import which: `boundaries.json`, checked by a test |
 
-## Import rules
+`apps/web` puts them together. Each folder in `apps/web/src/features` is one feature. Most have
+a pure state machine (`machine.ts`), a service that runs its commands with Effect
+(`service.ts`), and React components that show the state and send events.
 
-ESLint enforces these. Type-only imports are allowed.
+## How a note travels
 
-- Components do not import from `storage`, `domain` or `lib`.
-- Domain does not import from `components`, `controllers` or `hooks`.
+```text
+editor -> journal (encrypts) -> store (IndexedDB) -> sync -> server
+                                      |
+editor <- journal (opens, merges) <---+<- sync <- server
+```
 
-Infrastructure should not import from the UI or orchestration layers. Nothing
-checks this automatically.
+- Each edit is stored on the device at once. What a closing page has not stored yet goes to
+  localStorage, encrypted, and is stored at the next start.
+- Sync sends what was written after three seconds without a keystroke, after 30 seconds of
+  typing, or when the page is hidden.
+- The server takes a new version of a record only from a device that has seen the last one.
+  Otherwise the device merges both versions and sends the result. The text of both is kept.
+- Only one tab syncs at a time.
 
-## Encryption boundary
-
-Notes and images are plain on the device and encrypted before upload. The
-replication modifiers in `src/storage/rxdb/replication.ts` are the only place where
-notes cross that boundary. See [data-flow.md](./data-flow.md).
-
-## Errors
-
-Repositories return `Result<T, E>` (`src/domain/result.ts`) instead of throwing.
-Unexpected errors go to `reportError()` in `src/utils/errorReporter.ts`.
+What the app does in detail is in [apps/web/BEHAVIOUR.md](../apps/web/BEHAVIOUR.md), and why in
+[rewrite/DECISIONS.md](rewrite/DECISIONS.md).

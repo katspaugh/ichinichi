@@ -1,7 +1,7 @@
 # What the app does
 
 Taken from the current app's code and tests (`src/`, `tests/`) at `3504b01`, not
-from `docs/app-spec.md`. This is the checklist for the rewrite.
+from `docs/previous/app-spec.md`. This is the checklist for the rewrite.
 
 - `[x]` works in the new app. Tests cover it, except how it looks: scrolling and
   snapping on phones, and the blink of a finished entry, were only looked at

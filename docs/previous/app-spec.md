@@ -1,5 +1,8 @@
 # Ichinichi App Spec
 
+> About the app from before December 27, 2026, in `src`. For the present one see
+> [architecture.md](../architecture.md) and [encryption.md](../encryption.md).
+
 What the app does today, with pointers to the code. For storage and sync see
 [data-flow.md](./data-flow.md); for keys see [key-derivation.md](./key-derivation.md).
 

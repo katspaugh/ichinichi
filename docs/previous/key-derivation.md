@@ -1,5 +1,8 @@
 # Key Derivation, KEK/DEK, and Unlock Flow
 
+> About the app from before December 27, 2026, in `src`. For the present one see
+> [architecture.md](../architecture.md) and [encryption.md](../encryption.md).
+
 This document explains how key derivation works in this project, why password changes do not re-encrypt all notes, and how device unlock and Supabase tokens fit in.
 
 ## ELI5 overview

@@ -16,12 +16,11 @@ A minimalist daily notes application designed to help you build and maintain a c
 - **Future Dates Disabled**: Focus on today, not tomorrow
 - **Empty Note Auto-Delete**: If you write nothing, nothing is saved—keeping your calendar clean
 
-### 🔐 **End-to-End Encrypted Sync**
+### 🔐 **End-to-End Encrypted**
 
-- **Client-Side Encryption**: Your notes are encrypted before they leave your device
-- **Zero-Knowledge Architecture**: We can't read your notes, even if we wanted to
-- **AES-GCM Encryption**: Industry-standard cryptographic protection
-- **Device & Cloud Keys**: Multi-key support ensures your data is always secure
+- **Encrypted on Your Device**: Notes, their dates and images are encrypted before they are stored or sent
+- **The Server Can't Read Them**: It never gets your password, your recovery key or the key to your notes
+- **Recovery Key**: Forgot your password? The recovery key opens your notes, and only you have it
 
 ### 🎯 **Exceptional User Experience**
 
@@ -44,19 +43,19 @@ Visit the live demo: [Demo](https://ichinichi.app)
 
 ## Tech Stack
 
-- **React 18** - UI framework
-- **TypeScript** - Type safety
-- **Vite** - Fast build tool and dev server
-- **CSS Custom Properties** - Theming system
-- **IndexedDB** - Local persistence
+- **React 19** - UI framework
+- **TypeScript** and **Effect 4** - Services, errors and concurrency
+- **Vite** - Build tool and dev server
+- **IndexedDB** - Local persistence, encrypted
+- **WebCrypto** and **Argon2id** - Encryption and key derivation
 - **Supabase** - Optional sync backend
 
 ## Getting Started
 
 ### Prerequisites
 
-- Node.js 18+ or higher
-- Yarn (recommended) or npm
+- Node.js 20.19 or newer
+- Yarn 4, through Corepack: `corepack enable`
 
 ### Installation
 
@@ -71,19 +70,19 @@ cd ichinichi
 
 ```bash
 yarn install
-# or
-npm install
 ```
 
 3. Start the development server:
 
 ```bash
-yarn dev
-# or
-npm run dev
+yarn workspace @ichinichi/web dev
 ```
 
-4. Open [http://localhost:5173](http://localhost:5173) in your browser
+4. Open [http://127.0.0.1:5174](http://127.0.0.1:5174) in your browser
+
+Without a server in the settings, nothing about accounts is shown. [STATUS.md](STATUS.md) says how
+to try accounts and sync with a Supabase on your own computer. `yarn dev` starts the previous
+app, which is still in `src`.
 
 ## Building for Production
 
@@ -91,20 +90,20 @@ Build the optimized production bundle:
 
 ```bash
 yarn build
-# or
-npm run build
 ```
 
 This builds the app in `apps/web` into `dist`, with the settings of ichinichi.app that are
 written in `scripts/build-release.mjs`. The variables of the host are not used. The previous
 app, in `src`, is built with `yarn build:previous`.
 
+To host it yourself with sync, create a Supabase project, apply only
+`supabase/migrations/20261226_encrypted_journals.sql` to it, and put its address and publishable
+key into `scripts/build-release.mjs`.
+
 Preview the production build locally:
 
 ```bash
 yarn preview
-# or
-npm run preview
 ```
 
 ## Deployment
@@ -173,7 +172,7 @@ This is a standard Vite + React app and can be deployed to:
 ### Viewing Past Notes
 
 1. Days with notes show a small dot indicator
-2. Click any past date to view its note (read-only, except yesterday)
+2. Click any past date to view its note. Only yesterday's note, and empty days of the last month, can be edited
 3. Future dates are not clickable
 
 ### Navigating Years
@@ -200,71 +199,56 @@ This is a standard Vite + React app and can be deployed to:
 
 1. Open the app and start writing immediately (local mode by default).
 2. After your first note, you can choose to sign in and sync, or keep using it locally.
-3. Signing in creates a cloud account and migrates your existing local notes.
+3. Signing up shows you a recovery key to keep. Then your notes are synced, encrypted.
 4. You can keep working offline; sync catches up when you are back online.
 
 ## Project Structure
 
 ```
-src/
-├── components/    # Views: calendar, today's log, note editor, settings, dialogs
-├── controllers/   # View models for the app and its dialogs
-├── contexts/      # React context providers
-├── hooks/         # State and effects
-├── domain/        # Types, interfaces and rules
-├── services/      # Encryption, Supabase client, device preferences
-├── storage/       # RxDB database, cloud sync, keys
-├── utils/         # Dates, sanitizing, URL state
-└── styles/        # CSS and themes
+apps/web/               # The app
+└── src/features/       # One folder for each feature: editor, calendar, account, search, ...
+packages/
+├── core/               # Days, notes, editing rules, merging
+├── contracts/          # Interfaces between the packages
+├── crypto/             # Keys and encryption
+├── journal/            # Reads, writes and merges encrypted notes
+├── store/              # IndexedDB
+├── sync/               # Keeps the device and the server in step
+├── remote-supabase/    # The server side
+├── machine/            # State machines
+├── legacy-import/      # Reads notes from before December 27, 2026
+└── testing/ boundaries/
+src/                    # The previous app, kept for going back
 ```
 
-See `docs/architecture.md` for how the layers fit together.
+See [docs/architecture.md](docs/architecture.md) for how the parts fit together.
 
 ## Security & Privacy
 
-### End-to-End Encryption (E2EE)
+Your notes are encrypted with **AES-256-GCM** before they are stored on your device, and stay
+encrypted on the way to the server.
 
-Your notes are encrypted with **AES-GCM** before they ever leave your device. On the device itself they are stored without encryption, so anyone with access to your browser profile can read them. For synced notes this means:
+- **One random key for each journal.** It is never stored as it is, only wrapped by a key of your
+  device, by your password and by your recovery key. Any one of them opens it.
+- **The device key** stays in your browser and cannot be read out of it. With it the app opens
+  without asking for a password.
+- **Your password never leaves your device.** The server gets a secret derived from it, which
+  cannot open your notes. Changing the password does not encrypt the notes again.
+- **The recovery key** is shown when you sign up. If you lose it and your password, nobody can
+  open the notes on the server.
+- **What the server sees:** your email address, how many notes and images there are, roughly how
+  large, and when they change. Not their text, dates or weather.
 
-- **Zero-Knowledge**: We can't read your notes, even if we wanted to
-- **Visible Metadata**: Note dates, timestamps and photo details, such as file names and sizes, are not encrypted
-- **Client-Side Only**: Encryption happens in your browser, not on our servers
-- **Industry Standard**: Using the same cryptographic primitives as major messaging apps
+Somebody who uses your browser profile can open the app and read your notes, also after you have
+signed out. Clearing the browser's data deletes the notes on that device. Without an account
+there is no other copy, so export them first.
 
-### Key Management
-
-- **Local Mode**: Device-bound keys auto-unlock seamlessly
-- **Cloud Mode**: Password-derived keys with secure key wrapping
-- **Multi-Key Support**: Notes work across devices without re-encryption
-
-### Data Storage
-
-For a deeper explanation of the key hierarchy and unlock flow, see `docs/key-derivation.md`.
-For the data flow across local storage and cloud sync, see `docs/data-flow.md`.
-
-#### Local mode (default)
-
-- A device-bound vault key is created on first load without prompting.
-- Notes and images are stored in IndexedDB without encryption. The vault key does not protect them on the device.
-- The vault can auto-unlock using a non-exportable device key stored in IndexedDB.
-
-#### Cloud mode (optional)
-
-- When you sign in, a password-derived key wraps the same vault key.
-- Notes are encrypted client-side before syncing to Supabase.
-- An unencrypted local copy is kept for offline use.
-
-#### Data durability
-
-- Clearing browser data deletes local notes and local keys.
-- Cloud sync acts as a backup once you sign in.
+The whole story, with its limits: [docs/encryption.md](docs/encryption.md).
 
 ## Browser Support
 
-- Chrome/Edge 90+
-- Firefox 88+
-- Safari 14+
-- Any modern browser with ES2020 support
+Current versions of Chrome, Edge, Firefox and Safari. The browser tests run in Chromium, Firefox
+and WebKit.
 
 ## Development
 
@@ -280,14 +264,12 @@ Run the linter:
 
 ```bash
 yarn lint
-# or
-npm run lint
 ```
 
 ### Architecture Principles
 
 - **Minimalism**: Only essential features, no bloat—designed for daily use
-- **Privacy First**: Note text and photos are end-to-end encrypted before they leave the device
+- **Privacy First**: Notes and images are encrypted before they are stored or leave the device
 - **Local-First**: All data stays in your browser until you choose otherwise
 - **Type Safety**: Full TypeScript coverage for reliability
 - **Responsive**: Mobile-first design approach

@@ -1,6 +1,13 @@
 # Ichinichi
 
-Minimalist daily notes app. Year-at-a-glance calendar. Local-first, optional cloud sync. Stored in IndexedDB without encryption, encrypted before upload. Today and yesterday editable, empty days for up to a month, other past days read-only, future disabled.
+Minimalist daily notes app. Year-at-a-glance calendar. Local-first, optional cloud sync. Notes are encrypted on the device and on the server. Today and yesterday editable, empty days for up to a month, other past days read-only, future disabled.
+
+## Two apps in this repository
+
+- **The app**: `apps/web` and `packages`. Effect 4, React 19, one state machine for each feature. Changes go here. Read `docs/architecture.md`, `docs/encryption.md` and `apps/web/BEHAVIOUR.md` first.
+- **The previous app**: `src`, `tests`. Replaced on December 27, 2026 and kept for going back. The sections from "Tech Stack" on are about it, and so is `yarn dev`.
+
+For the app: `yarn workspace @ichinichi/web dev`, `yarn typecheck`, `yarn lint`, `yarn knip`, `yarn test`, `yarn workspace @ichinichi/web test:e2e`. Which package may import which is in `packages/boundaries/boundaries.json`. Never build it with the previous app's Supabase project as `VITE_SUPABASE_URL`.
 
 ## Core Rules
 
@@ -16,7 +23,7 @@ Minimalist daily notes app. Year-at-a-glance calendar. Local-first, optional clo
 4. `npm test` — no regressions
 5. `npm run typecheck` — no type errors
 
-## Tech Stack
+## Tech Stack (previous app, like everything below)
 
 React 19 + TypeScript, Vite, RxDB (Dexie/IndexedDB), Supabase (optional sync), CSS custom properties
 
@@ -178,8 +185,10 @@ src/
 
 ## Reference Docs
 
-- `docs/app-spec.md` — business logic, flows
-- `docs/architecture.md` — layer boundaries
-- `docs/data-flow.md` — local storage and cloud sync
-- `docs/key-derivation.md` — KEK/DEK, unlock flow
+All about the previous app:
+
+- `docs/previous/app-spec.md` — business logic, flows
+- `docs/previous/architecture.md` — layer boundaries
+- `docs/previous/data-flow.md` — local storage and cloud sync
+- `docs/previous/key-derivation.md` — KEK/DEK, unlock flow
 
