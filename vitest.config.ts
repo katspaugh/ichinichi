@@ -17,6 +17,8 @@ export default defineConfig({
   test: {
     globals: true,
     environment: "node",
+    // Tests of whole screens take a second, but several on a computer that runs more than this.
+    testTimeout: 20_000,
     setupFiles: ["./vitest.setup.ts"],
     include: [
       "src/__tests__/**/*.test.{ts,tsx}",

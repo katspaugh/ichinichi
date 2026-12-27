@@ -1,4 +1,5 @@
 import { exporting } from "../features/export";
+import { importNotes, oldServer } from "../features/import";
 import { Messages } from "../features/notices";
 import { Intro } from "../features/intro";
 import { links } from "../features/settings";
@@ -21,6 +22,7 @@ export const features: ReadonlyArray<Feature> = [
   { name: "messages", Overlay: Messages },
   updates,
   weather,
+  importNotes(oldServer),
   exporting,
   links,
 ];

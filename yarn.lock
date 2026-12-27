@@ -2087,7 +2087,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@ichinichi/legacy-import@workspace:packages/legacy-import":
+"@ichinichi/legacy-import@workspace:*, @ichinichi/legacy-import@workspace:packages/legacy-import":
   version: 0.0.0-use.local
   resolution: "@ichinichi/legacy-import@workspace:packages/legacy-import"
   dependencies:
@@ -2171,6 +2171,7 @@ __metadata:
     "@ichinichi/core": "workspace:*"
     "@ichinichi/crypto": "workspace:*"
     "@ichinichi/journal": "workspace:*"
+    "@ichinichi/legacy-import": "workspace:*"
     "@ichinichi/machine": "workspace:*"
     "@ichinichi/store": "workspace:*"
     "@ichinichi/testing": "workspace:*"

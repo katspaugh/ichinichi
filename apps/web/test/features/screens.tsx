@@ -9,9 +9,8 @@ import { afterEach, beforeEach, vi } from "vitest";
 import { start } from "../../src/app/start";
 import type { Feature } from "../../src/ui/feature";
 
-// The whole app starts here, with real encryption. A busy computer needs time for that.
-configure({ asyncUtilTimeout: 8_000 });
-vi.setConfig({ testTimeout: 30_000 });
+// The default of a second is too short for a whole app on a busy computer.
+configure({ asyncUtilTimeout: 10_000 });
 
 let runtime: Awaited<ReturnType<typeof start>> | undefined;
 

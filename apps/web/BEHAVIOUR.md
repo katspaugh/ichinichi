@@ -253,4 +253,4 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
 - [ ] Sign-up, sign-in, sign-out, password reset, vault unlock and their messages.
       [Task 5]
 - [ ] Sync status in the header, and sync on click. [Task 5]
-- [ ] Moving existing notes over. [Task 6]
+- [x] Moving existing notes over.

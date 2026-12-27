@@ -16,6 +16,7 @@
     "@ichinichi/core": "workspace:*",
     "@ichinichi/crypto": "workspace:*",
     "@ichinichi/journal": "workspace:*",
+    "@ichinichi/legacy-import": "workspace:*",
     "@ichinichi/machine": "workspace:*",
     "@ichinichi/store": "workspace:*",
     "@noble/ciphers": "2.5.0",
