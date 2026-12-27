@@ -32,8 +32,9 @@ if the user chooses the same old password again, or on a device that still has t
 
 It is the only option in which nothing that works today changes, so a mistake costs a new
 deployment and not somebody's notes. Most of it exists: the import signs in to the old
-project by itself at the first sign-in (decision 24), and `readOnlyFetch` in `packages/legacy-import/src/cloud.ts` refuses every request
-there that is neither that sign-in nor a read.
+project by itself at the first sign-in (decision 24), and `readOnlyFetch` in
+`packages/legacy-import/src/cloud.ts` refuses every request there that is neither that
+sign-in nor a read.
 
 Steps, each only after the owner's word:
 
@@ -49,7 +50,10 @@ Steps, each only after the owner's word:
    and those of the current app. Links in emails may lead to `http://127.0.0.1:5174/`
    and `http://127.0.0.1:8083/`; the address of a trial build must be added. The owner
    switched off "Confirm email", so signing up needs no email. Left: SMTP, without which
-   "Forgot password?" reaches nobody outside the team.
+   "Forgot password?" reaches nobody outside the team. Decide about "Confirm email" again
+   before others use the app: without it, anybody can sign up with somebody else's address.
+   The owner of the address is then told that the account has moved already, and only a
+   password reset by email helps.
 2. Put a trial build on another address, with `VITE_SUPABASE_URL` and
    `VITE_SUPABASE_PUB_KEY` of the new project and `VITE_OLD_SUPABASE_URL` and
    `VITE_OLD_SUPABASE_PUB_KEY` of the current one. Move one account and compare
