@@ -376,13 +376,13 @@ test("a word dragged within a note moves", async ({ page }) => {
 
 test("keeps the text on screen when a newer version took over the storage", async ({ page }) => {
   await open(page, `/?date=${TODAY}`);
-  await page.evaluate(
-    () =>
-      new Promise((resolve) => {
-        const request = indexedDB.open("sealed-journal/dev", 99);
-        request.onsuccess = resolve;
-      }),
-  );
+  await page.evaluate(async () => {
+    const all = await indexedDB.databases();
+    const journal = all.find(({ name }) => name?.startsWith("sealed-journal/journal-"));
+    if (!journal?.name) throw new Error("No journal");
+    const request = indexedDB.open(journal.name, 99);
+    await new Promise((resolve) => (request.onsuccess = resolve));
+  });
   await composer(page).pressSequentially("still here");
   await expect(page.getByText(/newer version of the app/)).toBeVisible();
   await expect(composer(page)).toHaveText("still here");

@@ -111,7 +111,8 @@ test("a click opens a link in a new tab, in every kind of text", async ({ page, 
     const other = await opened;
     await expect(other).toHaveURL("https://a.example/x");
     expect(await other.evaluate(() => window.opener)).toBeNull();
-    await expect(page).toHaveURL(`/?date=${day}`);
+    // The page with the note stays on its day.
+    await expect(page).toHaveURL(new RegExp(`date=${day}$`));
     await other.close();
   }
 });
