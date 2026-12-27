@@ -41,7 +41,7 @@ export interface Media {
 const origins = new WeakMap<Node, { readonly html: string; readonly block: string }>();
 let edits = 0;
 /** Every WebKit calls itself 605.1.15, and Chromium 537.36. */
-const IS_WEBKIT = navigator.userAgent.includes("AppleWebKit/605");
+const isWebKit = () => navigator.userAgent.includes("AppleWebKit/605");
 /** Marks text dragged out of a note, which is clean. No other page can know the value. */
 const OWN_DRAG = "application/x-ichinichi-drag";
 let ownDrag = "";
@@ -212,7 +212,7 @@ export function connectRegion(
    * Not in WebKit, where undoing a link in such a line takes back all of its text.
    */
   const beginLine = () => {
-    if (element.hasChildNodes() || IS_WEBKIT) return;
+    if (element.hasChildNodes() || isWebKit()) return;
     const line = document.createElement("div");
     line.append(document.createElement("br"));
     element.append(line);
