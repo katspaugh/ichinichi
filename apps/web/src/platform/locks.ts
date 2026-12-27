@@ -1,32 +1,47 @@
-import { Effect } from "effect";
+import { Effect, type Scope } from "effect";
 
 type Release = () => void;
 
-function request(name: string, options: LockOptions): Effect.Effect<Release | null> {
-  return Effect.callback((resume) => {
+/** Null when `patience` milliseconds were not enough. */
+const request = (name: string, patience?: number): Effect.Effect<Release | null> =>
+  Effect.callback((resume) => {
     if (typeof navigator === "undefined" || !navigator.locks) {
       return resume(Effect.succeed(() => undefined));
     }
     const waiting = new AbortController();
+    const giveUp = () => waiting.abort();
+    const timer = patience === undefined ? undefined : setTimeout(giveUp, patience);
+    let release: Release | undefined;
     navigator.locks
-      // A browser does not allow both options together.
-      .request(name, options.ifAvailable ? options : { signal: waiting.signal }, (lock) => {
-        if (!lock) return resume(Effect.succeed(null));
-        return new Promise<void>((release) => resume(Effect.succeed(release)));
+      .request(name, { signal: waiting.signal }, () => {
+        clearTimeout(timer);
+        return new Promise<void>((resolve) => {
+          release = resolve;
+          resume(Effect.succeed(resolve));
+        });
       })
-      // Only when the wait was given up.
-      .catch(() => undefined);
-    return Effect.sync(() => waiting.abort());
+      .catch(() => resume(Effect.succeed(null)));
+    return Effect.sync(() => {
+      clearTimeout(timer);
+      giveUp();
+      // It may have been granted in the same moment.
+      release?.();
+    });
   });
-}
 
 /**
- * Waits for a lock that all tabs share, and returns what releases it. The browser
- * releases it too when the page goes away. Without support there is no waiting.
+ * Waits for a lock that all tabs share, and holds it until the scope closes. The
+ * browser releases it too when the page goes away. Returns whether it has the lock:
+ * false only if `patience` milliseconds were not enough. Without support in the
+ * browser it always has.
  */
-export const lock = (name: string): Effect.Effect<Release> =>
-  Effect.map(request(name, {}), (release) => release ?? (() => undefined));
-
-/** The same without waiting. Null if another tab, or this one, has the lock. */
-export const tryLock = (name: string): Effect.Effect<Release | null> =>
-  request(name, { ifAvailable: true });
+export const holdLock = (
+  name: string,
+  patience?: number,
+): Effect.Effect<boolean, never, Scope.Scope> =>
+  // Interruptible, or closing the app would wait for other tabs.
+  Effect.acquireRelease(
+    request(name, patience),
+    (release) => Effect.sync(() => release?.()),
+    { interruptible: true },
+  ).pipe(Effect.map((release) => release !== null));
