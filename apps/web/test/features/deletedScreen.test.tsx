@@ -41,6 +41,25 @@ it("notices that the open note is deleted, and that it is written again", async 
   await waitFor(() => expect(restore()).toBeNull());
 });
 
+it("looks at each day when one leads straight to the next", async () => {
+  await run("/?date=01-01-2020", [deleted], { "01-01-2020": [div("a walk")] });
+  await write("02-01-2020", [div("a swim")]);
+  await write("02-01-2020", []);
+  await screen.findByText("a walk");
+  expect(restore()).toBeNull();
+  for (const [day, isDeleted] of [
+    ["02-01-2020", true],
+    ["01-01-2020", false],
+    ["02-01-2020", true],
+  ] as const) {
+    window.history.replaceState(null, "", `/#date=${day}`);
+    fireEvent.popState(window);
+    if (isDeleted) await screen.findByText("This note was deleted");
+    else await screen.findByText("a walk");
+    await waitFor(() => expect(restore() !== null).toBe(isDeleted));
+  }
+});
+
 it("says nothing on a day that never had a note", async () => {
   await run("/?date=01-01-2020", [deleted], { "02-01-2020": [div("a walk")] });
   await write("02-01-2020", []);

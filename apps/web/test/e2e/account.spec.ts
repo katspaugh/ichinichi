@@ -264,7 +264,6 @@ test("a deleted note can be restored on any device of the account, and only ther
   cloud,
   device,
 }) => {
-  test.slow();
   const text = "Worth restoring";
   const restore = (on: Page) => button(on, "Restore");
   /** Waits until the server has a newer version of the only note. */

@@ -25,10 +25,10 @@ const touch = (edges: { atTop?: boolean; atBottom?: boolean }, fingers = 1): Pul
 const top = touch({ atTop: true });
 const bottom = touch({ atBottom: true });
 const both = touch({ atTop: true, atBottom: true });
-const move = (by: number, isSelecting = false): PullEvent => ({
+const move = (by: number, isEditing = false): PullEvent => ({
   _tag: "Moved",
   y: 300 + by,
-  isSelecting,
+  isEditing,
 });
 const released: PullEvent = { _tag: "Released" };
 const letGo = { _tag: "LetGo" };

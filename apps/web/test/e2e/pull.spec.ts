@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, open, test, TODAY } from "./app";
+import { expect, open, test, TODAY, YESTERDAY } from "./app";
 
 test.use({ viewport: { width: 375, height: 667 }, hasTouch: true, isMobile: true });
 
@@ -15,7 +15,10 @@ async function inPane<A>(page: Page, use: (element: HTMLElement) => A) {
   return element.evaluate(use);
 }
 const pane = (page: Page) =>
-  inPane(page, (element) => ({ top: element.scrollTop, shift: element.style.top }));
+  inPane(page, (element) => ({
+    top: element.scrollTop,
+    y: Math.round(element.getBoundingClientRect().top),
+  }));
 
 /** Drags one finger, as the browser itself reports it, so that it may scroll the page. */
 async function drag(page: Page, by: number, whileHeld?: () => Promise<void>) {
@@ -91,8 +94,37 @@ test("scrolling and short pulls stay on the day, and only a pull stops the brows
   expect(await stopped()).toBe(0);
   await expect(day(page, december(5))).toBeVisible();
 
-  await drag(page, 80, async () => expect((await pane(page)).shift).toBe("24px"));
-  await expect.poll(async () => (await pane(page)).shift).toBe("0px");
+  const { y } = await pane(page);
+  await drag(page, 80, async () => expect((await pane(page)).y).toBe(y + 24));
+  await expect.poll(async () => (await pane(page)).y).toBe(y);
   expect(await stopped()).toBeGreaterThan(5);
   await expect(day(page, december(5))).toBeVisible();
+});
+
+test("a pull does not leave a text that is being edited, like the arrow keys", async ({ page }) => {
+  await open(page, `/?date=${YESTERDAY}`);
+  const note = page.getByRole("textbox", { name: "Note" });
+  await note.tap();
+  // Nothing is written yet, so there is nothing to interrupt.
+  await drag(page, 200);
+  await expect(day(page, december(8))).toBeVisible();
+
+  await open(page, `/?date=${YESTERDAY}`);
+  await note.tap();
+  await note.pressSequentially("dear diary");
+  const { y } = await pane(page);
+  await drag(page, 200, async () => expect((await pane(page)).y).toBe(y));
+  await expect(day(page, december(25))).toBeVisible();
+  await expect(note).toBeFocused();
+
+  await note.evaluate((element) => (element as HTMLElement).blur());
+  await drag(page, 200);
+  await expect(day(page, december(8))).toBeVisible();
+});
+
+test("today can be pulled although its empty box has the caret", async ({ page }) => {
+  await open(page, `/?date=${TODAY}`);
+  await expect(page.getByRole("textbox", { name: "New entry" })).toBeFocused();
+  await drag(page, 200);
+  await expect(day(page, december(8))).toBeVisible();
 });

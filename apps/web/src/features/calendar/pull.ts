@@ -27,7 +27,12 @@ export type PullEvent =
       readonly atTop: boolean;
       readonly atBottom: boolean;
     }
-  | { readonly _tag: "Moved"; readonly y: number; readonly isSelecting: boolean }
+  | {
+      readonly _tag: "Moved";
+      readonly y: number;
+      /** Text is selected, or the caret is in a text. */
+      readonly isEditing: boolean;
+    }
   | { readonly _tag: "Released" }
   /** The phone took the touch away, as for a call. */
   | { readonly _tag: "Cancelled" };
@@ -52,7 +57,7 @@ export const transition = (state: PullState, event: PullEvent): Next => {
   if (state._tag === "Idle") return [state];
   switch (event._tag) {
     case "Moved": {
-      if (event.isSelecting) return cancelled(state);
+      if (event.isEditing) return cancelled(state);
       const { from, atTop, atBottom } = state;
       const by = event.y - from;
       if ((by > 0 && atTop) || (by < 0 && atBottom)) {
@@ -76,6 +81,20 @@ export const transition = (state: PullState, event: PullEvent): Next => {
 
 const cancelled = (state: PullState): Next =>
   state._tag === "Pulling" ? [{ _tag: "Idle" }, [{ _tag: "LetGo" }]] : [{ _tag: "Idle" }];
+
+/**
+ * Like the arrow keys, a pull does not leave a text that is being edited. An empty one
+ * does not count: the box of today has the caret from the start.
+ */
+function isEditing(): boolean {
+  if (window.getSelection()?.isCollapsed === false) return true;
+  const focused = document.activeElement;
+  return (
+    focused instanceof HTMLElement &&
+    focused.isContentEditable &&
+    !focused.hasAttribute("data-empty")
+  );
+}
 
 /**
  * Connects the element that scrolls. Works on the events directly, without a queue:
@@ -125,8 +144,11 @@ export function connectPull(element: HTMLElement): Connection<(step: -1 | 1) => 
   element.addEventListener(
     "touchmove",
     (event) => {
-      const isSelecting = window.getSelection()?.isCollapsed === false;
-      const isPulled = send({ _tag: "Moved", y: event.touches[0].clientY, isSelecting });
+      const isPulled = send({
+        _tag: "Moved",
+        y: event.touches[0].clientY,
+        isEditing: isEditing(),
+      });
       // Once the browser scrolls, it no longer asks.
       if (isPulled && event.cancelable) event.preventDefault();
     },

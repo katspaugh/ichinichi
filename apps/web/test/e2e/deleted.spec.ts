@@ -58,6 +58,74 @@ for (const [name, day] of [
   });
 }
 
+test("a day whose note was deleted stays open, and new text replaces the old for good", async ({
+  page,
+}) => {
+  // Not yesterday, which can be edited whatever it contains.
+  const older = "10-12-2026";
+  await open(page, `/?date=${older}`);
+  await page.evaluate(
+    async ([day, blocks]) => {
+      await window.harness.write(day, { blocks });
+      await window.harness.write(day, { blocks: [] });
+    },
+    [older, [div("dear diary")]] as const,
+  );
+  await open(page, `/?date=${older}`);
+  await expect(restore(page)).toBeVisible();
+  await expect(page.getByText("Read only")).toHaveCount(0);
+  await note(page).pressSequentially("another day");
+  await stored(page, older, "another day");
+  await expect(restore(page)).toHaveCount(0);
+  await open(page, `/?date=${older}`);
+  await expect(page.getByText("another day")).toBeVisible();
+  await expect(page.getByText("dear diary")).toHaveCount(0);
+  await expect(restore(page)).toHaveCount(0);
+});
+
+for (const width of [1280, 860, 390]) {
+  test(`the offer stands inside the note and clear of the date at ${width} pixels`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 720 });
+    // More than a month ago, so this day is closed, and its header is the longest.
+    const closed = "02-09-2026";
+    await open(page, `/?date=${closed}`);
+    await page.evaluate(
+      async ([day, blocks]) => {
+        await window.harness.write(day, { blocks });
+        await window.harness.write(day, { blocks: [] });
+      },
+      [closed, [div("dear diary")]] as const,
+    );
+    await expect(page.getByText("Read only")).toBeVisible();
+    const edges = async (text: string) => {
+      const box = await page.getByText(text).first().boundingBox();
+      if (!box) throw new Error(`Not on the screen: ${text}`);
+      return { ...box, right: box.x + box.width, bottom: box.y + box.height };
+    };
+    await expect(restore(page)).toBeInViewport({ ratio: 1 });
+    // Until it has moved into its place.
+    await page.waitForTimeout(300);
+    const offer = await edges("This note was deleted");
+    const pane = await page.evaluate(() => {
+      let element = document.querySelector("h1") as HTMLElement;
+      while (getComputedStyle(element).overflowY !== "auto")
+        element = element.parentElement as HTMLElement;
+      const { left, top, right } = element.getBoundingClientRect();
+      return { left, top, right };
+    });
+    expect(offer.y).toBeGreaterThan(pane.top);
+    expect(offer.x).toBeGreaterThan(pane.left);
+    expect((await edges("Restore")).right).toBeLessThan(pane.right);
+    for (const text of ["September 2, 2026", "Read only", "Jump to today"])
+      expect(offer.y).toBeGreaterThanOrEqual((await edges(text)).bottom);
+    expect(offer.bottom).toBeLessThanOrEqual((await edges("Nothing written")).y);
+    await restore(page).click();
+    await expect(page.getByText("dear diary")).toBeVisible();
+  });
+}
+
 test("a note that another device deleted can be restored", async ({ page }) => {
   await open(page, `/?date=${YESTERDAY}`);
   await note(page).pressSequentially("dear diary");

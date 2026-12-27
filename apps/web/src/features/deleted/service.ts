@@ -20,8 +20,8 @@ export class DeletedNotes extends Context.Service<
         if (command._tag === "Look") {
           return journal.removed(day).pipe(
             Effect.map((blocks): DeletedEvent => ({ _tag: "Looked", day, blocks })),
-            // The day itself says why its note cannot be read.
-            Effect.catch(() => Effect.void),
+            // The day itself says why its note cannot be read. Until then, nothing is known.
+            Effect.catchCause(() => Effect.void),
           );
         }
         // Based on nothing, so that it is added to whatever the day has by now.
@@ -35,10 +35,11 @@ export class DeletedNotes extends Context.Service<
 
       const actor = yield* spawn(machine, {
         run,
-        onCrash: ({ _tag, day }, cause): DeletedEvent =>
-          _tag === "Look"
-            ? { _tag: "Looked", day, blocks: null }
-            : { _tag: "RestoreFailed", day, error: crashed(cause) },
+        onCrash: ({ day }, cause): DeletedEvent => ({
+          _tag: "RestoreFailed",
+          day,
+          error: crashed(cause),
+        }),
       });
       yield* journal.events.pipe(
         Stream.runForEach((event) => (event._tag === "Changed" ? actor.send(event) : Effect.void)),

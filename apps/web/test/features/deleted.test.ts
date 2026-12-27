@@ -76,4 +76,22 @@ describe("the machine of deleted notes", () => {
       { _tag: "Restore", day, blocks },
     ]);
   });
+
+  it("offers the newest text when that was written and deleted after restoring failed", () => {
+    const newer = ["<div>newer</div>"];
+    const again: DeletedEvent = { _tag: "Looked", day, blocks: newer };
+    const [state] = after(shown, deleted, asked, failed, rewritten, again);
+    expect(state).toEqual({ _tag: "Deleted", day, blocks: newer });
+    expect(after(shown, deleted, asked, failed, rewritten, again, asked)[1]).toEqual([
+      { _tag: "Restore", day, blocks: newer },
+    ]);
+    // While it is being restored, news waits. It looks again when that has failed.
+    expect(after(shown, deleted, asked, again)[0]).toMatchObject({ _tag: "Restoring", blocks });
+    expect(after(shown, deleted, asked, again, failed)[1]).toEqual([look]);
+  });
+
+  it("goes on saying that restoring failed when nothing else happened", () => {
+    const same: DeletedEvent = { _tag: "Looked", day, blocks: [...blocks] };
+    expect(after(shown, deleted, asked, failed, same)[0]).toMatchObject({ _tag: "NotRestored" });
+  });
 });

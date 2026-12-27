@@ -40,6 +40,9 @@ export type DeletedCommand = Command &
     | { readonly _tag: "Restore"; readonly day: Day; readonly blocks: Blocks }
   );
 
+const sameBlocks = (a: Blocks, b: Blocks) =>
+  a.length === b.length && a.every((block, index) => block === b[index]);
+
 const look = (day: Day): DeletedCommand => ({ _tag: "Look", key: "look", day });
 
 /** Whether the note of the open day was deleted, and bringing it back. */
@@ -60,8 +63,14 @@ export const machine: Machine<DeletedState, DeletedEvent, DeletedCommand> = {
       case "Woke":
         return [state, [look(day)]];
       case "Looked":
-        // If new text was stored meanwhile, this may be the last copy of the deleted one.
-        if (state._tag === "Restoring" || state._tag === "NotRestored") return [state];
+        // News waits until restoring is done. It looks again then.
+        if (state._tag === "Restoring") return [state];
+        if (state._tag === "NotRestored") {
+          // With new text in the journal, this is the last copy of the deleted one.
+          // Once that new text is deleted too, it is the one to bring back.
+          const isNewer = event.blocks && !sameBlocks(event.blocks, state.blocks);
+          if (!isNewer) return [state];
+        }
         return [
           event.blocks ? { _tag: "Deleted", day, blocks: event.blocks } : { _tag: "Nothing", day },
         ];
@@ -76,7 +85,7 @@ export const machine: Machine<DeletedState, DeletedEvent, DeletedCommand> = {
         return [{ _tag: "Nothing", day }, [look(day)]];
       case "RestoreFailed":
         if (state._tag !== "Restoring") return [state];
-        return [{ ...state, _tag: "NotRestored", error: event.error }];
+        return [{ ...state, _tag: "NotRestored", error: event.error }, [look(day)]];
     }
   },
 };
