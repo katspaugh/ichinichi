@@ -50,6 +50,12 @@ const synced = (page: Page) => expect(indicator(page, "Synced")).toBeVisible({ t
 async function openSignIn(page: Page) {
   await indicator(page, "Sign in").click();
 }
+async function openSignUp(page: Page) {
+  await openSignIn(page);
+  await button(page, "Sign up").click();
+  // The form is a new one, and forgets what was typed into the other.
+  await expect(button(page, "Create account")).toBeVisible();
+}
 async function signIn(page: Page, password = PASSWORD) {
   await openSignIn(page);
   await page.getByLabel("Email").fill(EMAIL);
@@ -63,8 +69,7 @@ async function write(page: Page, cloud: Cloud, text: string) {
 }
 /** Creates an account and turns on sync. Returns the recovery key. */
 async function signUp(page: Page, cloud: Cloud) {
-  await openSignIn(page);
-  await button(page, "Sign up").click();
+  await openSignUp(page);
   await page.getByLabel("Email").fill(EMAIL);
   await page.getByLabel("Password").fill(PASSWORD);
   await button(page, "Create account").click();
@@ -128,8 +133,7 @@ test("signs up, syncs to a second device, and sends no secret, text or date", as
 test("a reload halfway sends nothing, and sync can still be set up", async ({ page, cloud }) => {
   await page.goto(`${BUILT}/?date=${TODAY}`);
   await write(page, cloud, "Early words");
-  await openSignIn(page);
-  await button(page, "Sign up").click();
+  await openSignUp(page);
   await page.getByLabel("Email").fill(EMAIL);
   await page.getByLabel("Password").fill(PASSWORD);
   await button(page, "Create account").click();
@@ -250,8 +254,7 @@ test("checks a new password with a word list that loads only then, and derives k
   const workers: string[] = [];
   page.on("worker", (worker) => workers.push(worker.url()));
   await page.goto(`${BUILT}/?date=${TODAY}`);
-  await openSignIn(page);
-  await button(page, "Sign up").click();
+  await openSignUp(page);
   await page.getByLabel("Email").fill(EMAIL);
   await page.getByLabel("Password").fill(weak);
   expect(wordLists(cloud)).toEqual([]);
