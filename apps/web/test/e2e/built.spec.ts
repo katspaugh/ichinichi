@@ -1,6 +1,6 @@
 import { execSync } from "node:child_process";
-import { BUILT, composer, entries, expect, test, TODAY } from "./app";
-import { serveBuilt } from "./stoppable";
+import { BUILT, composer, entries, expect, TODAY } from "./app";
+import { test } from "./stoppable";
 
 const NO_WORKER = "Without a service worker, see playwright.config.ts";
 
@@ -45,10 +45,11 @@ test("the built app stores notes, but nothing of them in the clear", async ({ pa
 
 test("the built app opens and stores notes offline, within its security policy", async ({
   page,
+  context,
+  server,
   browserName,
 }) => {
   test.skip(browserName === "webkit", NO_WORKER);
-  const server = await serveBuilt();
   const refused: string[] = [];
   page.on("console", (message) => {
     if (/security policy/i.test(message.text())) refused.push(message.text());
@@ -68,6 +69,8 @@ test("the built app opens and stores notes offline, within its security policy",
   expect(await icon()).toContain("data:image/svg+xml");
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
   await server.stop();
+  // Firefox would refuse the reload, although the service worker can answer it.
+  if (browserName !== "firefox") await context.setOffline(true);
   await page.reload();
   await expect(entries(page)).toHaveText(/^\+runonline www\.youtube\.com\/x\s*$/);
   await expect(link).toHaveAttribute("target", "_blank");

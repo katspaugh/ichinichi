@@ -9,6 +9,9 @@ const env = {
 /** As in a build whose settings name no server. An `.env` must not add one either. */
 const noServer = { VITE_SUPABASE_URL: "", VITE_SUPABASE_PUB_KEY: "" };
 
+/** For requests that the tests miss. Chromium has an argument for this, see below. */
+const nowhere = { server: "http://127.0.0.1:9", bypass: "127.0.0.1" };
+
 /** Runs against the dev server, which has the test harness, and a built app. */
 export default defineConfig({
   testDir: "test/e2e",
@@ -35,15 +38,14 @@ export default defineConfig({
         launchOptions: { args: ["--host-resolver-rules=MAP *.supabase.co 127.0.0.1:9"] },
       },
     },
-    { name: "firefox", use: { ...devices["Desktop Firefox"] } },
+    { name: "firefox", use: { ...devices["Desktop Firefox"], proxy: nowhere } },
     {
       name: "webkit",
       // It takes two to four times as long as the others.
       timeout: 40_000,
-      // It sometimes fails to open a page, with "WebKit encountered an internal error".
-      retries: process.env.CI ? 1 : 0,
       use: {
         ...devices["Desktop Safari"],
+        proxy: nowhere,
         // Behind a service worker, requests go past the answers of the tests, and would
         // reach the real weather service.
         serviceWorkers: "block",

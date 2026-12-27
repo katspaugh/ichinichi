@@ -8,7 +8,6 @@
     "build": "vite build",
     "preview": "vite preview",
     "test:e2e": "playwright test --project=chromium",
-    "test:e2e:others": "playwright test --project=firefox --project=webkit",
     "test:cloud": "playwright test -c playwright.cloud.config.ts"
   },
   "dependencies": {
