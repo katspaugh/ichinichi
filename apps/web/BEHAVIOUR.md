@@ -251,6 +251,8 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
       are found again.
 - [x] The consent is the setting of the current app, so it counts in both.
 - [x] Switching them off keeps the encrypted results on the device, for the next time.
+- [x] When a device joins an account the consent stays, and the notes are looked at once
+      more: results are encrypted for one journal and are not taken along.
 - [x] Two open tabs each look at the notes. The one that stores a year last wins.
 - [x] **Differs:** results of the current app cannot be read, because they are encrypted
       with its key. Each year is looked at once more.
@@ -273,7 +275,8 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
 - [x] **Differs:** after a password reset, other devices need the recovery key or the
       earlier password once.
 - [x] **Differs:** signing in asks before it adds notes that are already on the device,
-      and signing out says first how many notes are not synced.
+      and signing out says first how many notes are not synced. Pinned habits come along
+      with the notes. They are not synced: each device has a list of its own.
 - [x] **Differs:** the header says "Not synced" where it said "Saved" or "Sync error",
       and a click then explains what to do. "Other tab" means that another tab syncs.
       "Saving..." and "Decrypting..." are gone.

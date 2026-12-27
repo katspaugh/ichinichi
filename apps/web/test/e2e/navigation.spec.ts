@@ -1,4 +1,11 @@
+import type { Page } from "@playwright/test";
 import { composer, expect, open, stored, test, TODAY, YESTERDAY } from "./app";
+
+/** A setting is stored a moment after the click, and a reload does not wait for it. */
+const setting = (page: Page, name: string, value: string) =>
+  expect
+    .poll(() => page.evaluate((key) => localStorage.getItem(key), `dailynote_${name}_v1`))
+    .toBe(value);
 
 test("opens days and years, and goes back and forward", async ({ page }) => {
   await open(page);
@@ -71,6 +78,9 @@ test("remembers the last view, the theme and the first day of the week", async (
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog", { name: "Settings" })).toBeHidden();
   await page.getByRole("button", { name: "Friday, December 25, 2026" }).click();
+  await setting(page, "theme", "dark");
+  await setting(page, "week_start", "1");
+  await setting(page, "view_preference", "day");
   await open(page, "/");
   await expect(page).toHaveURL(`/#date=${TODAY}`);
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
@@ -111,6 +121,7 @@ test("the chosen theme is there before the app's code arrives", async ({ page })
 test("remembers that the month beside the day is hidden", async ({ page }) => {
   await open(page, `/?date=${YESTERDAY}`);
   await page.getByRole("button", { name: "Collapse sidebar" }).click();
+  await setting(page, "sidebar_collapsed", "1");
   await page.reload();
   await expect(page.getByRole("button", { name: "Expand sidebar" })).toBeVisible();
 });
