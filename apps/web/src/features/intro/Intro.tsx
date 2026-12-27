@@ -19,14 +19,12 @@ export function Intro() {
       <div className={styles.preview}>
         <Preview />
       </div>
-      <ul className={styles.introList}>
-        <li>Your notes are encrypted on this device before storage.</li>
-      </ul>
       <div className={styles.choices}>
-        <Button className={styles.actionButton} onClick={close}>
+        <Button variant="primary" onClick={close}>
           Get started
         </Button>
       </div>
+      <p className={styles.footnote}>Your notes are encrypted on this device before storage.</p>
     </Dialog>
   );
 }
