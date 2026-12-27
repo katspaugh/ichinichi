@@ -23,6 +23,9 @@ test("the activity model is fetched only after consent, within the security poli
   await page.getByRole("button", { name: "Save entry" }).click();
   // The offline copy is complete now, and does not have the model's parts either.
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  const offline = await (await page.request.get(`${BUILT}/sw.js`)).text();
+  expect(offline).toContain("assets/index-");
+  expect(offline).not.toMatch(/assets\/online-|\.wasm/);
   const isPart = ({ url }: { url: string }) =>
     isModelHost.test(url) || /activityWorker|\.wasm/.test(url);
   expect(asked.filter(isPart)).toEqual([]);

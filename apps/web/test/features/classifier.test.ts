@@ -20,7 +20,17 @@ it("starts one worker, with the first text, and reports what it does", () =>
     }),
   ));
 
+it("takes every type that it asked about, whatever its name", () =>
+  runTest(
+    Effect.gen(function* () {
+      const { createWorker } = fakeModel(() => found("5k-run", "yoga"));
+      const model = yield* makeClassifier(createWorker, () => undefined);
+      expect(yield* model.classify(ask("ran", ["5k-run"]))).toEqual(["5k-run", "yoga"]);
+    }),
+  ));
+
 it.each([
+  ["a type that it was not asked about", { type: "result", tags: ["pottery"] }],
   ["an answer that makes no sense", { type: "result", tags: ["<b>"] }],
   ["a message of another kind", "hello"],
   ["an error", { type: "error" }],

@@ -9,7 +9,7 @@ const Answer = Schema.Union([
   Schema.Struct({ type: Schema.Literal("progress"), message: Schema.String }),
   Schema.Struct({
     type: Schema.Literal("result"),
-    tags: Schema.Array(Schema.String.check(Schema.isPattern(/^[a-z][a-z-]*$/))),
+    tags: Schema.Array(Schema.String),
   }),
   Schema.Struct({ type: Schema.Literal("error") }),
 ]);
@@ -52,6 +52,8 @@ export const makeClassifier = Effect.fnUntraced(function* (
     stop: Effect.sync(end),
     classify: ({ text, custom }) =>
       Effect.callback<ReadonlyArray<string>, ModelFailed>((resume) => {
+        const candidates = candidatesFor(custom);
+        const types = new Set(candidates.map(({ type }) => type));
         const current = (worker ??= createWorker());
         let timer: ReturnType<typeof setTimeout> | undefined;
         const release = () => {
@@ -78,11 +80,12 @@ export const makeClassifier = Effect.fnUntraced(function* (
             expectWord();
             return onProgress(answer.message);
           }
+          if (!answer.tags.every((tag) => types.has(tag))) return fail(broken);
           release();
           resume(Effect.succeed(answer.tags));
         };
         expectWord();
-        current.postMessage({ text, candidates: candidatesFor(custom) } satisfies WorkerRequest);
+        current.postMessage({ text, candidates } satisfies WorkerRequest);
         return Effect.sync(() => {
           release();
           end();
