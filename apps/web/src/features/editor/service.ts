@@ -210,16 +210,16 @@ export class Editors extends Context.Service<
           const editor = open(day);
           // The entry may be finished before the images are stored.
           const state = SubscriptionRef.getUnsafe(editor.state);
-          const isClosed = state._tag !== "Open" || modeOf(state) === "closed";
+          const refusal =
+            state._tag !== "Open" ? "DayNotOpen" : modeOf(state) === "closed" ? "DayClosed" : null;
           const id = state._tag === "Open" ? state.composer : null;
           const target: Region =
             region._tag === "Composer" && id !== null ? { _tag: "Entry", id } : region;
           add(
             Effect.gen(function* () {
-              if (isClosed) {
-                const error = { _tag: "DayClosed" } as const;
+              if (refusal) {
                 for (const { name } of files) {
-                  yield* notices.send({ _tag: "ImageNotAdded", name, error });
+                  yield* notices.send({ _tag: "ImageNotAdded", name, error: { _tag: refusal } });
                 }
                 return;
               }

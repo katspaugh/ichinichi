@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { BlobStore, StoreFull } from "@ichinichi/contracts";
-import { dayFromDate } from "@ichinichi/core";
+import { BlobStore, RecordStore, StoreFull } from "@ichinichi/contracts";
+import { dayFromDate, previousDay, type Day } from "@ichinichi/core";
 import { Journal, layer as journalLayer } from "@ichinichi/journal";
 import { FakeCrypto, MemoryBlobStore, MemoryRecordStore, runTest } from "@ichinichi/testing";
 import { Context, Deferred, Effect, Fiber, Layer, SubscriptionRef } from "effect";
@@ -34,11 +34,18 @@ const app = (put: Effect.Effect<void, StoreFull>) =>
         BlobStore.of({ ...store, put: (...args) => Effect.andThen(put, store.put(...args)) }),
       ),
     ).pipe(Layer.provide(MemoryBlobStore.layer));
+    // Reading a note takes a moment, as in a browser.
+    const records = Layer.effect(
+      RecordStore,
+      Effect.map(RecordStore, (store) =>
+        RecordStore.of({ ...store, get: (id) => Effect.delay(store.get(id), 5) }),
+      ),
+    ).pipe(Layer.provide(MemoryRecordStore.layer));
     const context = yield* Layer.build(
       Editors.layer.pipe(
         Layer.provideMerge(Layer.mergeAll(Notices.layer, Today.layer, RemoteImages.layer)),
         Layer.provideMerge(journalLayer),
-        Layer.provideMerge(Layer.mergeAll(slow, MemoryRecordStore.layer, FakeCrypto.layer())),
+        Layer.provideMerge(Layer.mergeAll(slow, records, FakeCrypto.layer())),
       ),
     );
     const editors = Context.get(context, Editors);
@@ -86,5 +93,18 @@ it("names an image that could not be stored, and leaves the note alone", () =>
       yield* settled;
       const { notAdded } = yield* SubscriptionRef.get(notices.state);
       expect(notAdded).toMatchObject({ names: ['a "b".png'], error: { _tag: "StoreFull" } });
+    }),
+  ));
+
+it("says that a day is not open yet, and not that it is read only", () =>
+  runTest(
+    Effect.gen(function* () {
+      const { editors, notices } = yield* app(Effect.void);
+      // It has just been opened, so its note is still being read.
+      editors.addImages(previousDay(today) as Day, { _tag: "Note" }, null, files);
+      expect(yield* editors.storeAll).toEqual([]);
+      yield* settled;
+      const { notAdded } = yield* SubscriptionRef.get(notices.state);
+      expect(notAdded).toMatchObject({ names: ['a "b".png'], error: { _tag: "DayNotOpen" } });
     }),
   ));

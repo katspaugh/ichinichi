@@ -20,6 +20,8 @@ export function explain(error: { readonly _tag: string }): string {
       return "The server sent an older version. Yours is kept.";
     case "DayClosed":
       return "This day is read only.";
+    case "DayNotOpen":
+      return "This day is not open yet. Try again once you see its note.";
     case "UnreadableImage":
       return "This browser cannot read it as an image.";
     case "JournalBusy":

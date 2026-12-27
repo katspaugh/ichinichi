@@ -5,12 +5,12 @@ import type { Machine } from "@ichinichi/machine";
 import type { Crashed } from "../../platform/crashed";
 import type { UnreadableImage } from "../../platform/pictures";
 
-/** `DayClosed`: the day can only be read. */
+/** `DayClosed`: the day can only be read. `DayNotOpen`: its note is not on the screen yet. */
 export type ImageError =
   | UnreadableImage
   | StoreError
   | Crashed
-  | { readonly _tag: "DayClosed" };
+  | { readonly _tag: "DayClosed" | "DayNotOpen" };
 
 export interface NoticesState {
   /** Days where two devices changed the same place, and both versions were kept. */
