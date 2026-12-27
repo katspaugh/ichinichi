@@ -22,9 +22,17 @@ export const stored = (page: Page, day: string, text: string) =>
     .poll(() => page.evaluate(async (on) => (await window.harness.read(on))?.blocks.join(""), day))
     .toContain(text);
 
-/** Answers instead of the weather services, so that no test asks the real ones. */
-const answerWeather = (context: BrowserContext) =>
-  Promise.all([
+/** Lets no request leave this computer, and answers in place of the weather services. */
+const stayLocal = async (context: BrowserContext, onEscape: (address: string) => void) => {
+  await context.route(
+    ({ hostname }) => hostname !== "127.0.0.1",
+    (route) => {
+      onEscape(route.request().url());
+      return route.abort();
+    },
+  );
+  // The route that was added last is asked first.
+  await Promise.all([
     context.route("https://api.open-meteo.com/**", (route) => {
       const day = new URL(route.request().url()).searchParams.get("start_date");
       const daily = {
@@ -39,13 +47,14 @@ const answerWeather = (context: BrowserContext) =>
       route.fulfill({ json: { address: { city: "Athens", country_code: "gr" } } }),
     ),
   ]);
+};
 
 /** A page whose clock runs from NOW, where the introduction was already seen. */
 export const test = base.extend({
   page: async ({ page }, provide) => {
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(String(error)));
-    await answerWeather(page.context());
+    await stayLocal(page.context(), (address) => errors.push(`A request to ${address}`));
     await page.clock.install({ time: NOW });
     await page.addInitScript(() => localStorage.setItem("dailynote_intro_seen_v1", "1"));
     await provide(page);

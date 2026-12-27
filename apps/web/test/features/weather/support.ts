@@ -2,7 +2,7 @@ import { RecordStore, StaleRecord, type StoreError } from "@ichinichi/contracts"
 import { parseDay, type Day, type Weather } from "@ichinichi/core";
 import { Journal, layer as journalLayer, type JournalError } from "@ichinichi/journal";
 import { FakeCrypto, MemoryRecordStore } from "@ichinichi/testing";
-import { Context, Deferred, Effect, Layer, PubSub, Stream, SubscriptionRef } from "effect";
+import { Context, Deferred, Effect, Fiber, Layer, PubSub, Stream, SubscriptionRef } from "effect";
 import { Forecasts, NoForecast, type PlaceName } from "../../../src/features/weather/forecasts";
 import { locate } from "../../../src/features/weather/locate";
 import type { Coordinates, RoundedPosition, Unit } from "../../../src/features/weather/place";
@@ -19,6 +19,8 @@ interface Options {
   /** Null: the user refuses. */
   readonly position?: Coordinates | null;
   readonly name?: PlaceName;
+  /** The name of a place is found only once this has passed. */
+  readonly nameAfter?: Deferred.Deferred<void>;
   readonly offline?: boolean;
   /** Lets every attempt to store something fail while `error` is set. */
   readonly trouble?: { error: StoreError | null };
@@ -28,8 +30,13 @@ interface Options {
 
 /** The weather feature on a real journal in memory, with a fake weather service. */
 export const support = Effect.fnUntraced(function* (options: Options = {}) {
-  /** While set, everyone who reads a record waits here until this many have read it. */
-  let meeting: { waiting: number; readonly open: Deferred.Deferred<void> } | null = null;
+  /** While set, whoever reads a record waits here until this many have read it. */
+  let meeting: {
+    waiting: number;
+    /** Counts down to a read that does not wait. */
+    passing: number;
+    readonly open: Deferred.Deferred<void>;
+  } | null = null;
   let staleWrites = 0;
   const store = Layer.effect(
     RecordStore,
@@ -38,7 +45,7 @@ export const support = Effect.fnUntraced(function* (options: Options = {}) {
         ...real,
         get: (id) =>
           Effect.tap(real.get(id), () => {
-            if (!meeting || meeting.waiting === 0) return Effect.void;
+            if (!meeting || meeting.waiting === 0 || meeting.passing-- === 0) return Effect.void;
             const { open } = meeting;
             meeting.waiting--;
             return meeting.waiting === 0
@@ -87,9 +94,12 @@ export const support = Effect.fnUntraced(function* (options: Options = {}) {
         return Effect.succeed({ icon, temperatureHigh, temperatureLow, unit });
       }),
     placeName: (position) =>
-      Effect.sync(() => {
+      Effect.suspend(() => {
         named.push(position);
-        return options.name ?? { city: "", countryCode: null };
+        const name = options.name ?? { city: "", countryCode: null };
+        return options.nameAfter
+          ? Effect.as(Deferred.await(options.nameAfter), name)
+          : Effect.succeed(name);
       }),
   });
 
@@ -135,11 +145,26 @@ export const support = Effect.fnUntraced(function* (options: Options = {}) {
     /** How often the browser was asked where the user is. */
     located: () => questions,
     weather: { send: actor.send, now: () => SubscriptionRef.getUnsafe(actor.state) },
-    /** Runs effects that all read the same version of a record before any goes on. */
-    meet: Effect.fnUntraced(function* <E>(effects: ReadonlyArray<Effect.Effect<unknown, E>>) {
-      meeting = { waiting: effects.length, open: yield* Deferred.make<void>() };
+    /**
+     * Lets the feature save the weather and `edit` write at the same moment: both have
+     * read the same version of the note before either stores anything.
+     */
+    meet: Effect.fnUntraced(function* <E>(
+      first: "text" | "weather",
+      edit: Effect.Effect<unknown, E>,
+      settle: Effect.Effect<unknown>,
+    ) {
+      // The feature looks at the note once before it writes. That read does not wait.
+      const passing = first === "weather" ? 0 : 1;
+      meeting = { waiting: 2, passing, open: yield* Deferred.make<void>() };
       const before = staleWrites;
-      yield* Effect.all(effects, { concurrency: "unbounded" });
+      const wake = PubSub.publish(wakes, undefined);
+      const [one, other] = first === "weather" ? [wake, edit] : [edit, wake];
+      const fiber = yield* Effect.forkChild(one);
+      yield* settle;
+      yield* other;
+      yield* Fiber.join(fiber);
+      yield* settle;
       meeting = null;
       return { staleWrites: staleWrites - before };
     }),

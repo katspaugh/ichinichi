@@ -253,7 +253,10 @@ describe("what could not be read", () => {
       }),
     ));
 
-  it("is listed for a note that lies under the name of another", () =>
+  it.each([
+    ["alone", []],
+    ["beside the right one of that day", [p("right")]],
+  ])("is listed for a note that lies under the name of another, %s", (_, blocks) =>
     runTest(
       Effect.gen(function* () {
         const app = yield* support();
@@ -264,12 +267,16 @@ describe("what could not be read", () => {
         const wrong = RecordId.make("wrong place");
         const text = yield* app.crypto.open(recordId, right);
         yield* app.store.writeLocal(wrong, yield* app.crypto.seal(wrong, text), 0);
-        expect((yield* app.export).state).toMatchObject({
-          notes: 0,
+        if (blocks.length > 0) yield* app.journal.write(day("16-03-2026"), { blocks }, null);
+        const { state, text: read } = yield* app.export;
+        expect(state).toMatchObject({
+          notes: blocks.length,
           missing: [{ _tag: "Note", day: "16-03-2026", reason: { _tag: "MalformedNote" } }],
         });
+        if (blocks.length > 0) expect(read("2026-03-16.md")).toBe("right");
       }),
-    ));
+    ),
+  );
 
   it("fails as a whole only when storage cannot be read at all", () =>
     runTest(

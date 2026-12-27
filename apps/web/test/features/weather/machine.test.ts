@@ -103,7 +103,8 @@ describe("a day's weather", () => {
   it("is offered again when today's note changes, until the note has it", () => {
     expect(tags(after(known, { _tag: "NoteChanged", day: today }).commands)).toEqual(["Save"]);
     expect(after(known, { _tag: "NoteChanged", day: yesterday }).commands).toEqual([]);
-    expect(after(saved, { _tag: "NoteChanged", day: today }).commands).toEqual([]);
+    // It may have been deleted and written anew. The service looks before it writes.
+    expect(tags(after(saved, { _tag: "NoteChanged", day: today }).commands)).toEqual(["Save"]);
   });
 
   it("is offered again when the page wakes up, because it may have missed a change", () => {
@@ -133,6 +134,8 @@ describe("settings", () => {
     const off = after(known, { _tag: "Switched", isOn: false });
     expect(off.commands).toEqual([
       { _tag: "Store", key: "dailynote_show_weather_v1", value: "false" },
+      // Takes the place of a request that is under way.
+      { _tag: "StopAsking", key: "ask" },
     ]);
     expect(off.state).toMatchObject({ isOn: false, weather: null });
     for (const event of [
@@ -156,6 +159,7 @@ describe("settings", () => {
     const asked = after(saved, { _tag: "UnitChosen", unit: "F" });
     expect(asked.commands).toMatchObject([
       { _tag: "Store", key: "dailynote_temp_unit_v1", value: "F" },
+      { _tag: "Store", key: "dailynote_weather_replace_v1", value: "1" },
       { _tag: "Ask", unit: "F" },
     ]);
     // What is known stays on screen meanwhile.
@@ -163,8 +167,11 @@ describe("settings", () => {
     const warm: Weather = { ...rain, unit: "F", temperatureHigh: 48, temperatureLow: 37 };
     const answered = after(asked.state, answer(asked.state, warm));
     expect(answered.commands).toMatchObject([{ _tag: "Save", weather: warm, replaces: true }]);
-    const done = after(answered.state, { _tag: "Saved", request: answered.state.request }).state;
-    expect(done).toMatchObject({ isSaved: true, replaces: false });
+    const done = after(answered.state, { _tag: "Saved", request: answered.state.request });
+    expect(done.state).toMatchObject({ isSaved: true, replaces: false });
+    expect(done.commands).toEqual([
+      { _tag: "Store", key: "dailynote_weather_replace_v1", value: null },
+    ]);
   });
 
   it("do nothing when the unit is the one in use", () => {
@@ -197,6 +204,7 @@ describe("the user's own location", () => {
       { _tag: "Store", key: "dailynote_location_lat_v1", value: "41.9" },
       { _tag: "Store", key: "dailynote_location_lon_v1", value: "12.5" },
       { _tag: "Store", key: "dailynote_location_v1", value: null },
+      { _tag: "Store", key: "dailynote_weather_replace_v1", value: "1" },
       { _tag: "Ask", position: rome, city: "", isGuess: false },
     ]);
     const answered = after(located.state, answer(located.state, sun));

@@ -8,7 +8,7 @@ export class NotShared extends Schema.TaggedError<NotShared>()("NotShared", {}) 
 export const locate = (
   geolocation: Pick<Geolocation, "getCurrentPosition"> | undefined,
 ): Effect.Effect<RoundedPosition, NotShared> =>
-  Effect.callback((resume) => {
+  Effect.callback<RoundedPosition, NotShared>((resume) => {
     const refuse = () => resume(Effect.fail(new NotShared()));
     if (!geolocation) return refuse();
     try {
@@ -25,4 +25,10 @@ export const locate = (
       // INTENTIONAL: the same as a refusal. The weather of the guessed city stays.
       refuse();
     }
-  });
+  }).pipe(
+    // The browser's own limit only starts once the user has answered.
+    Effect.timeoutOrElse({
+      duration: "1 minute",
+      orElse: () => Effect.fail(new NotShared()),
+    }),
+  );

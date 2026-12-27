@@ -1,7 +1,8 @@
 import { StoreFull, type StoreError } from "@ichinichi/contracts";
 import type { Weather } from "@ichinichi/core";
 import { runTest } from "@ichinichi/testing";
-import { Effect, SubscriptionRef, type Scope } from "effect";
+import type { Journal } from "@ichinichi/journal";
+import { Deferred, Effect, SubscriptionRef, type Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 import { nextDay, support, today, yesterday } from "./support";
@@ -135,37 +136,60 @@ describe("text and weather", () => {
       }),
     ));
 
-  it.each(["text", "weather"])("keeps both when they are saved at the same moment, %s first", (first) =>
+  it.each(["text", "weather"] as const)(
+    "keeps both when they are saved at the same moment, %s first",
+    (first) =>
+      run(
+        Effect.gen(function* () {
+          const { journal, meet, answers } = yield* support({ offline: true });
+          const base = yield* journal.write(today, { blocks: [p("one")] }, null);
+          yield* settle;
+          answers.forecast = rain;
+          const edit = journal.write(today, { blocks: [p("one, edited")] }, base);
+          expect(yield* meet(first, edit, settle)).toEqual({ staleWrites: 1 });
+          expect(yield* journal.read(today)).toMatchObject({
+            blocks: [p("one, edited")],
+            weather: rain,
+          });
+        }),
+      ),
+  );
+
+  it.each(["text", "weather"] as const)(
+    "keeps a deletion that happens while the weather is saved, %s first",
+    (first) =>
+      run(
+        Effect.gen(function* () {
+          const { journal, meet, answers } = yield* support({ offline: true });
+          const base = yield* journal.write(today, { blocks: [p("one")] }, null);
+          yield* settle;
+          answers.forecast = rain;
+          const deletion = journal.write(today, { blocks: [] }, base);
+          expect(yield* meet(first, deletion, settle)).toEqual({ staleWrites: 1 });
+          expect(yield* journal.read(today)).toBeNull();
+          expect(yield* journal.removed(today)).toEqual([p("one")]);
+        }),
+      ),
+  );
+
+  it.each([
+    ["with its weather", { blocks: [], weather: null }],
+    ["by clearing its text", { blocks: [] }],
+  ])("gives a note that is deleted %s and written anew its weather again", (_, deletion) =>
     run(
       Effect.gen(function* () {
-        const { journal, meet } = yield* support({ settings: { dailynote_show_weather_v1: "false" } });
-        const base = yield* journal.write(today, { blocks: [p("one")] }, null);
-        const text = journal.write(today, { blocks: [p("one, edited")] }, base);
-        const weather = journal.write(today, { weather: rain }, base);
-        // Both read the note before either has stored anything.
-        const both = yield* meet(first === "text" ? [text, weather] : [weather, text]);
-        expect(both.staleWrites).toBe(1);
-        expect(yield* journal.read(today)).toMatchObject({
-          blocks: [p("one, edited")],
-          weather: rain,
-        });
+        const { journal } = yield* support();
+        yield* journal.write(today, { blocks: [p("one")] }, null);
+        yield* settle;
+        yield* journal.write(today, deletion, yield* journal.read(today));
+        yield* settle;
+        expect(yield* journal.read(today)).toBeNull();
+        yield* journal.write(today, { blocks: [p("two")] }, null);
+        yield* settle;
+        expect(yield* journal.read(today)).toMatchObject({ blocks: [p("two")], weather: rain });
       }),
     ),
   );
-
-  it("keeps a deletion that happens while the weather is saved", () =>
-    run(
-      Effect.gen(function* () {
-        const { journal, meet } = yield* support({ settings: { dailynote_show_weather_v1: "false" } });
-        const base = yield* journal.write(today, { blocks: [p("one")] }, null);
-        yield* meet([
-          journal.write(today, { blocks: [] }, base),
-          journal.write(today, { weather: rain }, base),
-        ]);
-        expect(yield* journal.read(today)).toBeNull();
-        expect(yield* journal.removed(today)).toEqual([p("one")]);
-      }),
-    ));
 });
 
 describe("trouble", () => {
@@ -206,7 +230,66 @@ describe("trouble", () => {
     ));
 });
 
+describe("a unit or place chosen offline", () => {
+  it("still changes today's note after the app was closed", () =>
+    run(
+      Effect.gen(function* () {
+        const before = (journal: Journal["Service"]) =>
+          journal.write(today, { blocks: [p("cold")], weather: rain }, null);
+        const first = yield* support({ offline: true, before });
+        yield* first.weather.send({ _tag: "UnitChosen", unit: "F" });
+        yield* settle;
+        const second = yield* support({ before, settings: first.settings });
+        yield* settle;
+        expect((yield* second.journal.read(today))?.weather).toEqual({ ...rain, unit: "F" });
+        // Done. Another start does not replace it again.
+        const third = yield* support({ before, settings: second.settings });
+        yield* settle;
+        expect((yield* third.journal.read(today))?.weather).toEqual(rain);
+      }),
+    ));
+});
+
 describe("location", () => {
+  it("that the old app stored exactly is rounded there, too", () =>
+    run(
+      Effect.gen(function* () {
+        const { settings } = yield* support({
+          settings: {
+            dailynote_location_kind_v1: "precise",
+            dailynote_location_lat_v1: "37.98381",
+            dailynote_location_lon_v1: "23.727539",
+            dailynote_location_v1: "Athens",
+          },
+        });
+        expect(settings).toMatchObject({
+          dailynote_location_lat_v1: "38",
+          dailynote_location_lon_v1: "23.7",
+          dailynote_location_v1: "Athens",
+        });
+      }),
+    ));
+
+  it("is not sent on when weather is switched off while its name is looked up", () =>
+    run(
+      Effect.gen(function* () {
+        const nameAfter = yield* Deferred.make<void>();
+        const { weather, asked, named } = yield* support({
+          nameAfter,
+          position: { latitude: 37.98381, longitude: 23.727539 },
+        });
+        yield* settle;
+        yield* weather.send({ _tag: "PlaceAsked" });
+        yield* settle;
+        expect(named.length).toBe(1);
+        yield* weather.send({ _tag: "Switched", isOn: false });
+        yield* settle;
+        yield* Deferred.succeed(nameAfter, undefined);
+        yield* settle;
+        expect(asked.length).toBe(1);
+      }),
+    ));
+
   it("is not asked for, and no name is looked up, until the user wants it", () =>
     run(
       Effect.gen(function* () {

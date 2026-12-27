@@ -12,6 +12,7 @@ import {
 import {
   settingsFrom,
   storedPlace,
+  storedReplaces,
   storedSwitch,
   storedUnit,
   type Setting,
@@ -33,10 +34,8 @@ export interface WeatherState extends WeatherSettings {
     | { readonly _tag: "Waiting"; readonly attempts: number };
   /** Counts requests. Whatever belongs to an earlier one is outdated. */
   readonly request: number;
-  /** Today's note has its weather, so nothing changes it by itself any more. */
+  /** Today's note has its weather. Unsure again whenever the note changes. */
   readonly isSaved: boolean;
-  /** The user chose another place or unit, so the answer replaces what the note has. */
-  readonly replaces: boolean;
   /** `Naming`: the position is known, the name of the place not yet. */
   readonly locating: "Idle" | "Asking" | "Naming" | "Refused";
 }
@@ -82,6 +81,8 @@ export type WeatherCommand = Command &
         readonly replaces: boolean;
       }
     | { readonly _tag: "Locate" }
+    /** Ends a request that is under way, by taking its place. */
+    | { readonly _tag: "StopAsking" }
   );
 
 type Next = Step<WeatherState, WeatherCommand>;
@@ -105,7 +106,6 @@ export function startFrom(
     asking: { _tag: "No" },
     request: 0,
     isSaved: false,
-    replaces: false,
     locating: "Idle",
   };
 }
@@ -194,30 +194,41 @@ function transition(state: WeatherState, event: WeatherEvent): Next {
 
     case "Saved":
       if (event.request !== state.request || state.asking._tag !== "No") return [state];
-      return [{ ...state, isSaved: true, replaces: false }];
+      return [
+        { ...state, isSaved: true, replaces: false },
+        state.replaces ? [store(storedReplaces(false))] : [],
+      ];
     case "SaveFailed":
       if (event.request !== state.request) return [state];
       return [state, [{ _tag: "SaveLater", key: "save", seconds: 60 }]];
     case "SaveDue":
       return [state, save(state)];
-    case "NoteChanged":
-      return [state, event.day === state.today ? save(state) : []];
+    case "NoteChanged": {
+      if (event.day !== state.today || !state.weather) return [state];
+      // It may have been deleted and written anew. Saving looks before it writes.
+      const next = state.isSaved ? { ...state, isSaved: false } : state;
+      return [next, save(next)];
+    }
 
     case "DayPassed": {
       if (event.today === state.today) return [state];
-      return ask({
+      const next = ask({
         ...forgetting(state),
         today: event.today,
         isSaved: false,
         replaces: false,
         locating: state.locating === "Naming" ? "Idle" : state.locating,
       });
+      return withCommands(state.replaces ? [store(storedReplaces(false))] : [], next);
     }
 
     case "Switched": {
       if (event.isOn === state.isOn) return [state];
       const next: WeatherState = { ...forgetting(state), isOn: event.isOn, locating: "Idle" };
-      return withCommands([store(storedSwitch(event.isOn))], ask(next));
+      const stored = store(storedSwitch(event.isOn));
+      return event.isOn
+        ? withCommands([stored], ask(next))
+        : [next, [stored, { _tag: "StopAsking", key: "ask" }]];
     }
     case "UnitChosen": {
       const { unit } = event;
@@ -225,7 +236,9 @@ function transition(state: WeatherState, event: WeatherEvent): Next {
       const next: WeatherState = { ...state, unit };
       const stored = [store(storedUnit(unit))];
       const isInUse = state.weather?.unit === unit && state.asking._tag === "No";
-      return isInUse ? [next, stored] : withCommands(stored, ask({ ...next, replaces: true }));
+      return isInUse
+        ? [next, stored]
+        : withCommands([...stored, store(storedReplaces(true))], ask({ ...next, replaces: true }));
     }
 
     case "PlaceAsked":
@@ -235,7 +248,7 @@ function transition(state: WeatherState, event: WeatherEvent): Next {
       if (state.locating !== "Asking") return [state];
       const shared = { position: event.position, city: "" };
       return withCommands(
-        storedPlace(shared).map(store),
+        [...storedPlace(shared), storedReplaces(true)].map(store),
         ask({ ...state, shared, replaces: true, locating: "Naming" }),
       );
     }

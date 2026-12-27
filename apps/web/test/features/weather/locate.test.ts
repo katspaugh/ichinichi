@@ -1,5 +1,6 @@
 import { runTest } from "@ichinichi/testing";
-import { Effect } from "effect";
+import { Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
 import { expect, it } from "vitest";
 import { locate, NotShared } from "../../../src/features/weather/locate";
 
@@ -19,3 +20,12 @@ it.each([
 ])("is not shared when %s", async (_, geolocation) => {
   expect(await runTest(Effect.flip(locate(geolocation)))).toBeInstanceOf(NotShared);
 });
+
+it("gives up on a question that is never answered: the browser's own limit starts after it", () =>
+  runTest(
+    Effect.gen(function* () {
+      const asking = yield* Effect.forkChild(Effect.flip(locate(browser(() => undefined))));
+      yield* TestClock.adjust("2 minutes");
+      expect(yield* Fiber.join(asking)).toBeInstanceOf(NotShared);
+    }).pipe(Effect.provide(TestClock.layer())),
+  ));

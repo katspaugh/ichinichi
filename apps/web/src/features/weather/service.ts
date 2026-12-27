@@ -12,6 +12,7 @@ import {
   type WeatherState,
 } from "./machine";
 import { unitFor, type RoundedPosition } from "./place";
+import { storedPlace } from "./settings";
 
 /** What the feature needs from the device it runs on. */
 export interface Surroundings {
@@ -96,6 +97,8 @@ export class DailyWeather extends Context.Service<
               return Effect.as(Effect.sleep(command.seconds * 1000), { _tag: "AskDue" });
             case "SaveLater":
               return Effect.as(Effect.sleep(command.seconds * 1000), { _tag: "SaveDue" });
+            case "StopAsking":
+              return Effect.void;
             case "Locate":
               return surroundings.locate.pipe(
                 Effect.map((position): WeatherEvent => ({ _tag: "Located", position })),
@@ -109,6 +112,10 @@ export class DailyWeather extends Context.Service<
           language,
           today: yield* SubscriptionRef.get(today),
         });
+        // The old app stored the exact position.
+        if (start.shared) {
+          for (const { key, value } of storedPlace(start.shared)) writeSetting(key, value);
+        }
         const actor = yield* spawn(machine(start), {
           run,
           onCrash: (command): WeatherEvent => {

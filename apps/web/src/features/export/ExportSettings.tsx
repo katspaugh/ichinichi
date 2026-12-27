@@ -2,7 +2,7 @@ import { Download } from "lucide-react";
 import { useActor, useService } from "../../platform/runtime";
 import { dayName } from "../../ui/dates";
 import { explain } from "../../ui/problems";
-import { describe } from "./collect";
+import { lineFor } from "./collect";
 import styles from "./ExportSettings.module.css";
 import { buttonLabel, type ExportState } from "./machine";
 import { Export } from "./service";
@@ -19,7 +19,7 @@ function Outcome({ state }: { readonly state: ExportState }) {
       </p>
       <ul className={styles.list}>
         {state.missing.map((one, index) => (
-          <li key={index}>{describe(one, dayName)}</li>
+          <li key={index}>{lineFor(one, dayName)}</li>
         ))}
       </ul>
     </>

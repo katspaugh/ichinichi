@@ -13,6 +13,10 @@ test("today's note gets the weather once, and keeps it", async ({ page, context 
   await composer(page).pressSequentially("rain");
   await stored(page, TODAY, "rain");
   await expect.poll(() => savedWeather(page)).toMatchObject({ city: "Berlin", temperatureHigh: 9 });
+  // The editor did not write the weather itself. Typing on must not erase it.
+  await composer(page).pressSequentially(" and wind");
+  await stored(page, TODAY, "rain and wind");
+  expect(await savedWeather(page)).toMatchObject({ city: "Berlin", temperatureHigh: 9 });
 
   await context.route("https://api.open-meteo.com/**", (route) => route.abort());
   await page.reload();
@@ -90,4 +94,20 @@ test("the unit and the switch are kept, and off means no requests", async ({ pag
   await expect(page.getByRole("switch", { name: "Show weather" })).not.toBeChecked();
   await expect(page.getByRole("button", { name: "°F" })).toHaveAttribute("aria-pressed", "true");
   expect(asked.join()).not.toContain("open-meteo");
+});
+
+test("a unit chosen offline reaches today's note after a reload", async ({ page, context }) => {
+  await open(page, `/?date=${TODAY}`);
+  await composer(page).pressSequentially("cold");
+  await expect.poll(() => savedWeather(page)).toMatchObject({ unit: "C" });
+  let isOffline = true;
+  await context.route("https://api.open-meteo.com/**", (route) =>
+    isOffline ? route.abort() : route.fallback(),
+  );
+  await settings(page);
+  await page.getByRole("button", { name: "°F" }).click();
+  await expect(page.getByRole("button", { name: "°F" })).toHaveAttribute("aria-pressed", "true");
+  isOffline = false;
+  await page.reload();
+  await expect.poll(() => savedWeather(page)).toMatchObject({ unit: "F" });
 });

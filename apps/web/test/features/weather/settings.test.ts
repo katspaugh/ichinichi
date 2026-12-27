@@ -6,7 +6,7 @@ const reading = (stored: Record<string, string>) => (key: string) => stored[key]
 
 describe("stored weather settings", () => {
   it("are on, automatic and without a shared position at first", () => {
-    expect(settingsFrom(reading({}))).toEqual({ isOn: true, unit: "auto", shared: null });
+    expect(settingsFrom(reading({}))).toEqual({ isOn: true, unit: "auto", shared: null, replaces: false });
   });
 
   it("are read under the names the old app uses", () => {
@@ -25,12 +25,13 @@ describe("stored weather settings", () => {
       isOn: false,
       unit: "F",
       shared: { position: { lat: 38.7, lon: -9.1 }, city: "Lisbon" },
+      replaces: false,
     });
   });
 
   it("fall back when they are not understood", () => {
     const odd = reading({ dailynote_show_weather_v1: "garbage", dailynote_temp_unit_v1: "kelvin" });
-    expect(settingsFrom(odd)).toEqual({ isOn: true, unit: "auto", shared: null });
+    expect(settingsFrom(odd)).toEqual({ isOn: true, unit: "auto", shared: null, replaces: false });
   });
 
   it.each([

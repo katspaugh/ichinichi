@@ -2,6 +2,7 @@ import { parseDay, type Day } from "@ichinichi/core";
 import { describe, expect, it } from "vitest";
 import { fileOf, toMarkdown, type ImageInNote } from "../../../src/features/export/markdown";
 
+/** The cases and expected texts come from src/__tests__/exportNotes.test.ts. */
 const plain = (...blocks: string[]) => toMarkdown(blocks, () => null);
 
 it.each([

@@ -1,3 +1,4 @@
+import { execSync } from "node:child_process";
 import { BUILT, composer, entries, expect, test, TODAY } from "./app";
 
 /** Everything in the app's databases, and in `localStorage`, as text. */
@@ -22,13 +23,6 @@ test("the built app stores notes, but nothing of them in the clear", async ({ pa
   await composer(page).pressSequentially("precious");
   await page.reload();
   await expect(entries(page)).toHaveText("precious");
-  // The answer of the test, also when the page has a service worker.
-  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
-  await page.reload();
-  expect(await page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
-  await page.getByRole("button", { name: "Open settings" }).click();
-  await page.getByRole("button", { name: "°F" }).click();
-  await expect(page.getByText("Berlin, 3–9°F 🌧️")).toBeVisible();
   const stored = await page.evaluate(everythingStored);
   // The day's name is not in the clear either.
   expect(stored).toContain("wrappedKey");
@@ -62,4 +56,38 @@ test("the built app may ask for the location, once the user wants that", async (
   await page.getByRole("button", { name: "Open settings" }).click();
   await page.getByRole("button", { name: "Use current location" }).click();
   await expect(page.getByText("Athens", { exact: true })).toBeVisible();
+});
+
+test("the built app gets the weather behind its service worker", async ({ page }) => {
+  await page.goto(`${BUILT}/?date=${TODAY}`);
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  await page.reload();
+  expect(await page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
+  await page.getByRole("button", { name: "Open settings" }).click();
+  await page.getByRole("button", { name: "°F" }).click();
+  await expect(page.getByText("Berlin, 3–9°F 🌧️")).toBeVisible();
+});
+
+/** The commit that the tests run on, or null in a copy without git. */
+const commit = (() => {
+  try {
+    return execSync("git rev-parse --short HEAD", { stdio: ["ignore", "pipe", "ignore"] })
+      .toString()
+      .trim();
+  } catch {
+    return null;
+  }
+})();
+
+test("the built app links to the commit that it was built from", async ({ page }) => {
+  await page.goto(BUILT);
+  await page.getByRole("button", { name: "Open settings" }).click();
+  const link = page.getByRole("link", { name: /^Version/ });
+  if (commit) {
+    const address = `https://github.com/katspaugh/ichinichi/commit/${commit}`;
+    await expect(link).toHaveAttribute("href", address);
+  } else {
+    await expect(page.getByText("unknown")).toBeVisible();
+    await expect(link).toHaveCount(0);
+  }
 });

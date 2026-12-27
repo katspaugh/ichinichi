@@ -153,8 +153,9 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
       click outside.
 - [x] Week start.
 - [x] Privacy policy, about, and the version, which links to its commit.
-- [x] **Differs:** the privacy text says what is true for this app: notes are encrypted on
+- [ ] **Differs:** the privacy text says what is true for this app: notes are encrypted on
       the device, what the server still sees, and who gets a position for the weather.
+      [Written. The owner has to approve the wording]
 - [ ] About shows the introduction's small preview, too. [Task 4b]
 - [x] The first visit without parameters shows an introduction once. It fills the
       screen on phones.
@@ -167,14 +168,16 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
       start makes the keys, which cannot be copied out of the browser.
 - [x] Weather beside the date, with settings for on or off, location and temperature
       unit. They keep their current names in `localStorage`.
-- [x] Until the user shares a location, the main city of their time zone is used. The
-      browser asks for the location only after "Use current location".
+- [x] Until the user shares a location, the main city of their time zone is used.
+- [x] **Differs:** after "Use current location", and only then, the browser asks for it.
+      On the web the current app's security policy refuses without asking.
 - [x] Weather alone does not make a note. It is saved once the day has one.
 - [x] **Differs:** the note keeps its first weather. Only a change of place or unit by the
-      user replaces it. Today every new forecast does, so two devices would keep
+      user replaces it, after a reload too if the user was offline. Today every new forecast does, so two devices would keep
       overwriting each other.
 - [x] **Differs:** a shared location is rounded to about 10 km before it is used, stored or
-      sent. Today the weather service and `localStorage` get the exact one.
+      sent. Today the weather service and `localStorage` get the exact one. An exact one
+      that the current app stored is replaced by the rounded one at the first start.
 - [x] **Differs:** without a forecast nothing is shown, and it is tried again after 30
       seconds, then less often, and as soon as the page is seen or online again.
 - [x] **Differs:** a refused location is said in the settings. Today nothing happens.
@@ -182,8 +185,9 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
 - [ ] Pinned habits, streaks and habit chips. [Task 7]
 - [ ] Search (Cmd/Ctrl+K), tags and on-device auto tags. [Task 7]
 - [x] Export as Markdown, one file for each note, with the same names and text as today.
-- [x] **Differs:** the archive has the images, and notes show them. Today a comment with an
-      internal number takes their place.
+- [ ] **Differs:** the archive has the images, and notes show them. Today a comment with an
+      internal number takes their place. [Built, and tested with the markup of today's
+      editor and of the import. To be checked with real images after Task 4b]
 - [x] **Differs:** notes, images and versions from other devices that could not be read
       are listed in the settings and in `not-exported.txt`. Today they are left out silently.
 - [x] **Differs:** without notes it says "No notes to export". Today it says "Exported!",

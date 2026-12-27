@@ -32,7 +32,7 @@ test("says when there is nothing to export", async ({ page }) => {
   await expect(page.getByRole("button", { name: "No notes to export" })).toBeVisible();
 });
 
-test("opens privacy and about in place of the settings, and links to its version", async ({ page }) => {
+test("opens privacy and about in place of the settings", async ({ page }) => {
   await open(page);
   for (const [button, title] of [
     ["Privacy Policy", "Privacy Policy"],
@@ -45,9 +45,4 @@ test("opens privacy and about in place of the settings, and links to its version
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog", { name: title })).toBeHidden();
   }
-  await settings(page);
-  await expect(page.getByRole("link", { name: /^Version/ })).toHaveAttribute(
-    "href",
-    /^https:\/\/github\.com\/katspaugh\/ichinichi\/commit\/\w+$/,
-  );
 });

@@ -21,6 +21,15 @@
   cursor: pointer;
 }
 
+.versionRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  font-size: 14px;
+}
+
 .linkRow:hover {
   color: var(--color-text);
   background-color: var(--color-surface-hover);

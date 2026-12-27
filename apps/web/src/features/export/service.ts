@@ -2,7 +2,7 @@ import { spawn, type Actor } from "@ichinichi/machine";
 import type { BlobStore, JournalCrypto, RecordStore } from "@ichinichi/contracts";
 import type { Journal } from "@ichinichi/journal";
 import { Context, Effect, Layer, SubscriptionRef } from "effect";
-import { zipSync, type Zippable } from "fflate";
+import { Zip, ZipDeflate, ZipPassThrough } from "fflate";
 import { crashed } from "../../platform/crashed";
 import type { RemoteImages } from "../../platform/remoteImages";
 import { Today } from "../../platform/today";
@@ -11,12 +11,24 @@ import { download } from "./download";
 import { machine, type ExportCommand, type ExportEvent, type ExportState } from "./machine";
 import { fileOf } from "./markdown";
 
-function zip(files: Collected["files"]): Blob {
-  const entries: Zippable = {};
-  // Images are compressed already.
-  for (const [name, bytes] of files) entries[name] = [bytes, { level: name.startsWith("images/") ? 0 : 6 }];
-  return new Blob([zipSync(entries) as Uint8Array<ArrayBuffer>], { type: "application/zip" });
-}
+/** One file at a time, with a break after each image, so that the page stays alive. */
+const zip = Effect.fnUntraced(function* (files: Collected["files"]) {
+  const parts: BlobPart[] = [];
+  const archive = new Zip((error, chunk) => {
+    if (error) throw error;
+    parts.push(chunk as Uint8Array<ArrayBuffer>);
+  });
+  for (const [name, bytes] of files) {
+    // Images are compressed already.
+    const isImage = name.startsWith("images/");
+    const file = isImage ? new ZipPassThrough(name) : new ZipDeflate(name, { level: 6 });
+    archive.add(file);
+    file.push(bytes, true);
+    if (isImage) yield* Effect.sleep(0);
+  }
+  archive.end();
+  return new Blob(parts, { type: "application/zip" });
+});
 
 type Needs = Journal | RecordStore | BlobStore | JournalCrypto | RemoteImages;
 
@@ -39,7 +51,7 @@ export class Export extends Context.Service<Export, Actor<ExportState, ExportEve
             const { files, notes, missing } = yield* collect();
             if (notes > 0) {
               const day = yield* SubscriptionRef.get(today.day);
-              yield* save(zip(files), `ichinichi-export-${fileOf(day)}.zip`);
+              yield* save(yield* zip(files), `ichinichi-export-${fileOf(day)}.zip`);
             }
             return { _tag: "Exported", notes, missing } satisfies ExportEvent;
           }).pipe(
