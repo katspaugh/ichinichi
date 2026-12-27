@@ -216,10 +216,24 @@ export function NoteLogView({
     saveCardRef.current = saveCard;
   }, [saveCard]);
 
-  // Save pending top-card input when leaving the editor — in-app navigation
-  // (unmount), tab backgrounding (visibilitychange), or tab close (pagehide).
-  // Without this, typing in the new-entry card and clicking the logo or another
-  // route silently drops the input since the editor only commits on save.
+  // Save pending top-card input when the card goes away: the day is closed, or
+  // switched to one without a composer. Without this, that silently drops the
+  // input since the editor only commits on save. An effect cleanup would be too
+  // late, because React has detached the element by then.
+  const composerRef = useCallback((el: HTMLDivElement) => {
+    editorRef.current = el;
+    return () => {
+      // Nothing can add a photo to the entry once it is saved
+      el.querySelectorAll('img[data-image-id="uploading"]').forEach((img) => img.remove());
+      pendingUploadsRef.current = 0;
+      saveAfterUploadRef.current = false;
+      saveCardRef.current();
+      editorRef.current = null;
+    };
+  }, []);
+
+  // Also save it when the tab goes to the background (visibilitychange) or
+  // closes (pagehide).
   useEffect(() => {
     if (readOnly) return;
     const previewUrls = previewUrlsRef.current;
@@ -245,7 +259,6 @@ export function NoteLogView({
       if (autoSaveTimerRef.current) {
         clearTimeout(autoSaveTimerRef.current);
       }
-      savePending();
       for (const url of previewUrls) {
         URL.revokeObjectURL(url);
       }
@@ -404,6 +417,8 @@ export function NoteLogView({
           URL.revokeObjectURL(previewUrl);
         })
         .finally(() => {
+          // The entry was saved without this photo when the composer went away
+          if (!el.isConnected) return;
           handleInput();
           pendingUploadsRef.current -= 1;
           if (pendingUploadsRef.current === 0 && saveAfterUploadRef.current) {
@@ -462,7 +477,7 @@ export function NoteLogView({
       {!readOnly && (
         <div className={styles.topCard}>
           <div
-            ref={editorRef}
+            ref={composerRef}
             className={`${contentStyles.content} ${styles.editor}`}
             contentEditable
             suppressContentEditableWarning
