@@ -13,6 +13,7 @@ import {
   type UnreadNote,
 } from "./oldJournal";
 import { decodeWith, openNotes } from "./sealedNotes";
+import { PLAIN, SEALED } from "./traces";
 
 /** What the old app left on this device. */
 export interface OldDevice {
@@ -25,8 +26,6 @@ export interface OldDevice {
 }
 
 const VAULT = "dailynotes-vault";
-const SEALED = /^(?:dailynotes-unified|dailynote-(\d+))$/;
-const PLAIN = /^rxdb-dexie-ichinichi-(.+)--\d+--(notes|images)$/;
 
 const optionalText = Schema.optional(Schema.NullOr(Schema.String));
 
@@ -111,7 +110,7 @@ function makeImages(
   });
 }
 
-/** The storage before April 2026: one database per account, notes and images sealed. */
+/** From the older storage, whose notes and images are sealed. */
 const readSealed = Effect.fnUntraced(function* (name: string, id: string, keys: OldKeys) {
   const [rows, metas, details] = yield* Effect.all([
     readAll(name, "notes"),
@@ -151,7 +150,7 @@ const readSealed = Effect.fnUntraced(function* (name: string, id: string, keys: 
   return { journal, needsKey };
 });
 
-/** The storage since April 2026: RxDB on Dexie, one database per collection, not sealed. */
+/** From the newer storage, which is RxDB on Dexie, not sealed. */
 const readPlain = Effect.fnUntraced(function* (name: string, id: string, kind: string) {
   const rows = yield* readAll(name, "docs");
   if (kind === "images") {

@@ -1,7 +1,7 @@
 import { IDBCursor } from "fake-indexeddb";
 import { Effect, Layer, Redacted } from "effect";
 import { beforeEach, describe, expect, it } from "vitest";
-import { importJournals, readCloud, readDevice } from "../src/index";
+import { importJournals, readCloud, readDevice } from "../src/reader";
 import {
   CLOUD_PASSWORD,
   EMAIL,

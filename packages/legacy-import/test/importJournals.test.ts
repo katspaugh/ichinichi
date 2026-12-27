@@ -12,7 +12,8 @@ import { Journal } from "@ichinichi/journal";
 import { makeMemoryServer, runTest, syncOnce } from "@ichinichi/testing";
 import { Context, Effect, Layer, Redacted, type Scope } from "effect";
 import { describe, expect, it } from "vitest";
-import { importJournals, readCloud, readDevice, type Problem } from "../src/index";
+import type { Problem } from "../src/index";
+import { importJournals, readCloud, readDevice } from "../src/reader";
 import { CannotRead, damagedImage, type OldImage, type OldJournal } from "../src/oldJournal";
 import {
   CLOUD_PASSWORD,

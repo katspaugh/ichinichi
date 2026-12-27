@@ -2,24 +2,28 @@
 import { Offline, StoreFull } from "@ichinichi/contracts";
 import { parseDay, type Day } from "@ichinichi/core";
 import {
-  WrongSignIn,
+  loadReader,
   type OldDevice,
   type OldJournal,
   type OldNote,
   type Report,
+  type WrongSignIn,
 } from "@ichinichi/legacy-import";
 import { Effect, Redacted } from "effect";
 import { describe, expect, it } from "vitest";
 import {
   choicesOf,
   found,
-  machine,
+  machine as machineAfter,
   type Choosing,
   type ImportEvent,
   type ImportState,
 } from "../../src/features/import/machine";
 import { describe as explain, textOf } from "../../src/features/import/texts";
 
+/** As in a browser where the offer was answered. */
+const machine = machineAfter(true);
+const { WrongSignIn: Wrong } = await loadReader();
 const day = parseDay("01-03-2026") as Day;
 const password = Redacted.make("secret");
 const signIn = { email: "a@example.com", password };
@@ -45,11 +49,12 @@ const report: Report = {
   problems: [],
 };
 
-const after = (...events: ImportEvent[]) =>
-  events.reduce<ReturnType<typeof machine.transition>>(
-    ([state], event) => machine.transition(state, event),
-    machine.initial,
+const run = ({ initial, transition }: typeof machine, events: ImportEvent[]) =>
+  events.reduce<ReturnType<typeof transition>>(
+    ([state], event) => transition(state, event),
+    initial,
   );
+const after = (...events: ImportEvent[]) => run(machine, events);
 const opened = (found: OldDevice | null = device()): ImportEvent[] => [
   { _tag: "Opened" },
   { _tag: "DeviceRead", device: found },
@@ -79,7 +84,7 @@ describe("the import", () => {
       { _tag: "ImportAsked" },
     );
     expect(state._tag).toBe("Importing");
-    expect(commands).toEqual([{ _tag: "Import", journals: [journal(), cloud] }]);
+    expect(commands).toContainEqual({ _tag: "Import", journals: [journal(), cloud] });
   });
 
   it("does one thing at a time", () => {
@@ -102,7 +107,7 @@ describe("the import", () => {
   it("says why signing in or unlocking failed, and lets the user try again", () => {
     const failed = (error: WrongSignIn | Offline) =>
       after(...opened(), { _tag: "SignInAsked", signIn }, { _tag: "SignInFailed", error })[0];
-    expect(failed(new WrongSignIn())).toMatchObject({ busy: null, problem: "WrongSignIn" });
+    expect(failed(new Wrong())).toMatchObject({ busy: null, problem: "WrongSignIn" });
     expect(failed(new Offline())).toMatchObject({ busy: null, problem: "Offline" });
     const locked = [
       ...opened(device(true)),
@@ -175,6 +180,102 @@ describe("the import", () => {
   });
 });
 
+describe("the offer at the first start", () => {
+  const start = (...events: ImportEvent[]) => run(machineAfter(false), events);
+  const drawn: ImportEvent = { _tag: "Drawn" };
+  const traces = (hasSignedIn: boolean): ImportEvent => ({
+    _tag: "TracesFound",
+    traces: { hasSignedIn },
+  });
+  const read = (found: OldDevice | null): ImportEvent => ({ _tag: "DeviceRead", device: found });
+  const nothing = journal({ unreadNotes: [] });
+  const closed = { _tag: "Closed" };
+  const remember = (isSettled: boolean) => ({ _tag: "Remember", isSettled });
+
+  it("does nothing before the app is drawn, and then looks for the old app once", () => {
+    const [idle, commands] = start();
+    expect(commands).toBeUndefined();
+    const [searching, first] = machine.transition(idle, drawn);
+    expect(first).toEqual([{ _tag: "FindTraces" }]);
+    expect(machine.transition(searching, drawn)).toEqual([searching]);
+  });
+
+  it("never looks again in a browser where it was answered", () => {
+    expect(after(drawn)).toEqual([closed]);
+  });
+
+  it("reads nothing where the old app was never used", () => {
+    expect(start(drawn, { _tag: "TracesFound", traces: null })).toEqual([closed]);
+  });
+
+  it("reads the device before it says anything, and then offers its notes", () => {
+    const [reading, commands] = start(drawn, traces(false));
+    expect(reading._tag).toBe("Reading");
+    expect(commands).toEqual([{ _tag: "ReadDevice", key: "read", password: null }]);
+    expect(machine.transition(reading, read(device()))[0]).toMatchObject({
+      _tag: "Choosing",
+      device: device(),
+      offer: "Notes",
+    });
+  });
+
+  it("offers nothing if there is nothing, and nobody had an account", () => {
+    for (const found of [device(false, []), device(false, [nothing]), null]) {
+      expect(start(drawn, traces(false), read(found))).toEqual([closed]);
+    }
+  });
+
+  it("offers the account of somebody who had one, if this device has no notes", () => {
+    const empty = [device(false, []), device(false, [nothing]), null];
+    for (const found of empty) {
+      const [state] = start(drawn, traces(true), read(found));
+      expect(state).toMatchObject({ _tag: "Choosing", offer: "Account" });
+    }
+    // The old app made this journal for an account. It is empty, as before the first sync.
+    const theirs = device(false, [journal({ id: "u", unreadNotes: [] })]);
+    const [state] = start(drawn, traces(false), read(theirs));
+    expect(state).toMatchObject({ _tag: "Choosing", offer: "Account" });
+  });
+
+  it("is quiet if it fails, and tries again at the next start", () => {
+    const crashed: ImportEvent = { _tag: "StepCrashed" };
+    expect(start(drawn, crashed)).toEqual([closed]);
+    expect(start(drawn, traces(true), crashed)).toEqual([closed]);
+  });
+
+  it("gives way when the user opens the import in the settings meanwhile", () => {
+    const opened: ImportEvent = { _tag: "Opened" };
+    const readDevice = { _tag: "ReadDevice", key: "read", password: null };
+    for (const events of [[], [drawn]]) {
+      expect(start(...events, opened)).toEqual([{ _tag: "Looking" }, [readDevice]]);
+    }
+    // What was found meanwhile starts nothing.
+    expect(start(drawn, opened, traces(true))).toEqual([{ _tag: "Looking" }]);
+    // The device is being read already.
+    expect(start(drawn, traces(true), opened)).toEqual([{ _tag: "Looking" }]);
+    const [state] = start(drawn, traces(true), opened, read(device(false, [])));
+    expect(state).toMatchObject({ _tag: "Choosing", offer: null });
+  });
+
+  it("remembers Not now, but not that somebody only closed it", () => {
+    const offered = [drawn, traces(false), read(device())];
+    expect(start(...offered, { _tag: "Declined" })).toEqual([closed, [remember(true)]]);
+    expect(start(...offered, { _tag: "Closed" })).toEqual([closed]);
+    // The same in the settings.
+    expect(after(...opened(), { _tag: "Declined" })).toEqual([closed, [remember(true)]]);
+  });
+
+  it("remembers an import once it is finished, and forgets while it runs", () => {
+    const [importing, begin] = after(...opened(), { _tag: "ImportAsked" });
+    expect(begin?.[0]).toEqual(remember(false));
+    expect(machine.transition(importing, { _tag: "Declined" })).toEqual([importing]);
+    const [finished, end] = machine.transition(importing, { _tag: "Imported", report });
+    expect(end).toEqual([remember(true)]);
+    expect(machine.transition(finished, { _tag: "Closed" })).toEqual([closed]);
+    expect(machine.transition(importing, { _tag: "StepCrashed" })).toEqual([{ _tag: "Crashed" }]);
+  });
+});
+
 describe("what was found", () => {
   const note = (date: string, more: Partial<OldNote> = {}): OldNote => ({
     day: parseDay(date) as Day,
@@ -204,6 +305,7 @@ describe("what was found", () => {
     busy: null,
     problem: null,
     picked: {},
+    offer: null,
   });
   const written = (id: string) => journal({ id, notes: [note("01-03-2026")], unreadNotes: [] });
   const copied = (state: ImportState) => {

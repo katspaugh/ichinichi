@@ -1,3 +1,4 @@
+import { HAS_SIGNED_IN } from "@ichinichi/legacy-import";
 import { spawn, type Actor } from "@ichinichi/machine";
 import { Context, Effect, Layer, Stream, SubscriptionRef } from "effect";
 import { readSetting, writeSetting } from "../../platform/storage";
@@ -11,8 +12,6 @@ import {
 
 const VIEW = "dailynote_view_preference_v1";
 const INTRO = "dailynote_intro_seen_v1";
-/** Set by the current app. Someone who has signed in needs no introduction. */
-const HAS_SIGNED_IN = "dailynote_has_logged_in_v1";
 
 const address = () => window.location.search + window.location.hash;
 /** The path alone, so that nothing stays behind `?`. */
@@ -48,6 +47,7 @@ export class Navigation extends Context.Service<
           today: yield* SubscriptionRef.get(day),
           // The oldest versions wrote "month".
           lastView: ["day", "month"].includes(readSetting(VIEW) ?? "") ? "day" : "year",
+          // Someone who had an account of the current app needs no introduction.
           introSeen: readSetting(INTRO) !== null || readSetting(HAS_SIGNED_IN) !== null,
         }),
         {

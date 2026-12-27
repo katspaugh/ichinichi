@@ -1,10 +1,11 @@
-import type { OldServer } from "@ichinichi/legacy-import";
+import { findTraces, loadReader, type OldServer } from "@ichinichi/legacy-import";
 import { spawn, type Actor } from "@ichinichi/machine";
 import { Context, Effect, Layer } from "effect";
+import { readSetting, writeSetting } from "../../platform/storage";
 import { machine, type ImportCommand, type ImportEvent, type ImportState } from "./machine";
 
-/** Loaded when it is needed, which for most people is once or never. */
-const loadReader = Effect.promise(() => import("@ichinichi/legacy-import"));
+/** Set once the import was finished or declined in this browser. */
+const SETTLED = "ichinichi_import_settled_v1";
 
 /** Brings over the notes of the old app. */
 export class Importer extends Context.Service<
@@ -19,16 +20,23 @@ export class Importer extends Context.Service<
     Layer.effect(
       Importer,
       Effect.gen(function* () {
+        const reader = Effect.promise(loadReader);
         const run = Effect.fnUntraced(function* (command: ImportCommand) {
-          const { importJournals, readCloud, readDevice } = yield* loadReader;
           switch (command._tag) {
-            case "ReadDevice":
+            case "FindTraces":
+              return { _tag: "TracesFound", traces: yield* findTraces } satisfies ImportEvent;
+            case "Remember":
+              return writeSetting(SETTLED, command.isSettled ? "1" : null);
+            case "ReadDevice": {
+              const { readDevice } = yield* reader;
               return yield* readDevice(command.password).pipe(
                 Effect.orElseSucceed(() => null),
                 Effect.map((device): ImportEvent => ({ _tag: "DeviceRead", device })),
               );
+            }
             case "ReadCloud": {
               if (!server) return undefined;
+              const { readCloud } = yield* reader;
               const { email, password } = command.signIn;
               const keys = command.device?.keys ?? new Map();
               return yield* readCloud(server, email, password, keys).pipe(
@@ -39,6 +47,7 @@ export class Importer extends Context.Service<
               );
             }
             case "Import": {
+              const { importJournals } = yield* reader;
               const report = yield* importJournals(command.journals, (progress) =>
                 actor.send({ _tag: "Progressed", progress }),
               );
@@ -46,7 +55,7 @@ export class Importer extends Context.Service<
             }
           }
         });
-        const actor: Actor<ImportState, ImportEvent> = yield* spawn(machine, {
+        const actor: Actor<ImportState, ImportEvent> = yield* spawn(machine(readSetting(SETTLED) !== null), {
           run,
           onCrash: (): ImportEvent => ({ _tag: "StepCrashed" }),
         });
