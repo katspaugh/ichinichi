@@ -43,7 +43,10 @@ export class Cloud {
     const body = request.postDataBuffer()?.toString("latin1") ?? "";
     const url = request.url();
     // Loading a page sends its own address, which names the day. Nothing else may.
-    const address = request.isNavigationRequest() ? "" : url;
+    // The weather service is asked about today, whatever was written. No other day may go there.
+    const isWeather = new URL(url).hostname === "api.open-meteo.com";
+    const own = isWeather ? url.replaceAll(/(start|end)_date=2026-12-26/g, "") : url;
+    const address = request.isNavigationRequest() ? "" : own;
     this.sent.push({
       what: `${request.method()} ${url}`,
       text: [address, JSON.stringify(request.headers()), body].join("\n"),

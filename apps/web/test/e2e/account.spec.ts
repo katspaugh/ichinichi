@@ -1,5 +1,5 @@
 import type { BrowserContext, Page } from "@playwright/test";
-import { BUILT, composer, entries, expect, test as base, TODAY, YESTERDAY } from "./app";
+import { BUILT, composer, entries, expect, stayLocal, test as base, TODAY, YESTERDAY } from "./app";
 import { Cloud } from "./cloud";
 
 const EMAIL = "ann@example.org";
@@ -10,7 +10,9 @@ const NEXT_PASSWORD = "quiet marble lantern 84";
 const test = base.extend<{ cloud: Cloud; device: () => Promise<Page> }>({
   // For every test, so that none of them asks a real server, and all are searched for leaks.
   cloud: [
-    async ({ context }, provide) => {
+    // After the page, whose own rule refuses all requests that nothing else answers.
+    async ({ page }, provide) => {
+      const context = page.context();
       const cloud = new Cloud();
       await cloud.connect(context);
       const dates = [YESTERDAY, "2026-12-25", "20261225", TODAY, "2026-12-26", "20261226"];
@@ -22,9 +24,11 @@ const test = base.extend<{ cloud: Cloud; device: () => Promise<Page> }>({
   ],
   device: async ({ browser, cloud }, provide) => {
     const made: BrowserContext[] = [];
+    const escaped: string[] = [];
     await provide(async () => {
       const context = await browser.newContext();
       made.push(context);
+      await stayLocal(context, (address) => escaped.push(address));
       await cloud.connect(context);
       const page = await context.newPage();
       await page.clock.install({ time: new Date("2026-12-26T12:00:00+01:00") });
@@ -32,6 +36,7 @@ const test = base.extend<{ cloud: Cloud; device: () => Promise<Page> }>({
       return page;
     });
     await Promise.all(made.map((context) => context.close()));
+    expect(escaped).toEqual([]);
   },
 });
 // Each password takes a second or more, on purpose.
