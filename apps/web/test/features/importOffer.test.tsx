@@ -120,6 +120,19 @@ it("shows nothing to somebody new, nor where the old app left nothing", async ()
   expect(offer()).toBeNull();
 });
 
+it("offers text that the old app had not stored in its database yet", async () => {
+  // The old app puts it there when the page closes, and stores it at its own next start.
+  localStorage.setItem(
+    "dailynote_unsaved_edit_v1_ichinichi-local_01-03-2026_tab",
+    JSON.stringify({ date: "01-03-2026", content: "<p>last words</p>", base: "" }),
+  );
+  await open();
+  expect((await offered()).textContent).toContain("Found on this device: 1 day with notes.");
+  press("Copy notes");
+  await screen.findByText("1 day and 0 images copied and checked.");
+  expect((await note("01-03-2026"))?.blocks).toEqual(["<p>last words</p>"]);
+});
+
 it("leads to the old account if only that may have notes, and asks no server before", async () => {
   hadAccount();
   await open();
