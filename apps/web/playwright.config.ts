@@ -38,6 +38,8 @@ export default defineConfig({
     { name: "firefox", use: { ...devices["Desktop Firefox"] } },
     {
       name: "webkit",
+      // It takes two to four times as long as the others.
+      timeout: 40_000,
       use: {
         ...devices["Desktop Safari"],
         // Behind a service worker, requests go past the answers of the tests, and would

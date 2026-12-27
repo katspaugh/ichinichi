@@ -241,8 +241,12 @@ test("a save that fails after the day was left is shown on every screen", async 
   await message.getByRole("button", { name: "Show" }).click();
   await expect(page.getByRole("textbox", { name: "Note" })).toHaveText("precious");
   await page.evaluate(() => window.harness.setFull(false));
-  await page.getByRole("button", { name: "Try again" }).click();
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  // Opening the day tries again too, and may find the space before the click does.
+  const again = page.getByRole("button", { name: "Try again" });
+  await expect(async () => {
+    if (await again.isVisible()) await again.click({ timeout: 1_000 });
+    await expect(page.getByRole("alert")).toHaveCount(0, { timeout: 1_000 });
+  }).toPass();
   await stored(page, YESTERDAY, "precious");
 });
 

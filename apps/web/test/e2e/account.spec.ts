@@ -1,7 +1,7 @@
 import type { BrowserContext, Page } from "@playwright/test";
 import { BUILT, composer, entries, expect, stayLocal, test as base, TODAY, YESTERDAY } from "./app";
 import { Cloud } from "./cloud";
-import { installOldApp, openImport, unlock } from "./oldApp";
+import { installOldApp, NO_BLOBS, openImport, unlock } from "./oldApp";
 
 const EMAIL = "ann@example.org";
 const PASSWORD = "sturdy walnut ferry 27";
@@ -42,6 +42,7 @@ const test = base.extend<{ cloud: Cloud; device: () => Promise<Page> }>({
 });
 // Each password takes a second or more, on purpose.
 test.setTimeout(45_000);
+test.slow(({ browserName }) => browserName === "webkit", "WebKit is slow here");
 test.use({ actionTimeout: 15_000 });
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
@@ -158,7 +159,13 @@ test("signs up, syncs to a second device, and sends no secret, text or date", as
   }
 });
 
-test("notes from the old app go into the journal of the account", async ({ page, cloud, device }) => {
+test("notes from the old app go into the journal of the account", async ({
+  page,
+  cloud,
+  device,
+  browserName,
+}) => {
+  test.skip(browserName === "webkit", NO_BLOBS);
   test.slow();
   await page.goto(`${BUILT}/#date=${TODAY}`);
   await write(page, cloud, "On the first device");

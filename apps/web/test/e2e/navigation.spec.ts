@@ -46,11 +46,15 @@ test("follows an address that is typed by hand, and keeps it over a reload", asy
   await expect(page.getByText("2024", { exact: true })).toBeVisible();
 });
 
-test("replaces an address of the current app, and adds nothing to the history", async ({ page }) => {
+test("replaces an address of the current app, and adds nothing to the history", async ({
+  page,
+  browserName,
+}) => {
   await open(page, `/?date=${YESTERDAY}`);
   await expect(page).toHaveURL(`/#date=${YESTERDAY}`);
   await expect(page.getByRole("button", { name: "Go to year view" })).toBeVisible();
-  expect(await page.evaluate(() => history.length)).toBe(2);
+  // Only Firefox does not count the empty page that a tab begins with.
+  expect(await page.evaluate(() => history.length)).toBe(browserName === "firefox" ? 1 : 2);
 });
 
 test("arrow keys move between notes, but not while writing", async ({ page }) => {
