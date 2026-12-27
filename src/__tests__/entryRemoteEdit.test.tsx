@@ -117,6 +117,16 @@ describe("editing an entry that another device changes meanwhile", () => {
     view.unmount();
   });
 
+  it("saves an edit that started without a click", async () => {
+    const view = await openDay();
+    const two = view.find("two");
+    two.textContent = "two, mine";
+    fireEvent.input(two);
+    fireEvent.blur(two);
+    await expectStored(entry("08", "one") + entry("09", "two, mine"));
+    view.unmount();
+  });
+
   it("deletes an emptied entry nobody else changed", async () => {
     const view = await openDay();
     const two = view.find("two");

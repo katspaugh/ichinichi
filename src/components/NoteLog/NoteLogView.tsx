@@ -90,7 +90,7 @@ export function NoteLogView({
   const pickerOpenRef = useRef(false);
   // Uploads still in flight; a save requested meanwhile runs when they finish
   // so the entry stores the real image id instead of the placeholder.
-  const pendingUploadsRef = useRef(0);
+  const pendingUploadsRef = useRef<Set<HTMLImageElement>>(new Set());
   const saveAfterUploadRef = useRef(false);
   // Blob preview URLs of images currently shown in the composer. They stay
   // alive until the entry is saved because the composer is not part of
@@ -174,7 +174,7 @@ export function NoteLogView({
     const el = editorRef.current;
     if (!el || !hasEditorContent()) return;
 
-    if (pendingUploadsRef.current > 0) {
+    if (pendingUploadsRef.current.size > 0) {
       saveAfterUploadRef.current = true;
       return;
     }
@@ -217,6 +217,15 @@ export function NoteLogView({
     saveCardRef.current = saveCard;
   }, [saveCard]);
 
+  // Nothing can add a photo to the entry later, so save it without those
+  // that are still uploading.
+  const saveCardNow = useCallback(() => {
+    pendingUploadsRef.current.forEach((img) => img.remove());
+    pendingUploadsRef.current.clear();
+    saveAfterUploadRef.current = false;
+    saveCardRef.current();
+  }, []);
+
   // Save pending top-card input when the card goes away: the day is closed, or
   // switched to one without a composer. Without this, that silently drops the
   // input since the editor only commits on save. An effect cleanup would be too
@@ -224,14 +233,10 @@ export function NoteLogView({
   const composerRef = useCallback((el: HTMLDivElement) => {
     editorRef.current = el;
     return () => {
-      // Nothing can add a photo to the entry once it is saved
-      el.querySelectorAll('img[data-image-id="uploading"]').forEach((img) => img.remove());
-      pendingUploadsRef.current = 0;
-      saveAfterUploadRef.current = false;
-      saveCardRef.current();
+      saveCardNow();
       editorRef.current = null;
     };
-  }, []);
+  }, [saveCardNow]);
 
   // Also save it when the tab goes to the background (visibilitychange) or
   // closes (pagehide).
@@ -246,16 +251,15 @@ export function NoteLogView({
       if (pickerOpenRef.current) return;
       saveCardRef.current();
     };
-    const savePending = () => saveCardRef.current();
     const pickerClosed = () => {
       pickerOpenRef.current = false;
     };
     document.addEventListener("visibilitychange", saveIfHidden);
-    window.addEventListener("pagehide", savePending);
+    window.addEventListener("pagehide", saveCardNow);
     window.addEventListener("focus", pickerClosed);
     return () => {
       document.removeEventListener("visibilitychange", saveIfHidden);
-      window.removeEventListener("pagehide", savePending);
+      window.removeEventListener("pagehide", saveCardNow);
       window.removeEventListener("focus", pickerClosed);
       if (autoSaveTimerRef.current) {
         clearTimeout(autoSaveTimerRef.current);
@@ -265,7 +269,7 @@ export function NoteLogView({
       }
       previewUrls.clear();
     };
-  }, [readOnly]);
+  }, [readOnly, saveCardNow]);
 
   const handleInput = useCallback(() => {
     const el = editorRef.current;
@@ -400,7 +404,7 @@ export function NoteLogView({
       insertNodeAtCursor(placeholder);
       handleInput();
 
-      pendingUploadsRef.current += 1;
+      pendingUploadsRef.current.add(placeholder);
       onImageDrop(file)
         .then(({ id, width, height, filename }) => {
           // Promote the placeholder in place, keeping the preview as its src.
@@ -418,11 +422,10 @@ export function NoteLogView({
           URL.revokeObjectURL(previewUrl);
         })
         .finally(() => {
-          // The entry was saved without this photo when the composer went away
-          if (!el.isConnected) return;
+          // The entry may have been saved without this photo
+          if (!pendingUploadsRef.current.delete(placeholder)) return;
           handleInput();
-          pendingUploadsRef.current -= 1;
-          if (pendingUploadsRef.current === 0 && saveAfterUploadRef.current) {
+          if (pendingUploadsRef.current.size === 0 && saveAfterUploadRef.current) {
             saveAfterUploadRef.current = false;
             saveCardRef.current();
           }

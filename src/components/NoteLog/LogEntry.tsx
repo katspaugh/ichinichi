@@ -93,6 +93,21 @@ export function LogEntry({
     };
   }, []);
 
+  // Also save when the page is closed or goes to the background
+  const isEditing = editedHtml !== null;
+  useEffect(() => {
+    if (!isEditing) return;
+    const saveIfHidden = () => {
+      if (document.visibilityState === "hidden") handleSaveEdit();
+    };
+    document.addEventListener("visibilitychange", saveIfHidden);
+    window.addEventListener("pagehide", handleSaveEdit);
+    return () => {
+      document.removeEventListener("visibilitychange", saveIfHidden);
+      window.removeEventListener("pagehide", handleSaveEdit);
+    };
+  }, [isEditing, handleSaveEdit]);
+
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
@@ -129,11 +144,16 @@ export function LogEntry({
   }, [handleSaveEdit]);
 
   const handleInput = useCallback(() => {
+    // The entry can have the focus without a click, for example after Tab
+    if (!isEditingRef.current) {
+      handleStartEdit();
+      startRef.current.html = "";
+    }
     if (editorRef.current) {
       applyTextTransforms(editorRef.current);
       applySectionColors(editorRef.current);
     }
-  }, []);
+  }, [handleStartEdit]);
 
   useSectionTransform(editorRef, handleInput);
 

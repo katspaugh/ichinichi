@@ -125,6 +125,7 @@ Every new `catch` block in storage or domain code must call `reportError(context
 ## Storage & Encryption
 
 - RxDB database per user: `ichinichi-<userId>` or `ichinichi-local` → `notes`, `images` (file as attachment)
+- Edits the database does not have yet: localStorage `dailynote_unsaved_edit_v1_*` (`src/storage/unsavedEdits.ts`)
 - Local data is plain. AES-GCM only on the way to Supabase. `key_id` on each server row selects the key
 - Vault meta: localStorage `dailynote_vault_meta_v1`
 - Device key: non-exportable CryptoKey in IndexedDB (`dailynotes-vault`)

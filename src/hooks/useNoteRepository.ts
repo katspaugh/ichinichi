@@ -11,6 +11,7 @@ import { legacyDBExists, openLegacyIDBSource } from "../storage/legacyIDBSource"
 import { RxDBNoteRepository } from "../storage/rxdb/noteRepository";
 import { RxDBImageRepository } from "../storage/rxdb/imageRepository";
 import { startReplication, createImageCryptoAdapter, createRemoteBlobFetcher } from "../storage/rxdb/replication";
+import { createUnsavedEdits, restoreUnsavedEdits, type UnsavedEdit } from "../storage/unsavedEdits";
 import { createNoteCrypto } from "../domain/crypto/noteCrypto";
 import { AppMode } from "./useAppMode";
 import { useServiceContext } from "../contexts/serviceContext";
@@ -353,7 +354,7 @@ export function useNoteRepository({
     [],
   );
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pendingSaveRef = useRef<{ date: string; content: string; base: string } | null>(null);
+  const pendingSaveRef = useRef<UnsavedEdit | null>(null);
   const prevDateRef = useRef(date);
 
   // --- Effect 1: Forward prop changes into reducer + flush on date change ---
@@ -361,13 +362,13 @@ export function useNoteRepository({
     // Flush pending save when date changes
     if (date !== prevDateRef.current) {
       if (pendingSaveRef.current && repository) {
-        const { date: saveDate, content: saveContent, base } = pendingSaveRef.current;
+        const pending = pendingSaveRef.current;
         pendingSaveRef.current = null;
         if (saveTimerRef.current) {
           clearTimeout(saveTimerRef.current);
           saveTimerRef.current = null;
         }
-        void repository.save(saveDate, saveContent, weatherFor(saveDate), base);
+        void saveEdit(pending);
       }
       prevDateRef.current = date;
     }
@@ -394,6 +395,12 @@ export function useNoteRepository({
     void (async () => {
       try {
         const newDb = await createAppDatabase(dbName);
+        const newRepository = new RxDBNoteRepository(newDb);
+        // Before the journal is shown, so that nobody writes on top of older text
+        await restoreUnsavedEdits(newDb.name, async ({ date, content, base }) => {
+          const result = await newRepository.save(date, content, undefined, base);
+          return result.ok;
+        });
         if (cancelled) return;
         dispatch({ type: "DB_OPENED", db: newDb, dbName });
       } catch (error) {
@@ -664,6 +671,17 @@ export function useNoteRepository({
 
   repositoryRef.current = repository;
 
+  const unsavedEdits = useMemo(() => (state.db ? createUnsavedEdits(state.db.name) : null), [state.db]);
+  const saveEdit = useCallback(
+    async (edit: UnsavedEdit) => {
+      if (!repository) return null;
+      const result = await repository.save(edit.date, edit.content, weatherFor(edit.date), edit.base);
+      if (result.ok) unsavedEdits?.stored(edit);
+      return result;
+    },
+    [repository, unsavedEdits, weatherFor],
+  );
+
   // --- Callbacks ---
   const setContent = useCallback(
     (editedContent: string, editBase: string) => {
@@ -682,6 +700,8 @@ export function useNoteRepository({
 
       const base = pendingSaveRef.current?.base ?? shown;
       pendingSaveRef.current = { date, content: newContent, base };
+      // The page may close before the save below
+      unsavedEdits?.keep(pendingSaveRef.current);
 
       saveTimerRef.current = setTimeout(() => {
         saveTimerRef.current = null;
@@ -691,7 +711,8 @@ export function useNoteRepository({
 
         dispatch({ type: "SAVE_STARTED" });
         const { date, content, base } = pending;
-        void repository.save(date, content, weatherFor(date), base).then((result) => {
+        void saveEdit(pending).then((result) => {
+          if (!result) return;
           if (result.ok) {
             dispatch({ type: "SAVE_COMPLETED", date, content, stored: result.value });
             return;
@@ -706,7 +727,7 @@ export function useNoteRepository({
         });
       }, SAVE_DEBOUNCE_MS);
     },
-    [date, repository, weatherFor],
+    [date, repository, saveEdit, unsavedEdits],
   );
 
   // Finish the last edit in its original journal when switching accounts.
@@ -717,12 +738,12 @@ export function useNoteRepository({
         saveTimerRef.current = null;
       }
       const pending = pendingSaveRef.current;
-      if (pending && repository) {
+      if (pending) {
         pendingSaveRef.current = null;
-        void repository.save(pending.date, pending.content, weatherFor(pending.date), pending.base);
+        void saveEdit(pending);
       }
     };
-  }, [repository, weatherFor]);
+  }, [saveEdit]);
 
   const setWeather = useCallback(
     (w: SavedWeather | null) => {

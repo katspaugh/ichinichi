@@ -264,6 +264,13 @@ export function parseSupabaseImageRow(data: unknown): SupabaseImageRow | null {
 
 // ── IDB Key Arrays ──────────────────────────────────────────────────
 
+export function parseUnsavedEdit(data: unknown): { date: string; content: string; base: string } | null {
+  if (!isObject(data)) return null;
+  const { date, content, base } = data;
+  if (typeof date !== "string" || typeof content !== "string" || typeof base !== "string") return null;
+  return { date, content, base };
+}
+
 export function parseStringArray(data: unknown): string[] | null {
   if (!Array.isArray(data)) return null;
   for (const item of data) {

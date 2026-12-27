@@ -47,6 +47,45 @@ test.describe('Note Editing', () => {
     });
   }
 
+  test('keeps an unsaved entry after a reload', async ({ page, helpers }) => {
+    await helpers.openNote(helpers.getTodayDate());
+    await getComposer(page).click();
+    await page.keyboard.type('Not saved yet');
+    await page.reload();
+    await expect(getEntries(page)).toHaveText(['Not saved yet']);
+    await expect(getComposer(page)).toHaveText('');
+
+    // Stored once, not again on every start
+    await page.reload();
+    await expect(getEntries(page)).toHaveText(['Not saved yet']);
+  });
+
+  test('keeps an unsaved entry after closing the tab', async ({ page, context, helpers }) => {
+    await helpers.openNote(helpers.getTodayDate());
+    await getComposer(page).click();
+    await page.keyboard.type('Not saved yet');
+    const url = page.url();
+    const closed = page.waitForEvent('close');
+    await page.close({ runBeforeUnload: true });
+    await closed;
+
+    const newTab = await context.newPage();
+    await newTab.goto(url);
+    await expect(getEntries(newTab)).toHaveText(['Not saved yet']);
+  });
+
+  test('keeps an unfinished edit of an entry after a reload', async ({ page, helpers }) => {
+    await helpers.openNote(helpers.getTodayDate());
+    await helpers.addEntry('Entry');
+    await helpers.waitForSave();
+    // Focus without a click, like Tab
+    await getEntries(page).first().focus();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' edited');
+    await page.reload();
+    await expect(getEntries(page)).toHaveText(['Entry edited']);
+  });
+
   // Known bug, expected to fail: emptied notes are no longer deleted since the
   // RxDB migration (#68). Nothing calls NoteRepository.delete, so the day keeps
   // its "has note" mark. Remove test.fail() with the fix.
