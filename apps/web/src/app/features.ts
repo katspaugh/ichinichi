@@ -1,3 +1,4 @@
+import { account } from "../features/account";
 import { deleted } from "../features/deleted";
 import { exporting } from "../features/export";
 import { importNotes, oldServer } from "../features/import";
@@ -19,6 +20,7 @@ export const features: ReadonlyArray<Feature> = [
   search,
   habits,
   { name: "intro", Overlay: Intro },
+  account,
   { name: "messages", Overlay: Messages },
   updates,
   weather,

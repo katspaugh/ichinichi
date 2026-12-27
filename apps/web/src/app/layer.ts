@@ -1,6 +1,7 @@
 import type { BlobStore, JournalCrypto, RecordStore, StoreError } from "@ichinichi/contracts";
 import { Journal, layer as journalLayer } from "@ichinichi/journal";
 import { Effect, Layer } from "effect";
+import type { ActiveJournal, DeviceJournals, DeviceRegistry } from "../features/account";
 import { Calendar } from "../features/calendar";
 import { Editors } from "../features/editor";
 import { Navigation } from "../features/navigation";
@@ -10,8 +11,14 @@ import { RemoteImages } from "../platform/remoteImages";
 import { Today } from "../platform/today";
 import type { Feature } from "../ui/feature";
 
-/** Where sealed notes and images are kept, and what seals them. */
-export type Storage = RecordStore | BlobStore | JournalCrypto;
+/** Where sealed notes and images are kept, what seals them, and which journal is open. */
+export type Storage =
+  | RecordStore
+  | BlobStore
+  | JournalCrypto
+  | ActiveJournal
+  | DeviceJournals
+  | DeviceRegistry;
 
 /** Everything the app runs on, except where notes are stored. */
 export function appLayer(features: ReadonlyArray<Feature>) {

@@ -1,5 +1,14 @@
 import { defineConfig, devices } from "@playwright/test";
 
+/** A server that does not exist. See test/e2e/cloud.ts. */
+const env = {
+  VITE_SUPABASE_URL: "https://no-such-project.supabase.co",
+  VITE_SUPABASE_PUB_KEY: "public",
+};
+
+/** As in a build whose settings name no server. An `.env` must not add one either. */
+const noServer = { VITE_SUPABASE_URL: "", VITE_SUPABASE_PUB_KEY: "" };
+
 /** Runs against the dev server, which has the test harness, and a built app. */
 export default defineConfig({
   testDir: "test/e2e",
@@ -17,17 +26,32 @@ export default defineConfig({
     timezoneId: "Europe/Berlin",
     locale: "en-US",
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  projects: [
+    {
+      name: "chromium",
+      use: {
+        ...devices["Desktop Chrome"],
+        // Tests answer for the server themselves. A request they miss must go nowhere.
+        launchOptions: { args: ["--host-resolver-rules=MAP *.supabase.co 127.0.0.1:9"] },
+      },
+    },
+  ],
   webServer: [
-    { command: "yarn dev", url: "http://127.0.0.1:5174" },
+    { command: "yarn dev", url: "http://127.0.0.1:5174", env },
     {
       command: "yarn build && yarn preview",
       url: "http://127.0.0.1:5175",
-      // Nobody has this address. `import.spec.ts` answers in its place.
+      // Nobody has this address either. `import.spec.ts` answers in its place.
       env: {
+        ...env,
         VITE_OLD_SUPABASE_URL: "https://old-notes-test.supabase.co",
         VITE_OLD_SUPABASE_PUB_KEY: "public",
       },
+    },
+    {
+      command: "yarn build --outDir dist-no-server && yarn preview --outDir dist-no-server --port 5176",
+      url: "http://127.0.0.1:5176",
+      env: noServer,
     },
   ].map((server) => ({ ...server, reuseExistingServer: !process.env.CI, timeout: 60_000 })),
 });

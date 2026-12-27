@@ -1,0 +1,89 @@
+.userRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-top: 4px;
+}
+
+.avatar {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 20px;
+  background-color: var(--color-surface-hover);
+}
+
+.avatarIcon {
+  width: 20px;
+  height: 20px;
+  color: var(--color-text-muted);
+}
+
+.userInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.userEmail {
+  margin: 0;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.userStatus {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+.actionButton {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 40px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background-color: var(--color-surface);
+  color: var(--color-text);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--transition-fast);
+}
+
+.actionButton:hover {
+  background-color: var(--color-surface-hover);
+}
+
+.actionButton[data-tone="primary"] {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
+.actionButton[data-tone="primary"]:hover {
+  background-color: rgba(37, 99, 235, 0.1);
+}
+
+.actionButton[data-tone="danger"] {
+  border-color: var(--color-sync-error);
+  color: var(--color-sync-error);
+}
+
+.actionButton[data-tone="danger"]:hover {
+  background-color: rgba(224, 123, 123, 0.1);
+}
+
+.actionIcon {
+  width: 16px;
+  height: 16px;
+}

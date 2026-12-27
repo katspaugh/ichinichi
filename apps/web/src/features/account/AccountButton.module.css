@@ -1,0 +1,67 @@
+.indicator {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-xs);
+  min-width: 90px;
+  height: 28px;
+  padding: var(--spacing-xs) var(--spacing-sm);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-highlight);
+  color: var(--color-text);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.indicator[data-hidden] {
+  visibility: hidden;
+}
+
+.indicator:hover {
+  border-color: var(--color-text-muted);
+}
+
+.indicator[data-tone="Busy"] {
+  color: var(--color-text-muted);
+  border-color: var(--glass-border);
+}
+
+.indicator[data-tone="Good"] {
+  color: var(--color-sync-success);
+  border-color: var(--color-sync-success);
+}
+
+.indicator[data-tone="Good"]:hover {
+  opacity: 0.7;
+}
+
+.indicator[data-tone="Bad"] {
+  color: var(--color-sync-error);
+  border-color: var(--color-sync-error);
+}
+
+.indicator[data-tone="Offline"] {
+  color: var(--color-sync-offline);
+  border-color: var(--color-sync-offline);
+}
+
+.spinner {
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--color-text-muted);
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

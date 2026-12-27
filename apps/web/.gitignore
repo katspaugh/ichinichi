@@ -1,3 +1,4 @@
 dist/
+dist-no-server/
 test-results/
 playwright-report/
