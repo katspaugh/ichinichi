@@ -113,6 +113,23 @@ test("signs up, syncs to a second device, and sends no secret, text or date", as
   await second.goto(`${BUILT}/#date=${YESTERDAY}`);
   await expect(second.getByText(text)).toBeVisible();
 
+  // The name of a habit says as much as a note does.
+  const habit = "zitherplaying";
+  cloud.secrets.add(habit);
+  await second.goto(`${BUILT}/#date=${TODAY}`);
+  await composer(second).focus();
+  // As the editor writes a section, which cannot be typed yet.
+  await second.evaluate(
+    (name) => document.execCommand("insertHTML", false, `<div data-section-type="${name}">+${name}</div>`),
+    habit,
+  );
+  await synced(second);
+  await button(second, "Open settings").click();
+  await second.getByRole("switch", { name: `Track ${habit} as a habit` }).click();
+  const store = () => second.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
+  await expect.poll(store).toContain("ichinichi_sealed_v1:");
+  await second.keyboard.press("Escape");
+
   // Change the password there as well.
   await button(second, "Open settings").click();
   await button(second, "Change password").click();
@@ -126,8 +143,10 @@ test("signs up, syncs to a second device, and sends no secret, text or date", as
   expect(cloud.sentWith(EMAIL)).not.toEqual([]);
   expect(cloud.sent.some(({ what }) => what === "WebSocket")).toBe(true);
   expect(cloud.sent.some(({ what }) => what.includes("push_journal_record"))).toBe(true);
-  const kept = await second.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
-  for (const secret of [PASSWORD, NEXT_PASSWORD, recoveryKey, text]) expect(kept).not.toContain(secret);
+  const kept = await store();
+  for (const secret of [PASSWORD, NEXT_PASSWORD, recoveryKey, text, habit]) {
+    expect(kept).not.toContain(secret);
+  }
 });
 
 test("an old address sends its day once, and never again", async ({ page, cloud }) => {

@@ -1,3 +1,4 @@
+import "fake-indexeddb/auto";
 import { act, cleanup } from "@testing-library/react";
 import { JournalId } from "@ichinichi/contracts";
 import { parseDay, type Day } from "@ichinichi/core";
@@ -7,6 +8,7 @@ import { MemoryBlobStore, MemoryRecordStore } from "@ichinichi/testing";
 import { Effect, Layer } from "effect";
 import { afterEach, beforeEach, vi } from "vitest";
 import { start } from "../../src/app/start";
+import { storage as realStorage } from "../../src/features/account";
 import type { Feature } from "../../src/ui/feature";
 
 let runtime: Awaited<ReturnType<typeof start>> | undefined;
@@ -24,7 +26,7 @@ export async function run(
     MemoryRecordStore.layer,
     MemoryBlobStore.layer,
     cryptoLayer(JournalId.make("test"), await Effect.runPromise(createJournalKey)),
-  );
+  ).pipe(Layer.provideMerge(realStorage));
   await act(async () => {
     runtime = await start(root, storage, features);
   });
