@@ -10,6 +10,7 @@ import type { Auth } from "../../../src/features/account/auth";
 import {
   AccountExists,
   LinkExpired,
+  LinkForOther,
   WrongCredentials,
 } from "../../../src/features/account/errors";
 import { ActiveJournal, activeJournalLayer } from "../../../src/features/account/journals";
@@ -82,11 +83,12 @@ export const makeCloud = Effect.gen(function* () {
           return Effect.sync(() => (profile.session = account));
         }),
       sendReset: () => look(() => Effect.void),
-      openLink: (link) =>
-        look(() => {
-          const known = link._tag === "Session" ? byId(Redacted.value(link.accessToken)) : undefined;
+      openLink: ({ account, accessToken }) =>
+        look((): Effect.Effect<void, LinkExpired | LinkForOther> => {
+          const known = byId(Redacted.value(accessToken));
           if (!known) return Effect.fail(new LinkExpired());
-          return Effect.sync(() => (profile.session = known.account));
+          if (known.account.id !== account.id) return Effect.fail(new LinkForOther());
+          return Effect.sync(() => void (profile.session = known.account));
         }),
       changeSecret: (secret) =>
         change(() => Effect.map(user(), (found) => void (found.secret = Redacted.value(secret)))),

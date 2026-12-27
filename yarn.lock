@@ -2112,7 +2112,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@ichinichi/remote-supabase@workspace:packages/remote-supabase":
+"@ichinichi/remote-supabase@workspace:*, @ichinichi/remote-supabase@workspace:packages/remote-supabase":
   version: 0.0.0-use.local
   resolution: "@ichinichi/remote-supabase@workspace:packages/remote-supabase"
   dependencies:
@@ -2171,10 +2171,13 @@ __metadata:
     "@ichinichi/crypto": "workspace:*"
     "@ichinichi/journal": "workspace:*"
     "@ichinichi/machine": "workspace:*"
+    "@ichinichi/remote-supabase": "workspace:*"
     "@ichinichi/store": "workspace:*"
+    "@ichinichi/sync": "workspace:*"
     "@ichinichi/testing": "workspace:*"
     "@noble/ciphers": "npm:2.5.0"
     "@playwright/test": "npm:^1.57.0"
+    "@supabase/supabase-js": "npm:^2.89.0"
     "@testing-library/react": "npm:^16.1.0"
     "@vitejs/plugin-react": "npm:^6.0.1"
     dompurify: "npm:^3.4.2"

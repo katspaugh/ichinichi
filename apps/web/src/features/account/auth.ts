@@ -6,11 +6,12 @@ import {
   EmailNotConfirmed,
   InvalidEmail,
   LinkExpired,
+  LinkForOther,
   TooManyAttempts,
   WrongCredentials,
   type SignInError,
 } from "./errors";
-import type { EmailLink } from "./link";
+import type { SessionLink } from "./link";
 import type { Account } from "./registry";
 
 /** Stands in for the password. The server never sees the password itself. */
@@ -23,7 +24,11 @@ export interface Auth {
   /** Null if the user has to open the link in an email first. */
   signUp(email: string, secret: LoginSecret): Effect.Effect<Account | null, SignInError>;
   sendReset(email: string): Effect.Effect<void, SignInError>;
-  openLink(link: EmailLink): Effect.Effect<Account, SignInError>;
+  /**
+   * Signs in with a link, but only as the account that it names. Until the server has
+   * confirmed that, nothing changes for whoever is signed in.
+   */
+  openLink(link: SessionLink): Effect.Effect<void, SignInError | LinkForOther>;
   changeSecret(secret: LoginSecret): Effect.Effect<void, SignInError>;
   /** Forgets the session on this device, connection or not. */
   readonly signOut: Effect.Effect<void>;
@@ -104,18 +109,21 @@ export const makeAuth = (client: SupabaseClient, storageKey: string, returnTo: s
   sendReset: (email) =>
     Effect.asVoid(call(() => client.auth.resetPasswordForEmail(email, { redirectTo: returnTo }))),
 
-  openLink: (link) =>
-    link._tag === "Expired"
-      ? Effect.fail(new LinkExpired())
-      : call(() =>
-          client.auth.setSession({
-            access_token: Redacted.value(link.accessToken),
-            refresh_token: Redacted.value(link.refreshToken),
-          }),
-        ).pipe(
-          Effect.flatMap(signedIn),
-          Effect.mapError((error) => (error._tag === "Offline" ? error : new LinkExpired())),
-        ),
+  openLink: Effect.fnUntraced(function* ({ account, accessToken, refreshToken }) {
+    const token = Redacted.value(accessToken);
+    const expired = Effect.mapError((error: SignInError) =>
+      error._tag === "Offline" ? error : new LinkExpired(),
+    );
+    // Asks about this token alone. The session of the client stays as it is.
+    const { user } = yield* call(() => client.auth.getUser(token)).pipe(expired);
+    if (user?.id !== account.id || user.email !== account.email) return yield* new LinkForOther();
+    yield* call(() =>
+      client.auth.setSession({
+        access_token: token,
+        refresh_token: Redacted.value(refreshToken),
+      }),
+    ).pipe(expired);
+  }),
 
   changeSecret: (secret) =>
     Effect.tryPromise({

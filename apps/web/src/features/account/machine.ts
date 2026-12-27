@@ -314,6 +314,8 @@ export const machine: Machine<AccountState, AccountEvent, AccountCommand> = {
 function staysOpen(state: AccountState, scene: Scene, event: AccountEvent): boolean {
   if (event._tag === "Started") return event.link !== null || event.error !== null;
   if (scene._tag === "Linked") return scene.task !== null;
+  // Asked for in the settings, where no dialog was open.
+  if (event._tag === "SignOutAsked") return true;
   return state.isOpen;
 }
 

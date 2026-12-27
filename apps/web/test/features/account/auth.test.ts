@@ -69,6 +69,34 @@ describe("signing in", () => {
       }),
     ));
 
+  it("a link changes the session only once the server has named its account", () =>
+    runTest(
+      Effect.gen(function* () {
+        const setSession = vi.fn(async () => ({ data: { session }, error: null }));
+        const link = {
+          _tag: "Session",
+          purpose: "Reset",
+          account: { id: "user-1", email: "ann@example.org" },
+          accessToken: Redacted.make("access"),
+          refreshToken: Redacted.make("refresh"),
+        } as const;
+        const open = (reply: unknown) =>
+          authWith({ getUser: async () => reply, setSession }).openLink(link);
+        const user = (id: string, email: string) => ({ data: { user: { id, email } }, error: null });
+
+        const wrong = [user("user-2", "ann@example.org"), user("user-1", "eve@example.org")];
+        for (const reply of wrong) {
+          expect((yield* Effect.flip(open(reply)))._tag).toBe("LinkForOther");
+        }
+        const expired = new AuthApiError("m", 403, "bad_jwt");
+        const refused = { data: { user: null }, error: expired };
+        expect((yield* Effect.flip(open(refused)))._tag).toBe("LinkExpired");
+        expect(setSession).not.toHaveBeenCalled();
+        yield* open(user("user-1", "ann@example.org"));
+        expect(setSession).toHaveBeenCalledOnce();
+      }),
+    ));
+
   it("signing out forgets the session even without a connection", () =>
     runTest(
       Effect.gen(function* () {

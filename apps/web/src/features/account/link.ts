@@ -2,17 +2,17 @@ import { Option, Redacted, Result, Schema } from "effect";
 import { Base64Url } from "effect/encoding";
 import type { Account } from "./registry";
 
+export interface SessionLink {
+  readonly _tag: "Session";
+  readonly purpose: "Reset" | "Confirm";
+  /** As the link claims. Only the server can tell whether that is true. */
+  readonly account: Account;
+  readonly accessToken: Redacted.Redacted<string>;
+  readonly refreshToken: Redacted.Redacted<string>;
+}
+
 /** What a link in an email brings along. */
-export type EmailLink =
-  | {
-      readonly _tag: "Session";
-      readonly purpose: "Reset" | "Confirm";
-      /** As the link claims. Only the server can tell whether that is true. */
-      readonly account: Account;
-      readonly accessToken: Redacted.Redacted<string>;
-      readonly refreshToken: Redacted.Redacted<string>;
-    }
-  | { readonly _tag: "Expired" };
+export type EmailLink = SessionLink | { readonly _tag: "Expired" };
 
 const Claims = Schema.fromJsonString(
   Schema.Struct({ sub: Schema.NonEmptyString, email: Schema.String }),

@@ -139,6 +139,17 @@ describe("the account, whatever happens when", () => {
     expect(play(asked.state, { _tag: "Closed" }).scene).toEqual(linked.scene);
   });
 
+  it("asks about signing out in a dialog, which opens from the settings", () => {
+    for (const scene of scenes) {
+      if (!("account" in scene)) continue;
+      const { state } = play(at(scene, { isOpen: false }), { _tag: "SignOutAsked" });
+      if (state.scene._tag === "SignOut" && scene._tag !== "SignOut") expect(state.isOpen).toBe(true);
+    }
+    const linked = at({ _tag: "Linked", account, task: null }, { isOpen: false });
+    const { state } = play(linked, { _tag: "SignOutAsked" }, { _tag: "Counted", unsynced: 1 });
+    expect(state).toMatchObject({ isOpen: true, scene: { _tag: "SignOut", unsynced: 1 } });
+  });
+
   it("does nothing twice when a button is pressed twice", () => {
     const form = at({ _tag: "SignedOut", mode: "SignIn", email: "", isBusy: false, error: null });
     const submit = { _tag: "Submitted", email: account.email, password } as const;

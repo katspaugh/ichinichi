@@ -19,7 +19,7 @@ export function AccountButton() {
       onClick={() => send({ _tag: "SyncClicked" })}
     >
       {tone === "Busy" && <span className={styles.spinner} />}
-      <span role="status">{label}</span>
+      <span aria-live="polite">{label}</span>
     </button>
   );
 }

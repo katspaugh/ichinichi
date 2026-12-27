@@ -139,15 +139,19 @@ const make = Effect.gen(function* () {
   });
 
   /** Signs in with the link, now that the user has seen for which account it is. */
-  const openWithLink = Effect.fnUntraced(function* (account: Account) {
+  const openLink = Effect.gen(function* () {
     const { auth } = yield* server.connect;
     // An earlier try got this far.
-    if (!link) return;
-    const signedIn = yield* auth.openLink(link).pipe(
-      Effect.tapErrorTag("LinkExpired", () => Effect.sync(() => (link = null))),
+    if (link?._tag !== "Session") return;
+    yield* auth.openLink(link).pipe(
+      // Only without an answer is there a point in using it again.
+      Effect.tapError((error) =>
+        Effect.sync(() => {
+          if (error._tag !== "Offline") link = null;
+        }),
+      ),
     );
     link = null;
-    if (signedIn.id !== account.id) return yield* new LinkForOther();
   });
 
   const authenticate = Effect.fnUntraced(function* ({
@@ -282,7 +286,7 @@ const make = Effect.gen(function* () {
       case "SyncNow":
         return sync.now;
       case "ChangePassword":
-        return (command.current ? Effect.void : openWithLink(command.account)).pipe(
+        return (command.current ? Effect.void : openLink).pipe(
           Effect.andThen(connectAs(command.account)),
           Effect.flatMap((connection) =>
             changePassword(connection, command.account, command.password, command.current),
