@@ -1,5 +1,8 @@
 import { execSync } from "node:child_process";
-import { BUILT, composer, entries, expect, test, TODAY } from "./app";
+import { BUILT, composer, entries, expect, TODAY } from "./app";
+import { test } from "./stoppable";
+
+const NO_WORKER = "Without a service worker, see playwright.config.ts";
 
 /** Everything in the app's databases, and in `localStorage`, as text. */
 const everythingStored = async () => {
@@ -40,12 +43,18 @@ test("the built app stores notes, but nothing of them in the clear", async ({ pa
   expect(stored).not.toContain(TODAY);
 });
 
-test("the built app opens and stores notes offline, within its security policy", async ({ page, context }) => {
+test("the built app opens and stores notes offline, within its security policy", async ({
+  page,
+  context,
+  server,
+  browserName,
+}) => {
+  test.skip(browserName === "webkit", NO_WORKER);
   const refused: string[] = [];
   page.on("console", (message) => {
     if (/security policy/i.test(message.text())) refused.push(message.text());
   });
-  const reply = await page.goto(`${BUILT}/?date=${TODAY}`);
+  const reply = await page.goto(`${server.address}/?date=${TODAY}`);
   expect(reply?.headers()["content-security-policy"]).toContain("default-src 'self'");
   await composer(page).pressSequentially("+run");
   await page.keyboard.press("Enter");
@@ -59,7 +68,9 @@ test("the built app opens and stores notes offline, within its security policy",
   await expect(link).toHaveAttribute("data-favicon", "youtube");
   expect(await icon()).toContain("data:image/svg+xml");
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
-  await context.setOffline(true);
+  await server.stop();
+  // Firefox would refuse the reload, although the service worker can answer it.
+  if (browserName !== "firefox") await context.setOffline(true);
   await page.reload();
   await expect(entries(page)).toHaveText(/^\+runonline www\.youtube\.com\/x\s*$/);
   await expect(link).toHaveAttribute("target", "_blank");
@@ -79,7 +90,8 @@ test("the built app may ask for the location, once the user wants that", async (
   await expect(page.getByText("Athens", { exact: true })).toBeVisible();
 });
 
-test("the built app gets the weather behind its service worker", async ({ page }) => {
+test("the built app gets the weather behind its service worker", async ({ page, browserName }) => {
+  test.skip(browserName === "webkit", NO_WORKER);
   await page.goto(`${BUILT}/?date=${TODAY}`);
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
   await page.reload();

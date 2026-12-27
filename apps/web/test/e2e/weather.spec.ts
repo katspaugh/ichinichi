@@ -72,7 +72,9 @@ test("the location is used only when asked for, and rounded", async ({ page, con
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toMatch(/37\.98|23\.72/);
 });
 
-test("a refused location is only mentioned in the settings", async ({ page }) => {
+test("a refused location is only mentioned in the settings", async ({ page, context }) => {
+  // Firefox would ask the user and wait. This refuses everything.
+  await context.grantPermissions([]);
   await open(page, `/?date=${TODAY}`);
   await settings(page);
   await page.getByRole("button", { name: "Use current location" }).click();

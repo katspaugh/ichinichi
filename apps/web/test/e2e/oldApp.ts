@@ -32,6 +32,9 @@ export const old = JSON.parse(
 // The browser has lost the key that opens notes without the old app's password.
 old.databases.find(({ name }) => name === "dailynotes-vault")?.stores[0].rows.splice(0);
 
+/** Images of the old app are blobs. In Playwright, WebKit stores none, on any page. */
+export const NO_BLOBS = "WebKit stores no blobs in Playwright";
+
 /** Leaves the old app's data in this browser, as if it had been used here. */
 export const installOldApp = (page: Page) =>
   page.evaluate(async ({ databases, localStorage: settings }) => {

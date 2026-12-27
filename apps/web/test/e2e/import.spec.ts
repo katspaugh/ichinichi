@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { BUILT, expect, test } from "./app";
-import { installOldApp, old, openImport, unlock } from "./oldApp";
+import { installOldApp, NO_BLOBS, old, openImport, unlock } from "./oldApp";
 
 /** Every database but the new app's, with its version and contents, and all settings. */
 const oldData = (page: Page) =>
@@ -95,6 +95,8 @@ async function openBuilt(page: Page) {
   expect(JSON.stringify(before)).toContain("loose &amp; <b>bold</b> text");
   return { refused, before };
 }
+
+test.skip(({ browserName }) => browserName === "webkit", NO_BLOBS);
 
 const expectOnce = async (page: Page, day: string, ...texts: string[]) => {
   await page.goto(`${BUILT}/?date=${day}`);
