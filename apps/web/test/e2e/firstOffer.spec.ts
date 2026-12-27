@@ -199,6 +199,7 @@ test("a build that does not know the old server does not offer to sign in there"
   await expect(offer(page)).toContainText("cannot reach the server of the old app");
   await expect(offer(page).getByLabel("Email")).toHaveCount(0);
   await offer(page).getByRole("button", { name: "OK" }).click();
+  await expect(offer(page)).toHaveCount(0);
   await page.reload();
   await settle(page);
   await expect(offer(page)).toHaveCount(0);
