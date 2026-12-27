@@ -81,7 +81,7 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
 - [x] Backspace in an emptied entry removes it and moves to its neighbour, unless it
       is the only one.
 - [x] A read-only day shows its entries without the box, or "Nothing written on this
-      day."
+      day." **Differs:** the oldest entry comes first. Only today has the newest on top.
 - [x] Yesterday, and an older empty day, open as one free-form text with the entry
       times drawn on its rules, and a writing prompt while empty.
 - [x] The header shows the full date and the moon's phase.

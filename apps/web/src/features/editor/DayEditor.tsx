@@ -281,7 +281,7 @@ function ClosedDay({ day, text }: { readonly day: Day; readonly text: Blocks }) 
   if (entries.length === 0) return <div className={list.emptyState}>Nothing written on this day.</div>;
   return (
     <div className={list.stack}>
-      {entries.reverse().map(({ id, label, blocks }) => (
+      {entries.map(({ id, label, blocks }) => (
         <div key={id} className={card.card}>
           {label && <div className={card.timestamp}>{label}</div>}
           <ReadOnlyText day={day} blocks={blocks} />

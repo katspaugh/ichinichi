@@ -212,6 +212,26 @@ test("at midnight the day moves on, after the entry is finished", async ({ page 
   await expect(page.getByText("nearly tomorrow")).toBeVisible();
 });
 
+test("today has the newest entry on top, and a past day the oldest", async ({ page }) => {
+  await open(page, "/");
+  const past = "20-11-2026";
+  for (const [day, date] of [[TODAY, "2026-12-26"], [past, "2026-11-20"]]) {
+    const at = (hour: string, text: string) => [
+      `<hr data-timestamp="${date}T${hour}:00:00.000Z" data-label="${hour}:00" contenteditable="false">`,
+      p(text),
+    ];
+    await page.evaluate(
+      ([on, blocks]) => window.harness.write(on, { blocks }),
+      [day, [...at("08", "early"), ...at("09", "later")]] as const,
+    );
+  }
+  await open(page, `/?date=${TODAY}`);
+  await expect(entries(page)).toHaveText(["later", "early"]);
+  await open(page, `/?date=${past}`);
+  await expect(page.getByText("Read only")).toBeVisible();
+  await expect(page.getByText(/^(early|later)$/)).toHaveText(["early", "later"]);
+});
+
 test("midnight does not interrupt a sentence", async ({ page }) => {
   await open(page, `/?date=${TODAY}`);
   await composer(page).pressSequentially("first");
