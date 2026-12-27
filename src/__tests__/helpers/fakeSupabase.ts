@@ -108,12 +108,14 @@ export function noteRow(day: number, keyId = "known", content = `note ${day}`): 
   };
 }
 
+let encryptions = 0;
+
 /** Encrypts with the first key and decrypts only rows whose key is in `keys`. */
 export function cryptoWith(...keys: string[]): ReplicationCrypto {
   return {
     encrypt: async (payload) => ({
       ok: true,
-      value: { ciphertext: btoa(payload.content), nonce: "n", keyId: keys[0] },
+      value: { ciphertext: btoa(payload.content), nonce: `nonce-${++encryptions}`, keyId: keys[0] },
     }),
     decrypt: async (record) =>
       keys.includes(record.keyId ?? "")
