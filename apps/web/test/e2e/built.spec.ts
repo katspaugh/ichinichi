@@ -20,8 +20,17 @@ const everythingStored = async () => {
 test("the built app stores notes, but nothing of them in the clear", async ({ page }) => {
   await page.goto(`${BUILT}/?date=${TODAY}`);
   await composer(page).pressSequentially("precious");
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Insert image" }).click();
+  // Small enough to be stored as it is.
+  const png =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC";
+  const buffer = Buffer.concat([Buffer.from(png, "base64"), Buffer.from("precious pixels")]);
+  await (await chooser).setFiles({ name: "precious.png", mimeType: "image/png", buffer });
+  await expect(composer(page).locator("img[data-state=Picture]")).toHaveCount(1);
   await page.reload();
   await expect(entries(page)).toHaveText("precious");
+  await expect(entries(page).locator("img[data-state=Picture]")).toHaveCount(1);
   const stored = await page.evaluate(everythingStored);
   // The day's name is not in the clear either.
   expect(stored).toContain("wrappedKey");
@@ -37,11 +46,15 @@ test("the built app opens and stores notes offline, within its security policy",
   });
   const reply = await page.goto(`${BUILT}/?date=${TODAY}`);
   expect(reply?.headers()["content-security-policy"]).toContain("default-src 'self'");
-  await composer(page).pressSequentially("online");
+  await composer(page).pressSequentially("+run");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("online");
+  const colour = composer(page).locator("[data-section-type]");
+  await expect(colour).toHaveCSS("--section-hue", "225");
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
   await context.setOffline(true);
   await page.reload();
-  await expect(entries(page)).toHaveText("online");
+  await expect(entries(page)).toHaveText("+runonline");
   await composer(page).pressSequentially("offline");
   await page.reload();
   await expect(page.getByText("offline")).toHaveCount(1);

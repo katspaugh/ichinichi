@@ -96,16 +96,18 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
 ## Editor
 
 - [x] Cmd/Ctrl with B, I, U.
-- [ ] Cmd/Ctrl with Shift+X for strikethrough, with Shift+M for inline code. [Task 4b]
+- [x] Cmd/Ctrl with Shift+X for strikethrough, with Shift+M for inline code. **Differs:**
+      Shift+M leaves a selection alone that has several lines, images or links in it,
+      because it would lose them.
 - [x] Shift+Enter makes a line break.
-- [ ] An address becomes a link once a space or Enter follows it, and the caret stays
+- [x] An address becomes a link once a space or Enter follows it, and the caret stays
       where it was. Links open in a new tab. Known sites get a small icon that is
-      built in, not fetched. [Task 4b]
-- [ ] A line `+name` followed by Enter becomes a coloured section header with a new
-      line under it. The colour depends only on the name. [Task 4b]
-- [ ] This also works in the first entry of an empty day. *(Broken today:
-      `tests/section-transform.spec.ts`.)* [Task 4b]
-- [ ] In free-form text, a header that no longer reads `+name` becomes plain again. [Task 4b]
+      built in, not fetched.
+- [x] A line `+name` followed by Enter becomes a coloured section header with a new
+      line under it. The colour depends only on the name.
+- [x] This also works in the first entry of an empty day. *(Broken today:
+      `tests/section-transform.spec.ts`.)*
+- [x] In free-form text, a header that no longer reads `+name` becomes plain again.
 - [x] A change from elsewhere is applied around the caret.
 - [x] **Differs:** it is applied while typing too, and both texts are kept. Today it is
       ignored for two seconds and then overwritten.
@@ -114,16 +116,21 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
 
 ## Images
 
-- [ ] Added by the toolbar button, by pasting, or by dropping a file. [Task 4b]
-- [ ] An image above 2 MB is scaled to at most 3000 px and compressed: PNG if it has
-      transparency, else JPEG. [Task 4b]
-- [ ] Width and height are stored, so text does not jump while an image loads. [Task 4b]
-- [ ] An image that cannot be read shows "Failed to load image". [Task 4b]
-- [ ] Opening the phone's camera or picker does not disturb the entry being written. [Task 4b]
-- [ ] **Differs:** an image appears on its own line after the caret's line once it is
+- [x] Added by the toolbar button, by pasting, or by dropping a file.
+- [x] An image above 2 MB is scaled to at most 3000 px and compressed: PNG if it has
+      transparency, else JPEG.
+- [x] Width and height are stored, so text does not jump while an image loads.
+- [x] An image that cannot be read shows "Failed to load image".
+- [x] Opening the phone's camera or picker does not disturb the entry being written.
+- [x] **Differs:** an image appears on its own line after the caret's line once it is
       safely stored. There is no placeholder, so closing the browser halfway leaves
-      no broken image in the note. [Task 4b]
-- [ ] **Differs:** formats that can carry scripts, such as SVG, are converted to PNG. [Task 4b]
+      no broken image in the note.
+- [x] **Differs:** formats that can carry scripts, such as SVG, are converted to PNG.
+- [x] **Differs:** several files can be added at once. A file that cannot be added is
+      named in a message with the reason, and the text stays as it was.
+- [x] **Differs:** an image that is not on this device yet keeps its space and says so.
+      It is looked for again when sync starts and when the app is opened again.
+- [x] **Differs:** a file dropped beside the text does not replace the app in its tab.
 - [ ] A line that shows where a dragged image will land. [Later]
 - [ ] Photos shared from other apps on the phone. [Task 9, with the PWA]
 

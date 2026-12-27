@@ -1,10 +1,21 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { connectRegion, type Region, type RegionEdit } from "../../src/features/editor/region";
+import type { Shown } from "../../src/features/editor/images";
+import type { Place } from "../../src/features/editor/machine";
+import { connectRegion, type Media, type Region, type RegionEdit } from "../../src/features/editor/region";
 
 let element: HTMLDivElement;
 let edits: RegionEdit[];
 let region: Region;
+let files: Array<[names: string[], place: Place | null]>;
+const watching = new Map<string, (shown: Shown) => void>();
+const media: Media = {
+  onFiles: (added, place) => void files.push([added.map(({ name }) => name), place]),
+  watch: (id, _, show) => {
+    watching.set(id, show);
+    return () => void watching.delete(id);
+  },
+};
 const p = (text: string) => `<div>${text}</div>`;
 
 beforeEach(() => {
@@ -12,7 +23,8 @@ beforeEach(() => {
   element.contentEditable = "true";
   document.body.append(element);
   edits = [];
-  region = connectRegion(element, (edit) => void edits.push(edit));
+  files = [];
+  region = connectRegion(element, (edit) => void edits.push(edit), media);
 });
 afterEach(() => {
   region.disconnect();
@@ -168,8 +180,84 @@ it("says when it is empty, for the placeholder", () => {
 it("stops listening when it is disconnected", () => {
   const listener = vi.fn();
   const other = document.createElement("div");
-  connectRegion(other, listener).disconnect();
+  connectRegion(other, listener, media).disconnect();
   other.append("x");
   other.dispatchEvent(new Event("input"));
   expect(listener).not.toHaveBeenCalled();
+});
+
+describe("images", () => {
+  // Not in the order in which the page would write it, as in notes from elsewhere.
+  const image = `<div><img alt="a" data-image-id="i" width="40" height="30" class="old"></div>`;
+  const picture = (): Shown => ({ _tag: "Picture", blob: new Blob(["x"], { type: "image/png" }) });
+  const onPage = () => element.querySelector("img") as HTMLImageElement;
+  beforeEach(() => {
+    URL.createObjectURL = vi.fn(() => "blob:one");
+    URL.revokeObjectURL = vi.fn();
+  });
+
+  it("keep their space until the picture is there", () => {
+    region.show({ blocks: [image], seen: 0 });
+    expect(onPage().dataset.state).toBe("Loading");
+    expect(decodeURIComponent(onPage().src)).toContain('width="40" height="30"');
+    watching.get("i")?.({ _tag: "Missing" });
+    expect(onPage().title).toBe("Not on this device yet");
+    watching.get("i")?.(picture());
+    expect(onPage().getAttribute("src")).toBe("blob:one");
+    expect(onPage().hasAttribute("title")).toBe(false);
+  });
+
+  it("are stored without the picture, and exactly as before", () => {
+    region.show({ blocks: [image, p("a")], seen: 0 });
+    watching.get("i")?.(picture());
+    type(textOf(1), "ab");
+    expect(edits).toEqual([
+      { before: [image, p("a")], after: [image, p("ab")], seq: expect.any(Number) },
+    ]);
+  });
+
+  it("stay on the page when something else changes", () => {
+    region.show({ blocks: [image], seen: 0 });
+    watching.get("i")?.(picture());
+    const before = onPage();
+    region.show({ blocks: [p("new"), image], seen: 0 });
+    expect(onPage()).toBe(before);
+    expect(before.getAttribute("src")).toBe("blob:one");
+  });
+
+  it("say so if the browser cannot show them", () => {
+    region.show({ blocks: [image], seen: 0 });
+    watching.get("i")?.(picture());
+    onPage().dispatchEvent(new Event("error"));
+    expect(onPage().title).toBe("Failed to load image");
+    expect(edits).toEqual([]);
+  });
+
+  it("are let go of with the region", () => {
+    region.show({ blocks: [image], seen: 0 });
+    watching.get("i")?.(picture());
+    region.disconnect();
+    expect(watching.size).toBe(0);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:one");
+  });
+
+  const paste = (html: string, names: string[]) => {
+    const event = new Event("paste", { bubbles: true, cancelable: true });
+    const added = names.map((name) => new File(["x"], name));
+    Object.assign(event, { clipboardData: { files: added, getData: (type: string) => (type === "text/html" ? html : "") } });
+    element.dispatchEvent(event);
+  };
+
+  it("are taken from pasted files, with the place of the caret", () => {
+    document.execCommand = vi.fn();
+    region.show({ blocks: [p("a"), p("b")], seen: 0 });
+    caret(textOf(1), 1);
+    paste("", ["photo.png"]);
+    // A browser gives a copied picture both ways. A copied table is text first.
+    paste('<img src="https://a.example/x.png">', ["x.png"]);
+    paste("<p>cell</p>", ["table.png"]);
+    const place = { index: 1, block: p("b") };
+    expect(files).toEqual([[["photo.png"], place], [["x.png"], place]]);
+    expect(document.execCommand).toHaveBeenCalledExactlyOnceWith("insertHTML", false, "<p>cell</p>");
+  });
 });

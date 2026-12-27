@@ -1,4 +1,4 @@
-import { JournalCrypto, JournalId, RecordStore, StoreFull } from "@ichinichi/contracts";
+import { BlobStore, JournalCrypto, JournalId, RecordStore, StoreFull } from "@ichinichi/contracts";
 import { parseDay, type Day, type Note } from "@ichinichi/core";
 import { Journal, layer as journalLayer, type NoteChange } from "@ichinichi/journal";
 import { makeMemoryServer, MemoryRecordStore, syncOnce } from "@ichinichi/testing";
@@ -34,7 +34,7 @@ const orFull = <A, E>(write: Effect.Effect<A, E>): Effect.Effect<A, E | StoreFul
     trouble.isFull ? Effect.fail(new StoreFull()) : write,
   );
 /** The app's own storage, except for the trouble that a test asks for. */
-const storage = Layer.effect(
+const records = Layer.effect(
   RecordStore,
   Effect.map(RecordStore, (store) =>
     RecordStore.of({
@@ -44,7 +44,14 @@ const storage = Layer.effect(
       changes: Stream.filter(store.changes, () => !trouble.isDeaf),
     }),
   ),
-).pipe(Layer.provideMerge(openStorage("dev")));
+);
+const blobs = Layer.effect(
+  BlobStore,
+  Effect.map(BlobStore, (store) =>
+    BlobStore.of({ ...store, put: (...args) => orFull(store.put(...args)) }),
+  ),
+);
+const storage = Layer.mergeAll(records, blobs).pipe(Layer.provideMerge(openStorage("dev")));
 
 let addToNewEntry: AddToNewEntry | null = null;
 const probe: Feature = {

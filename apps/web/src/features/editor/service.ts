@@ -1,11 +1,12 @@
 import type { Day } from "@ichinichi/core";
 import { Journal } from "@ichinichi/journal";
 import { spawn, type Actor } from "@ichinichi/machine";
-import { Context, Effect, Exit, Layer, Stream, SubscriptionRef, Scope } from "effect";
+import { Cause, Context, Effect, Exit, FiberSet, Layer, Option, Stream, SubscriptionRef, Scope } from "effect";
 import { crashed } from "../../platform/crashed";
 import { Today } from "../../platform/today";
 import { wakes } from "../../platform/wake";
 import { Notices } from "../notices";
+import { Images } from "./images";
 import { LastWords } from "./lastWords";
 import {
   isUnsaved,
@@ -14,7 +15,10 @@ import {
   type EditorCommand,
   type EditorEvent,
   type EditorState,
+  type Place,
+  type Region,
 } from "./machine";
+import type { WatchImage } from "./pictures";
 
 type Editor = Actor<EditorState, EditorEvent>;
 
@@ -36,6 +40,17 @@ export class Editors extends Context.Service<
      * does this, so set one that suits. Closing the app's runtime waits 5 seconds.
      */
     readonly storeAll: Effect.Effect<ReadonlyArray<Day>>;
+    /**
+     * Stores image files, then puts them into the note, even if the day has left the
+     * screen by then. Tells the user about those that cannot be added.
+     */
+    readonly addImages: (
+      day: Day,
+      region: Region,
+      place: Place | null,
+      files: ReadonlyArray<File>,
+    ) => void;
+    readonly watchImage: WatchImage;
   }
 >()("@ichinichi/web/Editors") {
   static readonly layer = Layer.effect(
@@ -45,10 +60,13 @@ export class Editors extends Context.Service<
       const notices = yield* Notices;
       const today = yield* Today;
       const lastWords = yield* LastWords;
+      const images = yield* Images;
       // The editors must outlive the listeners below, so that saves can finish.
       const scope = yield* Scope.make();
       const context = Context.make(Scope.Scope, scope);
       const editors = new Map<Day, Editor>();
+      const adding = yield* Scope.provide(FiberSet.make(), scope);
+      const add = yield* FiberSet.runtime(adding)();
 
       const run = (day: Day) => (command: EditorCommand): Effect.Effect<EditorEvent | void> => {
         switch (command._tag) {
@@ -144,13 +162,14 @@ export class Editors extends Context.Service<
         yield* SubscriptionRef.changes(editor.state).pipe(Stream.filter(isOver), Stream.runHead);
         return isUnsaved(yield* SubscriptionRef.get(editor.state));
       });
-      const storeAll = Effect.suspend(() =>
+      const storeTexts = Effect.suspend(() =>
         Effect.forEach(
           [...editors],
           ([day, editor]) => Effect.map(store(editor), (isLeft) => (isLeft ? [day] : [])),
           { concurrency: "unbounded" },
         ),
       ).pipe(Effect.map((days) => days.flat()));
+      const storeAll = Effect.andThen(FiberSet.awaitEmpty(adding), storeTexts);
       yield* Effect.addFinalizer(() =>
         storeAll.pipe(
           Effect.timeoutOption(PATIENCE),
@@ -160,22 +179,54 @@ export class Editors extends Context.Service<
         ),
       );
 
+      const open = (day: Day) => {
+        const known = editors.get(day);
+        if (known) return known;
+        const editor = Effect.runSyncWith(context)(start(day));
+        editors.set(day, editor);
+        Effect.runSyncWith(context)(
+          SubscriptionRef.changes(editor.state).pipe(
+            Stream.runForEach(() => Effect.sync(() => void (isKeeping && keepUnsaved()))),
+            Effect.forkScoped,
+          ),
+        );
+        return editor;
+      };
+
+      const addImage = (file: File) =>
+        images.add(file).pipe(
+          Effect.map((block) => [block]),
+          Effect.catchCause((cause) => {
+            const error = Option.getOrElse(Cause.findErrorOption(cause), () => crashed(cause));
+            return Effect.as(notices.send({ _tag: "ImageNotAdded", name: file.name, error }), []);
+          }),
+        );
+
       return Editors.of({
         storeAll,
-        open: (day) => {
-          const known = editors.get(day);
-          if (known) return known;
-          const editor = Effect.runSyncWith(context)(start(day));
-          editors.set(day, editor);
-          Effect.runSyncWith(context)(
-            SubscriptionRef.changes(editor.state).pipe(
-              Stream.runForEach(() => Effect.sync(() => void (isKeeping && keepUnsaved()))),
-              Effect.forkScoped,
-            ),
+        open,
+        addImages: (day, region, place, files) => {
+          const editor = open(day);
+          // The entry may be finished before the images are stored.
+          const state = SubscriptionRef.getUnsafe(editor.state);
+          const id = state._tag === "Open" ? state.composer : null;
+          const target: Region =
+            region._tag === "Composer" && id !== null ? { _tag: "Entry", id } : region;
+          add(
+            Effect.gen(function* () {
+              const added = (yield* Effect.forEach(files, addImage)).flat();
+              if (added.length === 0) return;
+              yield* editor.send({ _tag: "ImagesAdded", region: target, place, images: added });
+            }),
           );
-          return editor;
+        },
+        watchImage: (id, type, show) => {
+          const fiber = Effect.runForkWith(context)(
+            Stream.runForEach(images.watch(id, type), (shown) => Effect.sync(() => show(shown))),
+          );
+          return () => fiber.interruptUnsafe();
         },
       });
     }),
-  ).pipe(Layer.provide(LastWords.layer));
+  ).pipe(Layer.provide(Layer.mergeAll(LastWords.layer, Images.layer)));
 }
