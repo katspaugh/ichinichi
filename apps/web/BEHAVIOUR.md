@@ -231,6 +231,23 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
 - [x] Chips under the box for a new entry start a section there. The chip of a habit
       that was done today is filled.
 
+## Activity tags
+
+- [x] Off until the user switches them on in the settings. Before that nothing is
+      downloaded and no worker is started. Switching them off ends the model.
+- [x] The same model, revision, activities and threshold as today, in a worker.
+- [x] What was found counts as a section type: in the settings, streaks, dots and
+      search. Only the year in view is looked at, the newest day first.
+- [x] Results are stored encrypted, each as soon as it is there. After a restart only
+      new or changed notes are looked at, or all when the user has a new section type.
+- [x] After a failure it pauses, says why, and goes on where it was with "Try again".
+      Stored results that cannot be read are found again.
+- [x] **Differs:** results of the current app cannot be read, because they are encrypted
+      with its key. Each year is looked at once more.
+- [x] **Differs:** an edit is looked at three seconds later and does not interrupt the
+      model. Today every save starts the analysis again.
+- [x] **Differs:** they have a section of their own in the settings, above the habits.
+
 ## Account and sync
 
 - [ ] Sign-up, sign-in, sign-out, password reset, vault unlock and their messages.
