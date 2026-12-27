@@ -304,6 +304,22 @@ test("undoing text with one mark after another shows no mark that was off", asyn
   await expect(text.locator("b, i")).toHaveCount(0);
 });
 
+test("undo empties a new note, and redo brings the text back", async ({ page }) => {
+  await open(page, `/?date=${YESTERDAY}`);
+  const text = page.getByRole("textbox", { name: "Note" });
+  await text.click();
+  await page.keyboard.type("a ");
+  await page.keyboard.press("ControlOrMeta+b");
+  await page.keyboard.type("bold");
+  // Browsers divide typed text into steps of their own.
+  for (let step = 0; step < 6; step++) await page.keyboard.press("ControlOrMeta+z");
+  await expect(text).toHaveText("");
+  await expect(text).toHaveAttribute("data-empty");
+  for (let step = 0; step < 6; step++) await page.keyboard.press("ControlOrMeta+Shift+z");
+  await expect(text.locator("b")).toHaveText("bold");
+  await stored(page, YESTERDAY, "<div>a <b>bold</b></div>");
+});
+
 test("a line break looks the same, whichever browser wrote it", async ({ page }) => {
   await open(page, `/?date=${TODAY}`);
   await page.evaluate(
