@@ -1,7 +1,7 @@
 # How existing accounts move to the new app
 
-**The owner chose A on 27 December 2026** and created the second project. The steps below
-are still to be done, each only after the owner's word. No data has moved.
+**The owner chose A on 27 December 2026**, created the second project and released the new
+app the same day. "The current app" below is the one from before that day, in `src`.
 
 ## The problem
 
@@ -54,19 +54,14 @@ Steps, each only after the owner's word:
    before others use the app: without it, anybody can sign up with somebody else's address.
    The owner of the address is then told that the account has moved already, and only a
    password reset by email helps.
-2. Put a trial build on another address, with `VITE_SUPABASE_URL` and
-   `VITE_SUPABASE_PUB_KEY` of the new project and `VITE_OLD_SUPABASE_URL` and
-   `VITE_OLD_SUPABASE_PUB_KEY` of the current one. Move one account and compare
-   its notes. So far the import from an account was only tried with made-up notes, on a
-   local Supabase that has the tables and rules of the current app.
-3. Rehearse the change on the trial address: put the current app there, write some notes,
-   then replace it with the trial build. The first start should offer to copy them, or lead
-   to the sign-in if there was an account. A build without the two `VITE_OLD_` settings
-   cannot reach old accounts, and does not mention them at the sign-in.
-4. Replace the app **at the same address**. A browser keeps notes for each address, so
-   elsewhere the new app cannot find notes that were written without an account. Try
-   beforehand that an installed copy of the current app updates, and that it can go back.
-   Set `CHANGEOVER` in `apps/web/src/ui/changeover.ts` to that day: the screens name it.
+2. Done: the owner moved an account in a trial build. Notes of 11 days in June could not be
+   read. The current app did not show them either, and no device had them. Their encrypted
+   rows are still on the old server. Do not delete them.
+3. Done: rehearsed at one address, in Chromium and Firefox. The current app offers the update,
+   the new one offers to copy its notes, and after going back the current app has them still.
+4. The app is replaced **at the same address**, because a browser keeps notes for each address.
+   `yarn build` makes the new app, with settings that are fixed in `scripts/build-release.mjs`.
+   `CHANGEOVER` in `apps/web/src/ui/changeover.ts` is the day of the release.
 
 ## What happens to the old data
 
@@ -77,7 +72,8 @@ Deleting them is a later decision of its own.
 
 ## Going back
 
-Put the old build back at the address. Accounts, notes and databases of the current app are
+Put the old build back at the address: roll back to the deployment before the release in
+Cloudflare Pages, or let `build` in `package.json` do what `build:previous` does. Accounts, notes and databases of the current app are
 as they were. Only its stored location is now rounded to about 10 km. Notes written in the
 new app meanwhile stay in its own databases and project. The current app cannot read them,
 so export them as Markdown first.

@@ -95,6 +95,10 @@ yarn build
 npm run build
 ```
 
+This builds the app in `apps/web` into `dist`, with the settings of ichinichi.app that are
+written in `scripts/build-release.mjs`. The variables of the host are not used. The previous
+app, in `src`, is built with `yarn build:previous`.
+
 Preview the production build locally:
 
 ```bash

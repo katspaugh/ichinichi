@@ -42,6 +42,9 @@ jobs:
       - name: Knip
         run: yarn knip
 
+      - name: Release build
+        run: yarn build
+
       - name: Tests
         run: yarn test
 

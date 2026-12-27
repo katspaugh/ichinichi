@@ -1,23 +1,19 @@
 # Status of the rewrite
 
-State of the epic branch (draft PR #93), updated after each merge. Nothing here has
-touched `main`, production or stored notes. What was decided, and how to undo it, is
-in [docs/rewrite/DECISIONS.md](docs/rewrite/DECISIONS.md). The complete list of
-behaviour is in [apps/web/BEHAVIOUR.md](apps/web/BEHAVIOUR.md).
+Released at ichinichi.app on 27 December 2026. What was decided, and how to undo it, is in
+[docs/rewrite/DECISIONS.md](docs/rewrite/DECISIONS.md). The complete list of behaviour is in
+[apps/web/BEHAVIOUR.md](apps/web/BEHAVIOUR.md).
 
 ## Read this first
 
-- **Do not connect the new app to the production Supabase project yet.** The current
-  app signs in with the password itself, the new one with a secret derived from it. An
-  existing account therefore cannot sign in to the new app, and "Forgot password?"
-  there would lock it out of the current app. You chose a Supabase project of its own for
-  the new app. What is left to do: [docs/rewrite/ACCOUNTS.md](docs/rewrite/ACCOUNTS.md).
-- **The password model needs your confirmation** (decisions 3 to 6): one password for
-  sign-in and encryption, plus a recovery key. It was chosen during the night.
-- **The privacy text in the settings is new** and needs your approval
-  (`apps/web/src/features/settings/PageDialog.tsx`).
-- The migration `supabase/migrations/20261226_encrypted_journals.sql` is applied to the new
-  app's project and nowhere else. The project of the current app was not touched.
+- The new app has a Supabase project of its own. **Never build it with the project of the
+  previous app** as `VITE_SUPABASE_URL`: that app signs in with the password itself, and
+  "Forgot password?" would lock people out there. `yarn build` has the right settings. How
+  accounts move, and the way back: [docs/rewrite/ACCOUNTS.md](docs/rewrite/ACCOUNTS.md).
+- **"Forgot password?" needs an email server (SMTP)** in the new project. Until then its emails
+  only reach members of the project's team.
+- **"Confirm email" is off**, so anybody can sign up with somebody else's address.
+- The previous app stays in `src` for going back. Its accounts and notes are untouched.
 
 ## Try it
 
@@ -159,9 +155,8 @@ Elsewhere:
   of more than a minute and the app stayed open. Otherwise it brings back what was left
   then. New text on the day replaces the deleted note.
 - The import finds notes only at the web address where they were written, so on
-  `127.0.0.1` it finds none of yours. Copying from the old account on the server is
-  switched off unless a build names that server, and was only tried with made-up notes on
-  a local Supabase. Only such a build can move accounts at the sign-in.
+  `127.0.0.1` it finds none of yours. Moving an account needs a build that names the old
+  server, as `yarn build` does.
 - Served from the web address of the current app, the new app replaces the exact location
   that the current app stored with one rounded to about 10 km. Notes are not touched.
 - If a damaged row held an edit that was not synced, only the log says so.
