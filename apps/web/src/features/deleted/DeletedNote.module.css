@@ -1,0 +1,51 @@
+/* On phones a row of its own at the end of the header, which makes room for it. */
+.status {
+  order: 1;
+  flex-basis: 100%;
+  line-height: 1.3;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  animation: deleted-fade-in 200ms ease forwards;
+}
+
+/*
+ * On wide screens the header lies in the row above the note and cannot grow. The date,
+ * the weather and "Read only" may fill it, so this stands under it, at the top of the note.
+ * Between 769 and 930 pixels the header begins left of the note, so this needs a place of
+ * its own: `left` is where the header of wider screens begins, inside the note.
+ */
+@media (min-width: 769px) {
+  .status {
+    position: fixed;
+    top: 76px;
+    left: calc(
+      var(--spacing-md) + var(--sidebar-width, 30%) + var(--spacing-md) +
+        var(--editor-h-padding, var(--spacing-xl))
+    );
+  }
+}
+
+.error {
+  color: var(--color-error, #ef4444);
+}
+
+.restoreButton {
+  background: none;
+  border: none;
+  color: var(--color-link, #3b82f6);
+  cursor: pointer;
+  font-size: inherit;
+  padding: 0 0.25rem;
+  text-decoration: underline;
+}
+
+@keyframes deleted-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

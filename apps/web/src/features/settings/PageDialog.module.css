@@ -45,6 +45,10 @@
   height: 16px;
 }
 
+.preview {
+  margin-top: var(--spacing-md);
+}
+
 .closeButton {
   margin-top: var(--spacing-md);
   align-self: center;

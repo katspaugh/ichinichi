@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import { act, cleanup, configure } from "@testing-library/react";
 import { JournalId } from "@ichinichi/contracts";
-import { parseDay, type Day } from "@ichinichi/core";
+import { parseDay, type Day, type Weather } from "@ichinichi/core";
 import { createJournalKey, layer as cryptoLayer } from "@ichinichi/crypto";
 import { Journal } from "@ichinichi/journal";
 import { MemoryBlobStore, MemoryRecordStore } from "@ichinichi/testing";
@@ -37,15 +37,19 @@ export async function run(
 }
 
 /** Stores a note past the editor, as sync does. */
-export const write = (day: string, blocks: ReadonlyArray<string>) =>
+export const write = (day: string, blocks: ReadonlyArray<string>, weather?: Weather) =>
   act(async () => {
     const on = parseDay(day) as Day;
     await runtime?.runPromise(
       Effect.flatMap(Journal, (journal) =>
-        Effect.flatMap(journal.read(on), (note) => journal.write(on, { blocks }, note)),
+        Effect.flatMap(journal.read(on), (note) => journal.write(on, { blocks, weather }, note)),
       ),
     );
   });
+
+/** What is stored for a day, or null. */
+export const note = (day: string) =>
+  runtime?.runPromise(Effect.flatMap(Journal, (journal) => journal.read(parseDay(day) as Day)));
 
 beforeEach(() => {
   vi.stubGlobal("matchMedia", () => ({ matches: false }));
