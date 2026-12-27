@@ -1,4 +1,3 @@
-import type { Report } from "@ichinichi/legacy-import";
 import { Redacted } from "effect";
 import type { FormEvent } from "react";
 import { useActor, useService } from "../../platform/runtime";
@@ -11,12 +10,11 @@ import {
   chosenJournals,
   choicesOf,
   found,
-  WITHOUT_ACCOUNT,
   type Choosing,
   type ImportEvent,
   type ImportState,
 } from "./machine";
-import { describe, obstacles, outcome, summary, textOf } from "./texts";
+import { describe, journalName, obstacles, outcome, summary, textOf } from "./texts";
 import { Importer } from "./service";
 
 type Send = (event: ImportEvent) => void;
@@ -88,12 +86,6 @@ function Choices({
   const choices = choicesOf(state);
   const isEmpty = choices.length === 0;
   const amounts = found(choices.flatMap(({ copies }) => copies));
-  const nameOfJournal = (id: string) => {
-    if (id === WITHOUT_ACCOUNT) return "Written without an account";
-    if (id === cloud?.id) return "The account you signed in to";
-    // An id is all that the old app kept of an account, and sometimes only a number.
-    return id.startsWith("account ") ? `Old ${id}` : `Old account ${id.slice(0, 8)}`;
-  };
   const places = [device && "on this device", cloud && "in your old account"].filter(Boolean);
   return (
     <>
@@ -131,14 +123,14 @@ function Choices({
             The old app kept more than one journal in this browser. Copy only your own: they all go
             into the journal that is open now.
           </p>
-          {choices.map(({ id, found: its, isChosen }) => (
-            <label key={id} className={styles.choice}>
+          {choices.map((choice) => (
+            <label key={choice.id} className={styles.choice}>
               <input
                 type="checkbox"
-                checked={isChosen}
-                onChange={() => send({ _tag: "JournalToggled", id })}
+                checked={choice.isChosen}
+                onChange={() => send({ _tag: "JournalToggled", id: choice.id })}
               />
-              {nameOfJournal(id)}: {summary(its)}
+              {journalName(choice)}: {summary(choice.found)}
             </label>
           ))}
         </fieldset>
@@ -183,12 +175,24 @@ function Choices({
   );
 }
 
-function Result({ report, send }: { readonly report: Report; readonly send: Send }) {
+function Result({
+  state: { report, leftOut },
+  send,
+}: {
+  readonly state: Extract<ImportState, { readonly _tag: "Finished" }>;
+  readonly send: Send;
+}) {
   const { keptBoth, problems: left } = report;
   const amount = keptBoth.length + left.length;
   return (
     <>
       <p className={styles.text}>{outcome(report).join(" ")}</p>
+      {leftOut.length > 0 && (
+        <p className={styles.text}>
+          Not copied, because not chosen:{" "}
+          {leftOut.map((one) => `${journalName(one)} (${summary(one.found)})`).join("; ")}.
+        </p>
+      )}
       {amount > 0 && (
         <>
           <h3 className={styles.formTitle}>Worth a look: {amount}</h3>
@@ -257,7 +261,7 @@ function Content({
       );
     }
     case "Finished":
-      return <Result report={state.report} send={send} />;
+      return <Result state={state} send={send} />;
     case "Crashed":
       return (
         <p className={styles.problem} role="alert">
@@ -274,11 +278,7 @@ export function ImportDialog() {
   if (state._tag === "Closed") return null;
   const title = "Copy your old notes";
   return (
-    <Dialog
-      label={title}
-      onClose={state._tag === "Importing" ? undefined : () => send({ _tag: "Closed" })}
-      fillsPhone
-    >
+    <Dialog label={title} onClose={() => send({ _tag: "Closed" })} fillsPhone>
       <h2 className={styles.title}>{title}</h2>
       <Content state={state} hasCloud={hasCloud} send={send} />
     </Dialog>

@@ -2,7 +2,7 @@ import { parseDay } from "@ichinichi/core";
 import type { Problem, Report, Unreadable } from "@ichinichi/legacy-import";
 import { dayName } from "../../ui/dates";
 import { explain } from "../../ui/problems";
-import type { Found } from "./machine";
+import { WITHOUT_ACCOUNT, type Found, type JournalChoice } from "./machine";
 
 const count = (amount: number, one: string, many = `${one}s`) =>
   `${amount} ${amount === 1 ? one : many}`;
@@ -27,6 +27,14 @@ const why: Record<Unreadable, string> = {
 const from = { device: "on this device", cloud: "in your old account" };
 
 const imageName = (name: string) => (name ? `the image "${name}"` : "an image");
+
+/** Whose journal it is, as far as the old app's data tells. */
+export function journalName({ id, isSignedIn }: JournalChoice): string {
+  if (id === WITHOUT_ACCOUNT) return "Written without an account";
+  if (isSignedIn) return "The account you signed in to";
+  // An id is all that the old app kept of an account, and sometimes only a number.
+  return id.startsWith("account ") ? `Old ${id}` : `Old account ${id.slice(0, 8)}`;
+}
 
 /** What there is to copy. */
 export function summary({ days, deleted, images }: Found): string {
