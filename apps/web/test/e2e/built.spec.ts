@@ -54,3 +54,12 @@ test("the built app opens and stores notes offline, within its security policy",
   await expect(page.getByText("offline")).toHaveCount(1);
   expect(refused).toEqual([]);
 });
+
+test("the built app may ask for the location, once the user wants that", async ({ page, context }) => {
+  await context.grantPermissions(["geolocation"]);
+  await context.setGeolocation({ latitude: 37.98381, longitude: 23.727539 });
+  await page.goto(`${BUILT}/?date=${TODAY}`);
+  await page.getByRole("button", { name: "Open settings" }).click();
+  await page.getByRole("button", { name: "Use current location" }).click();
+  await expect(page.getByText("Athens", { exact: true })).toBeVisible();
+});
