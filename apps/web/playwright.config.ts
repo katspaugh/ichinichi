@@ -38,7 +38,16 @@ export default defineConfig({
   ],
   webServer: [
     { command: "yarn dev", url: "http://127.0.0.1:5174", env },
-    { command: "yarn build && yarn preview", url: "http://127.0.0.1:5175", env },
+    {
+      command: "yarn build && yarn preview",
+      url: "http://127.0.0.1:5175",
+      // Nobody has this address either. `import.spec.ts` answers in its place.
+      env: {
+        ...env,
+        VITE_OLD_SUPABASE_URL: "https://old-notes-test.supabase.co",
+        VITE_OLD_SUPABASE_PUB_KEY: "public",
+      },
+    },
     {
       command: "yarn build --outDir dist-no-server && yarn preview --outDir dist-no-server --port 5176",
       url: "http://127.0.0.1:5176",

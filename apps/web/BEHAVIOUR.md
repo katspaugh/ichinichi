@@ -254,4 +254,4 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
 - [x] **Differs:** the header says "Not synced" where it said "Saved" or "Sync error",
       and a click then explains what to do. "Other tab" means that another tab syncs.
       "Saving..." and "Decrypting..." are gone.
-- [ ] Moving existing notes over. [Task 6]
+- [x] Moving existing notes over.

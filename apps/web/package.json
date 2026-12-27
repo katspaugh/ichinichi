@@ -15,6 +15,7 @@
     "@ichinichi/core": "workspace:*",
     "@ichinichi/crypto": "workspace:*",
     "@ichinichi/journal": "workspace:*",
+    "@ichinichi/legacy-import": "workspace:*",
     "@ichinichi/machine": "workspace:*",
     "@ichinichi/remote-supabase": "workspace:*",
     "@ichinichi/store": "workspace:*",

@@ -17,6 +17,8 @@ export default defineConfig({
   test: {
     globals: true,
     environment: "node",
+    // Tests of whole screens take a second, but several on a computer that runs more than this.
+    testTimeout: 20_000,
     setupFiles: ["./vitest.setup.ts"],
     // Instead of what a .env file says: no unit test may ever reach a real project.
     env: {

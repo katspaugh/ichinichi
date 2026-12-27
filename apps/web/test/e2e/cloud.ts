@@ -18,6 +18,8 @@ const base64url = (value: unknown) => Buffer.from(JSON.stringify(value)).toStrin
 export class Cloud {
   readonly users: User[] = [];
   readonly records = new Map<string, Row & { seq: number; change: number }>();
+  /** Sealed images, by path. */
+  readonly files = new Map<string, Buffer>();
   /** Everything that any page has sent anywhere, headers and all. */
   readonly sent: { readonly what: string; readonly text: string }[] = [];
   readonly logged: string[] = [];
@@ -104,6 +106,7 @@ export class Cloud {
     };
     if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
     const { status = 200, body = {} } = this.reply(request);
+    if (Buffer.isBuffer(body)) return route.fulfill({ status, headers, body });
     return route.fulfill({ status, headers, json: body });
   }
 
@@ -140,6 +143,14 @@ export class Cloud {
       default:
     }
     if (!user) return { status: 401, body: { message: "JWT expired", code: "PGRST301" } };
+    if (url.pathname.startsWith("/storage/v1/object/journal-blobs/")) {
+      const file = this.files.get(url.pathname);
+      if (request.method() === "GET") {
+        return file ? { body: file } : { status: 400, body: { message: "Object not found" } };
+      }
+      this.files.set(url.pathname, request.postDataBuffer() ?? Buffer.alloc(0));
+      return { body: { Id: crypto.randomUUID(), Key: url.pathname } };
+    }
     switch (what) {
       case "GET /auth/v1/user":
         return { body: this.session(user).user };

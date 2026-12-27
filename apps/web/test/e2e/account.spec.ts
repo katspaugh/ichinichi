@@ -1,6 +1,7 @@
 import type { BrowserContext, Page } from "@playwright/test";
 import { BUILT, composer, entries, expect, stayLocal, test as base, TODAY, YESTERDAY } from "./app";
 import { Cloud } from "./cloud";
+import { installOldApp, openImport, unlock } from "./oldApp";
 
 const EMAIL = "ann@example.org";
 const PASSWORD = "sturdy walnut ferry 27";
@@ -155,6 +156,36 @@ test("signs up, syncs to a second device, and sends no secret, text or date", as
   for (const secret of [PASSWORD, NEXT_PASSWORD, recoveryKey, text, habit]) {
     expect(kept).not.toContain(secret);
   }
+});
+
+test("notes from the old app go into the journal of the account", async ({ page, cloud, device }) => {
+  test.slow();
+  await page.goto(`${BUILT}/#date=${TODAY}`);
+  await write(page, cloud, "On the first device");
+  await signUp(page, cloud);
+
+  // This device began with a journal of its own, and now shows the one of the account.
+  const second = await device();
+  await second.goto(`${BUILT}/#date=${TODAY}`);
+  await signIn(second);
+  await expect(second.getByText("On the first device")).toBeVisible({ timeout: 20_000 });
+  await synced(second);
+  await installOldApp(second);
+  for (const secret of ["old local password", "bold</b>", "10-03-2026", "2026-03-10"]) {
+    cloud.secrets.add(secret);
+  }
+  const dialog = await openImport(second);
+  await unlock(dialog, "old local password");
+  await dialog.getByRole("button", { name: "Copy notes" }).click();
+  await expect(dialog).toContainText("7 days and 2 images copied and checked.", { timeout: 20_000 });
+  await second.keyboard.press("Escape");
+  await synced(second);
+  expect(cloud.files.size).toBe(2);
+
+  // Here they can only come from the server.
+  await page.goto(`${BUILT}/#date=10-03-2026`);
+  await page.reload();
+  await expect(page.getByText("loose & bold text")).toBeVisible({ timeout: 20_000 });
 });
 
 test("an old address sends its day once, and never again", async ({ page, cloud }) => {
