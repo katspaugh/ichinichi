@@ -2,10 +2,15 @@ import { findTraces, loadReader, type OldServer } from "@ichinichi/legacy-import
 import { spawn, type Actor } from "@ichinichi/machine";
 import { Context, Effect, Layer } from "effect";
 import { readSetting, writeSetting } from "../../platform/storage";
-import { machine, type ImportCommand, type ImportEvent, type ImportState } from "./machine";
+import { machine, type ImportCommand, type ImportEvent, type ImportState, type Mark } from "./machine";
 
-/** Set once the import was finished or declined in this browser. */
+/** "1" once the import was finished or declined in this browser, "0" while it is unfinished. */
 const SETTLED = "ichinichi_import_settled_v1";
+const readMark = (): Mark => {
+  const stored = readSetting(SETTLED);
+  if (stored === null) return null;
+  return stored === "0" ? "Begun" : "Settled";
+};
 
 /** Brings over the notes of the old app. */
 export class Importer extends Context.Service<
@@ -26,7 +31,7 @@ export class Importer extends Context.Service<
             case "FindTraces":
               return { _tag: "TracesFound", traces: yield* findTraces } satisfies ImportEvent;
             case "Remember":
-              return writeSetting(SETTLED, command.isSettled ? "1" : null);
+              return writeSetting(SETTLED, command.mark === "Settled" ? "1" : "0");
             case "ReadDevice": {
               const { readDevice } = yield* reader;
               return yield* readDevice(command.password).pipe(
@@ -55,7 +60,7 @@ export class Importer extends Context.Service<
             }
           }
         });
-        const actor: Actor<ImportState, ImportEvent> = yield* spawn(machine(readSetting(SETTLED) !== null), {
+        const actor: Actor<ImportState, ImportEvent> = yield* spawn(machine(readMark()), {
           run,
           onCrash: (): ImportEvent => ({ _tag: "StepCrashed" }),
         });

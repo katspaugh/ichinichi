@@ -111,7 +111,7 @@ function makeImages(
   });
 }
 
-/** From the older storage, whose notes and images are sealed. */
+/** The storage before April 2026: one database per account, notes and images sealed. */
 const readSealed = Effect.fnUntraced(function* (name: string, id: string, keys: OldKeys) {
   const [rows, metas, details] = yield* Effect.all([
     readAll(name, "notes"),
@@ -151,7 +151,7 @@ const readSealed = Effect.fnUntraced(function* (name: string, id: string, keys: 
   return { journal, needsKey };
 });
 
-/** From the newer storage, which is RxDB on Dexie, not sealed. */
+/** The storage since April 2026: RxDB on Dexie, one database per collection, not sealed. */
 const readPlain = Effect.fnUntraced(function* (name: string, id: string, kind: string) {
   const rows = yield* readAll(name, "docs");
   if (kind === "images") {

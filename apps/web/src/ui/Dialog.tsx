@@ -29,7 +29,10 @@ function Card({ label, onClose, fillsPhone, canWait, children }: DialogProps) {
     const before = document.activeElement;
     element.focus();
     return () => {
-      if (before instanceof HTMLElement) before.focus();
+      // Unless another dialog has taken the focus, before which this one gave way.
+      const now = document.activeElement;
+      const isFree = now === null || now === document.body || element.contains(now);
+      if (isFree && before instanceof HTMLElement) before.focus();
     };
   });
   return (

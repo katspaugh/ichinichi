@@ -140,11 +140,15 @@ it("goes on where it stopped when the app is closed halfway, and adds nothing tw
   });
   expect(await textsOf(store)).toEqual([allTexts[0], undefined, undefined]);
   // So the next start offers it again, also to somebody who had said "Not now" before.
-  expect(kept.has(SETTLED)).toBe(false);
+  expect(kept.get(SETTLED)).toBe("0");
+  await withApp(store, async ({ send, until }) => {
+    await send({ _tag: "Drawn" });
+    expect((await until("Choosing")).offer).toBe("Notes");
+  });
 
   const report = await withApp(store, importAll);
   expect(report).toMatchObject({ imported: days.slice(1), alreadyImported: days.slice(0, 1) });
-  expect(kept.has(SETTLED)).toBe(true);
+  expect(kept.get(SETTLED)).toBe("1");
   expect(await textsOf(store)).toEqual(allTexts);
 });
 
@@ -156,7 +160,10 @@ it("lists what could not be stored, and copies it the next time", async () => {
   expect(report.problems).toMatchObject(
     days.map((day) => ({ _tag: "NoteNotSaved", day, error: { _tag: "StoreFull" } })),
   );
+  // Not finished, so the next start offers it again.
+  expect(kept.get(SETTLED)).toBe("0");
   expect(await withApp(store, importAll)).toMatchObject({ imported: days, problems: [] });
+  expect(kept.get(SETTLED)).toBe("1");
 });
 
 it("signs in to the old server by itself, and leaves the old app's session alone", async () => {

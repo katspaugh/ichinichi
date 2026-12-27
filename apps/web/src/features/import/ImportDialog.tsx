@@ -87,8 +87,8 @@ function Opening({
   if (offer === "Notes") {
     return (
       <p className={styles.text}>
-        This is the new Ichinichi. The notes that the old app kept in this browser have not been
-        copied yet.
+        This is the new Ichinichi. It does not show the notes that the old app kept in this browser
+        until you copy them.
       </p>
     );
   }
@@ -117,7 +117,7 @@ function Choices({
   const amounts = found(choices.flatMap(({ copies }) => copies));
   /** The opening has said that there is only an account. */
   const isExpected = offer === "Account" && !cloud;
-  /** There is nothing here that could be done later. */
+  /** There is nothing to copy now, and no way to sign in. */
   const isStuck = offer === "Account" && !hasCloud;
   const places = [device && "on this device", cloud && "in your old account"].filter(Boolean);
   return (
@@ -125,7 +125,7 @@ function Choices({
       {offer && (offer === "Notes" || isExpected) && <Opening offer={offer} hasCloud={hasCloud} />}
       {!device && problem !== "Crashed" && (
         <p className={styles.text}>
-          This browser does not show what the old app stored on this device. It is still there.
+          This browser does not show what the old app stored on this device. Nothing there was changed.
         </p>
       )}
       {isEmpty && !isExpected && (device || cloud) && (
@@ -197,9 +197,11 @@ function Choices({
           onSubmit={(email, password) => send({ _tag: "SignInAsked", signIn: { email, password } })}
         />
       )}
-      {offer && !isStuck && (
+      {offer && (
         <p className={styles.text}>
-          You can also do this later: “Copy notes from the old app” stays in the settings.
+          {isStuck
+            ? "“Copy notes from the old app” stays in the settings, for notes on this device."
+            : "You can also do this later: “Copy notes from the old app” stays in the settings."}
         </p>
       )}
       <div className={styles.actions}>

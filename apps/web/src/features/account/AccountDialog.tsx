@@ -1,6 +1,7 @@
 import { RESET_WARNING } from "@ichinichi/contracts";
 import { Redacted } from "effect";
 import type { ReactNode } from "react";
+import { OpenDialog } from "../../platform/dialogs";
 import { useActor, useService } from "../../platform/runtime";
 import { Dialog } from "../../ui/Dialog";
 import styles from "./AccountDialog.module.css";
@@ -545,17 +546,17 @@ export function AccountDialog({ hasOldAccounts }: { readonly hasOldAccounts: boo
   const [state, send] = useActor(useService(Accounts));
   if (!state.isOpen) return null;
   const shown = content(state, send, hasOldAccounts);
+  // Between two steps there may be nothing to draw. The dialog has not ended then.
+  if (!shown) return <OpenDialog />;
   return (
-    shown && (
-      // Each step starts with the focus on it, so that it is read out.
-      <Dialog
-        key={state.scene._tag}
-        label="Account"
-        onClose={() => send({ _tag: "Closed" })}
-        fillsPhone
-      >
-        <div className={styles.step}>{shown}</div>
-      </Dialog>
-    )
+    // Each step starts with the focus on it, so that it is read out.
+    <Dialog
+      key={state.scene._tag}
+      label="Account"
+      onClose={() => send({ _tag: "Closed" })}
+      fillsPhone
+    >
+      <div className={styles.step}>{shown}</div>
+    </Dialog>
   );
 }

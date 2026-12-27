@@ -35,7 +35,7 @@ it("offers the old notes by itself, says what happened, and copies them once agr
   await open();
   const { textContent } = await offered();
   expect(textContent).toContain("This is the new Ichinichi.");
-  expect(textContent).toContain("have not been copied yet");
+  expect(textContent).toContain("does not show the notes that the old app kept in this browser until you copy them");
   expect(textContent).toContain("Found on this device: 1 day with notes.");
   expect(textContent).toContain("The old ones stay as they are.");
   expect(textContent).toMatch(/stays in the settings/);
@@ -95,6 +95,8 @@ it("waits for a dialog that is open already, and gives way to one that opens", a
   press("Open settings");
   await wait();
   expect(offer()).toBeNull();
+  // Where the focus was before the offer came.
+  screen.getByRole("button", { name: "Open settings" }).focus();
   press("Close settings");
   expect(await offered()).toBe(document.activeElement);
   fireEvent.click(screen.getByRole("button", { name: "Search notes" }));
@@ -102,6 +104,9 @@ it("waits for a dialog that is open already, and gives way to one that opens", a
   await wait();
   const names = screen.getAllByRole("dialog").map((one) => one.getAttribute("aria-label"));
   expect(names).toEqual(["Settings", "Search"]);
+  // The offer leaves the focus where the user has put it.
+  const found = screen.getByRole("dialog", { name: "Search" });
+  expect(found.contains(document.activeElement)).toBe(true);
 });
 
 it("shows nothing to somebody new, nor where the old app left nothing", async () => {
@@ -126,6 +131,14 @@ it("leads to the old account if only that may have notes, and asks no server bef
   expect(fetch).not.toHaveBeenCalled();
 });
 
+it("comes back for an old account whose import was cut off, where the old app was never used", async () => {
+  // As the import leaves it when the page closes. See `importService.test.ts`.
+  localStorage.setItem("ichinichi_import_settled_v1", "0");
+  await open();
+  await offered();
+  expect(screen.getByRole("form", { name: "Did you sign in to the old app?" })).toBeTruthy();
+});
+
 it("does the same in a browser that does not list its databases", async () => {
   await installOldNotes([oldNote("01-03-2026", "<p>old text</p>")]);
   hadAccount();
@@ -133,7 +146,7 @@ it("does the same in a browser that does not list its databases", async () => {
   await open();
   const { textContent } = await offered();
   expect(textContent).toContain("This browser does not show what the old app stored");
-  expect(textContent).toContain("It is still there.");
+  expect(textContent).toContain("Nothing there was changed.");
   expect(screen.getByLabelText("Email")).toBeTruthy();
 });
 
@@ -142,6 +155,8 @@ it("promises no sign-in in a build that does not know the old server", async () 
   await open(null);
   const { textContent } = await offered();
   expect(textContent).toContain("cannot reach the server of the old app");
+  // The import there still copies from the device, and says no more than that.
+  expect(textContent).toContain("stays in the settings, for notes on this device");
   expect(screen.queryByLabelText("Email")).toBeNull();
   expect(screen.queryByRole("button", { name: "Not now" })).toBeNull();
   press("OK");

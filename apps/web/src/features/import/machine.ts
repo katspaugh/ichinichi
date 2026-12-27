@@ -44,10 +44,17 @@ export interface Choosing {
 /** Journals that the user did not choose. */
 type LeftOut = ReadonlyArray<JournalChoice>;
 
+/**
+ * What this browser remembers of earlier starts. Settled: the import was finished or declined.
+ * Begun: it did not reach its end. Null: neither.
+ */
+export type Mark = "Settled" | "Begun" | null;
+type Unsettled = Exclude<Mark, "Settled">;
+
 export type ImportState =
-  /** Nothing is on screen in this state and the next two. It was never answered here. */
-  | { readonly _tag: "Unasked" }
-  | { readonly _tag: "Searching" }
+  /** Nothing is on screen in this state and the next two. No answer is remembered here. */
+  | { readonly _tag: "Unasked"; readonly mark: Unsettled }
+  | { readonly _tag: "Searching"; readonly mark: Unsettled }
   | { readonly _tag: "Reading"; readonly traces: Traces }
   | { readonly _tag: "Closed" }
   | { readonly _tag: "Looking" }
@@ -79,8 +86,7 @@ export type ImportEvent =
 
 export type ImportCommand =
   | { readonly _tag: "FindTraces" }
-  /** Whether the next starts of the app offer nothing. */
-  | { readonly _tag: "Remember"; readonly isSettled: boolean }
+  | { readonly _tag: "Remember"; readonly mark: NonNullable<Mark> }
   | {
       readonly _tag: "ReadDevice";
       readonly key: "read";
@@ -223,13 +229,13 @@ function choose(state: Choosing, event: ImportEvent): Next {
         },
         // If the page closes before the end, the next start offers it again.
         [
-          { _tag: "Remember", isSettled: false },
+          { _tag: "Remember", mark: "Begun" },
           { _tag: "Import", journals },
         ],
       ];
     }
     case "Declined":
-      return [{ _tag: "Closed" }, [{ _tag: "Remember", isSettled: true }]];
+      return [{ _tag: "Closed" }, [{ _tag: "Remember", mark: "Settled" }]];
     case "JournalToggled": {
       const choice = choicesOf(state).find(({ id }) => id === event.id);
       if (!choice) return [state];
@@ -264,23 +270,33 @@ function offer(device: OldDevice | null, { hasSignedIn }: Traces): ImportState {
   return hadAccount ? { ...state, offer: "Account" } : { _tag: "Closed" };
 }
 
-/** `isSettled`: the import was finished or declined in this browser. */
-export const machine = (
-  isSettled: boolean,
-): Machine<ImportState, ImportEvent, ImportCommand> => ({
-  initial: [{ _tag: isSettled ? "Closed" : "Unasked" }],
+/** Something is missing that another try may bring over. */
+const isUnfinished = ({ problems }: Report): boolean =>
+  problems.some(
+    (problem) =>
+      problem._tag === "NoteNotSaved" ||
+      problem._tag === "ImageNotSaved" ||
+      ("reason" in problem && problem.reason === "Unreachable"),
+  );
+
+export const machine = (mark: Mark): Machine<ImportState, ImportEvent, ImportCommand> => ({
+  initial: [mark === "Settled" ? { _tag: "Closed" } : { _tag: "Unasked", mark }],
   transition,
 });
 
 function transition(state: ImportState, event: ImportEvent): Next {
   switch (state._tag) {
     case "Unasked":
-      if (event._tag === "Drawn") return [{ _tag: "Searching" }, [{ _tag: "FindTraces" }]];
+      if (event._tag === "Drawn") return [{ ...state, _tag: "Searching" }, [{ _tag: "FindTraces" }]];
       return event._tag === "Opened" ? [{ _tag: "Looking" }, [readDevice]] : [state];
     case "Searching":
       if (event._tag === "Opened") return [{ _tag: "Looking" }, [readDevice]];
       if (event._tag === "StepCrashed") return [{ _tag: "Closed" }];
       if (event._tag !== "TracesFound") return [state];
+      // An old account can be copied where the old app was never used, so without its traces.
+      if (state.mark === "Begun") {
+        return [{ _tag: "Reading", traces: { hasSignedIn: true } }, [readDevice]];
+      }
       if (!event.traces) return [{ _tag: "Closed" }];
       return [{ _tag: "Reading", traces: event.traces }, [readDevice]];
     case "Reading":
@@ -299,10 +315,11 @@ function transition(state: ImportState, event: ImportEvent): Next {
     case "Importing":
       if (event._tag === "Progressed") return [{ ...state, progress: event.progress }];
       if (event._tag === "Imported") {
-        return [
-          { _tag: "Finished", report: event.report, leftOut: state.leftOut },
-          [{ _tag: "Remember", isSettled: true }],
-        ];
+        const { report } = event;
+        const finished: ImportState = { _tag: "Finished", report, leftOut: state.leftOut };
+        return isUnfinished(report)
+          ? [finished]
+          : [finished, [{ _tag: "Remember", mark: "Settled" }]];
       }
       return [event._tag === "StepCrashed" ? { _tag: "Crashed" } : state];
     case "Finished":

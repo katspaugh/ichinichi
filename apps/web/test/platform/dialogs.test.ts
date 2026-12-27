@@ -1,6 +1,32 @@
 import { Context, Effect, Exit, Layer, Scope, Stream, SubscriptionRef } from "effect";
 import { expect, it } from "vitest";
-import { Dialogs } from "../../src/platform/dialogs";
+import { Dialogs, machine } from "../../src/platform/dialogs";
+
+/** How many are open after these events, and what the last one asks for. */
+const after = (...tags: Array<"Opened" | "Closed" | "Gone">) =>
+  tags.reduce<ReturnType<typeof machine.transition>>(
+    ([amount], _tag) => machine.transition(amount, { _tag }),
+    machine.initial,
+  );
+const wait = [{ _tag: "Wait" }];
+
+it("counts a dialog from when it opens until some time after it closed", () => {
+  expect(after()).toEqual([0]);
+  expect(after("Opened")).toEqual([1]);
+  expect(after("Opened", "Closed")).toEqual([1, wait]);
+  expect(after("Opened", "Closed", "Gone")).toEqual([0]);
+});
+
+it("counts dialogs that are open at the same time", () => {
+  expect(after("Opened", "Opened", "Closed", "Gone")).toEqual([1]);
+  expect(after("Opened", "Opened", "Closed", "Closed", "Gone")).toEqual([1]);
+  expect(after("Opened", "Opened", "Closed", "Closed", "Gone", "Gone")).toEqual([0]);
+});
+
+it("never comes to zero while one step of a dialog replaces another", () => {
+  expect(after("Opened", "Closed", "Opened")).toEqual([2]);
+  expect(after("Opened", "Closed", "Opened", "Gone")).toEqual([1]);
+});
 
 it("does not take the next step of a dialog for its end", async () => {
   const scope = Effect.runSync(Scope.make());

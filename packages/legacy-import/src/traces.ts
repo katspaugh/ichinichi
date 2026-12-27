@@ -4,9 +4,9 @@ import { listDatabases } from "./databases";
 /** Set by the old app once somebody has signed in, and never taken back. */
 export const HAS_SIGNED_IN = "dailynote_has_logged_in_v1";
 
-/** The storage before April 2026: one database for each account. */
+/** Names of the older databases. See `readSealed`. */
 export const SEALED = /^(?:dailynotes-unified|dailynote-(\d+))$/;
-/** The storage since then: one database for each account and collection. */
+/** Names of the newer ones. See `readPlain`. */
 export const PLAIN = /^rxdb-dexie-ichinichi-(.+)--\d+--(notes|images)$/;
 
 /** What shows from outside that the old app was used in this browser. */

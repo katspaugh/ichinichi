@@ -51,11 +51,57 @@ const oldData = (page: Page) =>
 
 const offer = (page: Page) => page.getByRole("dialog", { name: "Copy your old notes" });
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
-/** The app is on screen, and has had the time to offer something. */
+const inHeader = (page: Page, name: string) =>
+  page.locator("header").getByRole("button", { name, exact: true });
+/**
+ * The app is on screen, and has had the time to offer something. Only for where it does not even
+ * look for old notes, so that there is nothing to wait for. Otherwise see `watchSearch`.
+ */
 const settle = async (page: Page) => {
   await expect(button(page, "Open settings")).toBeVisible();
   await page.waitForTimeout(1500);
 };
+
+/**
+ * Follows how the app looks for old notes, from before the page loads. `answered` waits until
+ * the browser has listed the databases, and `read` until the old one was opened and closed.
+ * With `isHeld`, the list does not come before `release`.
+ */
+async function watchSearch(page: Page, isHeld = false) {
+  await page.addInitScript(
+    ({ name, isHeld }) => {
+      const seen = { asked: 0, answered: 0, read: 0, release: () => {} };
+      Object.assign(window, { search: seen });
+      const held = new Promise<void>((resolve) => (seen.release = resolve));
+      const list = indexedDB.databases.bind(indexedDB);
+      indexedDB.databases = async () => {
+        seen.asked++;
+        if (isHeld) await held;
+        const found = await list();
+        seen.answered++;
+        return found;
+      };
+      const close = IDBDatabase.prototype.close;
+      IDBDatabase.prototype.close = function () {
+        if (this.name === name) seen.read++;
+        return close.call(this);
+      };
+    },
+    { name: NOTES, isHeld },
+  );
+  type Seen = { asked: number; answered: number; read: number; release: () => void };
+  const count = (what: "asked" | "answered" | "read") =>
+    page.evaluate((key) => (window as unknown as { search: Seen }).search[key], what);
+  const until = (what: "asked" | "answered" | "read") => () =>
+    expect.poll(() => count(what)).toBeGreaterThan(0);
+  return {
+    count,
+    asked: until("asked"),
+    answered: until("answered"),
+    read: until("read"),
+    release: () => page.evaluate(() => (window as unknown as { search: Seen }).search.release()),
+  };
+}
 
 /** Whether the page has loaded the code that reads old notes. */
 function watchReader(page: Page): () => Promise<boolean> {
@@ -114,26 +160,41 @@ test("begins at the top in a window that is too small for all of it", async ({ p
   await expect(offer(page)).toContainText("copied and checked");
 });
 
-test("introduces the app first, and then offers the old notes", async ({ page }) => {
-  await page.addInitScript(() => {
-    if (sessionStorage.getItem("introduce") !== "yes") return;
-    sessionStorage.removeItem("introduce");
-    localStorage.removeItem("dailynote_intro_seen_v1");
-  });
-  await page.goto(`${BUILT}/`);
-  await leaveOldNotes(page);
-  await page.evaluate(() => {
-    sessionStorage.setItem("introduce", "yes");
+test.describe("to somebody who has not seen the introduction", () => {
+  test.use({ introduces: true });
+
+  test("introduces the app first, and then offers the old notes", async ({ page }) => {
+    const welcome = page.getByRole("dialog", { name: "Welcome to Ichinichi" });
+    await page.goto(`${BUILT}/`);
+    await expect(welcome).toBeVisible();
+    await leaveOldNotes(page);
+    const search = await watchSearch(page);
     // Or else the year is in the address, and nobody needs an introduction.
-    history.replaceState(null, "", "/");
+    await page.evaluate(() => history.replaceState(null, "", "/"));
+    await page.reload();
+    await expect(welcome).toBeVisible();
+    await search.read();
+    await page.waitForTimeout(500);
+    await expect(offer(page)).toHaveCount(0);
+    await button(page, "Get started").click();
+    await expect(offer(page)).toBeVisible();
+    await expect(welcome).toHaveCount(0);
   });
+});
+
+test("can be used while the browser has not yet said what is stored", async ({ page }) => {
+  await page.goto(`${BUILT}/#year=2026`);
+  await leaveOldNotes(page);
+  const search = await watchSearch(page, true);
   await page.reload();
-  await expect(page.getByRole("dialog", { name: "Welcome to Ichinichi" })).toBeVisible();
-  await settle(page);
+  await search.asked();
+  await inHeader(page, "Search notes").click();
+  await expect(page.getByRole("dialog", { name: "Search" })).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect(offer(page)).toHaveCount(0);
-  await button(page, "Get started").click();
+  expect(await search.count("answered")).toBe(0);
+  await search.release();
   await expect(offer(page)).toBeVisible();
-  await expect(page.getByRole("dialog", { name: "Welcome to Ichinichi" })).toHaveCount(0);
 });
 
 test("does not come back after Not now, and the import stays in the settings", async ({ page }) => {
@@ -160,11 +221,15 @@ test("does not come back after Not now, and the import stays in the settings", a
 
 test("offers nothing to somebody new, and does not load the code for it", async ({ page }) => {
   const hasReader = watchReader(page);
+  const search = await watchSearch(page);
   await page.goto(`${BUILT}/`);
-  await settle(page);
+  await search.answered();
+  await page.waitForTimeout(500);
+  await expect(offer(page)).toHaveCount(0);
   // Now there are databases, but only those of this app.
   await page.reload();
-  await settle(page);
+  await search.answered();
+  await page.waitForTimeout(500);
   await expect(offer(page)).toHaveCount(0);
   expect(await hasReader()).toBe(false);
 });
@@ -213,7 +278,7 @@ test("tells who tries the old password that old accounts do not work here, and s
   await cloud.connect(page.context());
   const password = "my old password";
   await page.goto(`${BUILT}/#year=2026`);
-  await page.locator("header").getByRole("button", { name: "Sign in", exact: true }).click();
+  await inHeader(page, "Sign in").click();
   const dialog = page.getByRole("dialog", { name: "Account" });
   await dialog.getByLabel("Email").fill("somebody@example.com");
   await dialog.getByLabel("Password").fill(password);
@@ -230,4 +295,30 @@ test("tells who tries the old password that old accounts do not work here, and s
   await dialog.getByRole("button", { name: "Create an account" }).click();
   await expect(button(page, "Create account")).toBeVisible();
   await expect(dialog).toContainText("Then copy your notes");
+});
+
+test("does not take an account of this app for one of the old app", async ({ page }) => {
+  test.slow();
+  await new Cloud().connect(page.context());
+  const search = await watchSearch(page);
+  await page.goto(`${BUILT}/#year=2026`);
+  await search.answered();
+  await inHeader(page, "Sign in").click();
+  await button(page, "Sign up").click();
+  await expect(button(page, "Create account")).toBeVisible();
+  await page.getByLabel("Email").fill("somebody@example.com");
+  await page.getByLabel("Password").fill("sturdy walnut ferry 27");
+  await button(page, "Create account").click();
+  const key = page.getByTestId("recovery-key");
+  await expect(key).toBeVisible({ timeout: 20_000 });
+  const typed = (await key.textContent()) ?? "";
+  await button(page, "I have saved it").click();
+  await page.getByLabel("Recovery key").fill(typed);
+  await button(page, "Turn on sync").click();
+  await expect(inHeader(page, "Synced")).toBeVisible({ timeout: 20_000 });
+  await page.reload();
+  await search.answered();
+  await expect(inHeader(page, "Synced")).toBeVisible({ timeout: 20_000 });
+  await expect(offer(page)).toHaveCount(0);
+  expect(await page.evaluate((flag) => localStorage.getItem(flag), HAS_SIGNED_IN)).toBeNull();
 });

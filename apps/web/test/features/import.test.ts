@@ -22,7 +22,7 @@ import {
 import { describe as explain, textOf } from "../../src/features/import/texts";
 
 /** As in a browser where the offer was answered. */
-const machine = machineAfter(true);
+const machine = machineAfter("Settled");
 const { WrongSignIn: Wrong } = await loadReader();
 const day = parseDay("01-03-2026") as Day;
 const password = Redacted.make("secret");
@@ -181,7 +181,7 @@ describe("the import", () => {
 });
 
 describe("the offer at the first start", () => {
-  const start = (...events: ImportEvent[]) => run(machineAfter(false), events);
+  const start = (...events: ImportEvent[]) => run(machineAfter(null), events);
   const drawn: ImportEvent = { _tag: "Drawn" };
   const traces = (hasSignedIn: boolean): ImportEvent => ({
     _tag: "TracesFound",
@@ -190,7 +190,7 @@ describe("the offer at the first start", () => {
   const read = (found: OldDevice | null): ImportEvent => ({ _tag: "DeviceRead", device: found });
   const nothing = journal({ unreadNotes: [] });
   const closed = { _tag: "Closed" };
-  const remember = (isSettled: boolean) => ({ _tag: "Remember", isSettled });
+  const remember = (mark: "Settled" | "Begun") => ({ _tag: "Remember", mark });
 
   it("does nothing before the app is drawn, and then looks for the old app once", () => {
     const [idle, commands] = start();
@@ -259,20 +259,64 @@ describe("the offer at the first start", () => {
 
   it("remembers Not now, but not that somebody only closed it", () => {
     const offered = [drawn, traces(false), read(device())];
-    expect(start(...offered, { _tag: "Declined" })).toEqual([closed, [remember(true)]]);
+    expect(start(...offered, { _tag: "Declined" })).toEqual([closed, [remember("Settled")]]);
     expect(start(...offered, { _tag: "Closed" })).toEqual([closed]);
     // The same in the settings.
-    expect(after(...opened(), { _tag: "Declined" })).toEqual([closed, [remember(true)]]);
+    expect(after(...opened(), { _tag: "Declined" })).toEqual([closed, [remember("Settled")]]);
   });
 
   it("remembers an import once it is finished, and forgets while it runs", () => {
     const [importing, begin] = after(...opened(), { _tag: "ImportAsked" });
-    expect(begin?.[0]).toEqual(remember(false));
+    expect(begin?.[0]).toEqual(remember("Begun"));
     expect(machine.transition(importing, { _tag: "Declined" })).toEqual([importing]);
     const [finished, end] = machine.transition(importing, { _tag: "Imported", report });
-    expect(end).toEqual([remember(true)]);
+    expect(end).toEqual([remember("Settled")]);
     expect(machine.transition(finished, { _tag: "Closed" })).toEqual([closed]);
     expect(machine.transition(importing, { _tag: "StepCrashed" })).toEqual([{ _tag: "Crashed" }]);
+  });
+});
+
+describe("an import that did not reach its end", () => {
+  const start = (...events: ImportEvent[]) => run(machineAfter("Begun"), events);
+  const found = (traces: { hasSignedIn: boolean } | null): ImportEvent[] => [
+    { _tag: "Drawn" },
+    { _tag: "TracesFound", traces },
+  ];
+
+  it("is offered again on a device that the old app was never used on", () => {
+    // Somebody had signed in to their old account through the settings.
+    for (const traces of [null, { hasSignedIn: false }]) {
+      const [reading, commands] = start(...found(traces));
+      expect(commands).toEqual([{ _tag: "ReadDevice", key: "read", password: null }]);
+      const empty: ImportEvent = { _tag: "DeviceRead", device: device(false, []) };
+      expect(machine.transition(reading, empty)[0]).toMatchObject({
+        _tag: "Choosing",
+        offer: "Account",
+      });
+    }
+  });
+
+  it("is offered with the notes of this device if there are any", () => {
+    const [state] = start(...found(null), { _tag: "DeviceRead", device: device() });
+    expect(state).toMatchObject({ _tag: "Choosing", offer: "Notes" });
+  });
+
+  it("is not finished while something could not be stored or fetched", () => {
+    const [importing] = after(...opened(), { _tag: "ImportAsked" });
+    const commandsAfter = (problem: Report["problems"][number]) =>
+      machine.transition(importing, {
+        _tag: "Imported",
+        report: { ...report, problems: [problem] },
+      })[1];
+    const image = { day, id: "i", name: "a.png", hasOtherCopy: false };
+    expect(commandsAfter({ _tag: "NoteNotSaved", day, error: new StoreFull() })).toBeUndefined();
+    expect(
+      commandsAfter({ _tag: "ImageNotRead", ...image, reason: "Unreachable", place: "cloud" }),
+    ).toBeUndefined();
+    // Another try would not bring this one over either.
+    expect(
+      commandsAfter({ _tag: "ImageNotRead", ...image, reason: "Damaged", place: "cloud" }),
+    ).toEqual([{ _tag: "Remember", mark: "Settled" }]);
   });
 });
 

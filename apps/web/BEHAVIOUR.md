@@ -301,8 +301,8 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
 - [x] **Differs:** where the old app was used, the first start offers to copy its notes, after
       the introduction and never above another dialog. It says that the old ones stay as they
       are and that the import stays in the settings. "Not now" and a finished import are
-      remembered in this browser. If it was only closed, or the page closed while copying, the
-      next start offers it again. Where nothing was left behind, nothing is shown.
+      remembered in this browser. If it was only closed, or the page closed while copying, or
+      something could not be stored or fetched, the next start offers it again. Where nothing was left behind, nothing is shown.
 - [x] **Differs:** if this device has no old notes but somebody had an account, the offer leads
       to the sign-in for it. A build that does not know the old server says so instead.
       Nothing is sent there before the user signs in.

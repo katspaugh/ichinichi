@@ -47,7 +47,7 @@ export class Navigation extends Context.Service<
           today: yield* SubscriptionRef.get(day),
           // The oldest versions wrote "month".
           lastView: ["day", "month"].includes(readSetting(VIEW) ?? "") ? "day" : "year",
-          // Someone who had an account of the current app needs no introduction.
+          // Someone who had an account of the old app needs no introduction.
           introSeen: readSetting(INTRO) !== null || readSetting(HAS_SIGNED_IN) !== null,
         }),
         {

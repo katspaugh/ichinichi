@@ -8,8 +8,12 @@ type DialogsState = number;
 type DialogsEvent = { readonly _tag: "Opened" | "Closed" | "Gone" };
 type DialogsCommand = { readonly _tag: "Wait" };
 
-/** A dialog with several steps closes one card and opens the next. That is not its end. */
-const machine: Machine<DialogsState, DialogsEvent, DialogsCommand> = {
+/**
+ * Where one dialog leads to the next, such as from the settings to a page, there is a moment
+ * without any. Waiting keeps the offer from flashing up in it. If the next one takes longer to
+ * come, the offer still gives way to it.
+ */
+export const machine: Machine<DialogsState, DialogsEvent, DialogsCommand> = {
   initial: [0],
   transition: (amount, event) => {
     switch (event._tag) {
