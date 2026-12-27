@@ -1,0 +1,245 @@
+/* The same eight colours as section headers and the dots of the calendar. */
+.hue {
+  --node: 40% 45%;
+  --ink: 40% 45%;
+  --fill: 50% 95%;
+  --line: 45% 65%;
+}
+
+.hue[data-hue-slot="0"] { --hue: 0; }
+.hue[data-hue-slot="1"] { --hue: 45; }
+.hue[data-hue-slot="2"] { --hue: 90; }
+.hue[data-hue-slot="3"] { --hue: 135; }
+.hue[data-hue-slot="4"] { --hue: 180; }
+.hue[data-hue-slot="5"] { --hue: 225; }
+.hue[data-hue-slot="6"] { --hue: 270; }
+.hue[data-hue-slot="7"] { --hue: 315; }
+
+:root[data-theme="dark"] .hue {
+  --node: 50% 65%;
+  --ink: 50% 75%;
+  --fill: 30% 20%;
+  --line: 40% 45%;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .hue {
+    --node: 50% 65%;
+    --ink: 50% 75%;
+    --fill: 30% 20%;
+    --line: 40% 45%;
+  }
+}
+
+/* Under the box for a new entry */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: var(--spacing-sm);
+  border-top: 1px dashed var(--color-border);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: inherit;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.4;
+  padding: 3px 10px 3px 8px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  background: transparent;
+  border: 1.5px solid hsl(var(--hue) var(--line));
+  color: hsl(var(--hue) var(--ink));
+  transition:
+    background-color var(--transition-fast),
+    transform 120ms ease;
+}
+
+.chip:hover {
+  transform: translateY(-1px);
+}
+
+.chip:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+
+.chipDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid hsl(var(--hue) var(--node));
+}
+
+.chip[data-done] {
+  background: hsl(var(--hue) var(--fill));
+  border-color: transparent;
+}
+
+.chip[data-done] .chipDot {
+  background: hsl(var(--hue) var(--node));
+  border-color: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chip {
+    transition: none;
+  }
+}
+
+/* Beside the date */
+.streaks {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-sm);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+  margin-top: 2px;
+}
+
+.streak {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.streak b {
+  font-weight: var(--font-weight-semibold);
+  color: color-mix(in srgb, var(--color-text) 75%, var(--color-text-muted));
+}
+
+.streakDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: hsl(var(--hue) var(--node));
+}
+
+/* In the settings: one row for each section type */
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sectionLabel {
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+  font-weight: 600;
+  margin: 0;
+}
+
+.help {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+
+.problem {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.problem .help {
+  flex-basis: 100%;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.type {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.type:hover .name {
+  text-decoration: underline;
+}
+
+.type:focus-visible {
+  outline: 2px solid var(--color-border);
+  outline-offset: 3px;
+}
+
+.swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background-color: hsl(var(--hue) var(--node));
+}
+
+.name {
+  font-family: var(--font-family-mono);
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.count {
+  font-size: 12px;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.switch {
+  flex-shrink: 0;
+  width: 36px;
+  height: 20px;
+  border-radius: 999px;
+  border: none;
+  background-color: var(--color-control);
+  position: relative;
+  cursor: pointer;
+  transition: background-color var(--transition-fast);
+}
+
+.switch[aria-checked="true"] {
+  background-color: var(--color-primary);
+}
+
+.switch:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.switchThumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background-color: var(--color-surface);
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  transition: transform var(--transition-fast);
+}
+
+.switch[aria-checked="true"] .switchThumb {
+  transform: translateX(16px);
+}

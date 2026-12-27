@@ -40,7 +40,7 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
       snap while scrolling.
 - [x] Clearing a note removes its dot. *(Broken today: `tests/note-editing.spec.ts`
       expects this to fail.)*
-- [ ] Coloured dots for pinned habits. [Task 7, the place for them is there]
+- [x] Coloured dots for pinned habits, three at most, in the order they were pinned.
 - [ ] Calendar drawn into the HTML at build time, before scripts load. [Task 9]
 
 ## Addresses and navigation
@@ -182,8 +182,7 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
       seconds, then less often, and as soon as the page is seen or online again.
 - [x] **Differs:** a refused location is said in the settings. Today nothing happens.
 - [x] **Differs:** switched off, nothing is asked for, and the location button is disabled.
-- [ ] Pinned habits, streaks and habit chips. [Task 7]
-- [ ] Search (Cmd/Ctrl+K), tags and on-device auto tags. [Task 7]
+- [ ] On-device activity tags. [Task 7]
 - [x] Export as Markdown, one file for each note, with the same names and text as today.
 - [ ] **Differs:** the archive has the images, and notes show them. Today a comment with an
       internal number takes their place. [Built, and tested with the markup that
@@ -197,6 +196,41 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
 - [x] **Differs:** a version that arrives after Later is announced again.
 - [ ] Sharing pictures to the installed app. [After images, Task 4b]
 - [ ] Debug mode and the key inspector. [Not planned]
+
+## Search
+
+- [x] Cmd/Ctrl+K and the button in the header open it. Escape or a click beside it
+      closes it, and the focus goes back to where it was. Until then Tab stays inside.
+- [x] Finds text without regard to capitals, the newest day first, with the text around
+      the match. A search for a section type lists its days, and can be narrowed.
+- [x] Arrow keys and Enter, or a click, open a day.
+- [x] **Differs:** the first search reads all notes, which takes about a second for 3000
+      of them, and says so. They stay in memory only. After that a search starts with
+      each letter, not 300 ms later, and needs no progress bar.
+- [x] **Differs:** results follow changes while the search is open. If a changed note
+      cannot be read, a message says that something may be missing, with "Try again".
+- [x] **Differs:** a word of which a part is bold or a link is found as one word.
+- [x] **Differs:** the count is that of all matches. The first 50 are drawn, and more
+      while scrolling.
+- [x] **Differs:** 20 characters are shown before the match, not 50. On a phone the match
+      was cut off.
+
+## Habits
+
+- [x] The settings list the section types of all notes with their number of days. A
+      click searches for that type.
+- [x] **Differs:** a switch beside each type pins it as a habit. The current app lost
+      its switches, so nothing can be pinned there any more. A list pinned earlier is
+      taken over. It stays where it is, readable, because the current app uses it.
+- [x] **Differs:** the list of pinned habits is stored encrypted. If it cannot be read or
+      stored, the settings say so, with "Try again". A list that cannot be read is kept
+      until the user starts a new one.
+- [x] Beside today's date: for how many days in a row each habit was done. A streak
+      lasts until the day is over.
+- [x] **Differs:** the streaks come before the weather, not after it. One list sets the
+      order of the settings and of the header.
+- [x] Chips under the box for a new entry start a section there. The chip of a habit
+      that was done today is filled.
 
 ## Account and sync
 
