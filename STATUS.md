@@ -64,6 +64,9 @@ two devices. Use the dev server: the security policy of the built app only allow
   Supabase: live edits, edits made offline on both, and deleting.
 - Search over all notes and by section type (Cmd/Ctrl+K), and pinned habits with streaks
   and dots in the calendar. The list of habits is stored encrypted.
+- Activity tags: a model on the device finds activities in notes, and they count as
+  section types. Off until you agree in the settings; then about 90 MB are downloaded from
+  Hugging Face. No text leaves the device.
 - Copying the notes of the current app that are stored in the same browser: settings,
   "Copy notes from the old app". It only reads the old data, can be repeated without
   adding anything twice, and lists what it could not read.
@@ -74,7 +77,6 @@ two devices. Use the dev server: the security policy of the built app only allow
 
 | Part | State |
 |---|---|
-| Activity tags | reviewed, findings are being fixed |
 | Images in the editor | reviewed, findings are being fixed |
 | Restore, preview in the introduction, phone gestures | reviewed, findings are being fixed |
 | Images from another device | after images in the editor |
@@ -101,6 +103,10 @@ Privacy:
   old one, because the current app still uses it. Delete it when that app is retired.
 - Signing out keeps the notes and their key in the browser, so it does not protect them
   from somebody who uses the same browser profile.
+
+- The consent to activity tags is shared with the current app: if you agreed there, they
+  are on here as well at the same web address. Switching them off keeps the encrypted
+  results on the device.
 
 Elsewhere:
 
