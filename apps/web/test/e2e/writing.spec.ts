@@ -238,15 +238,15 @@ test("a save that fails after the day was left is shown on every screen", async 
   await page.getByRole("button", { name: "Go to year view" }).click();
   const message = page.getByRole("alert");
   await expect(message).toContainText("Friday, December 25, 2026 is not saved");
+  const refused = () => page.evaluate(() => window.harness.refused());
+  const before = await refused();
   await message.getByRole("button", { name: "Show" }).click();
   await expect(page.getByRole("textbox", { name: "Note" })).toHaveText("precious");
+  // Opening the day tries again by itself. Only the button may find the space.
+  await expect.poll(refused).toBeGreaterThan(before);
   await page.evaluate(() => window.harness.setFull(false));
-  // Opening the day tries again too, and may find the space before the click does.
-  const again = page.getByRole("button", { name: "Try again" });
-  await expect(async () => {
-    if (await again.isVisible()) await again.click({ timeout: 1_000 });
-    await expect(page.getByRole("alert")).toHaveCount(0, { timeout: 1_000 });
-  }).toPass();
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
   await stored(page, YESTERDAY, "precious");
 });
 
@@ -266,6 +266,60 @@ test("a mark that was switched off stays off when another begins", async ({ page
   await type("^u", "under", "^u", "^Shift+x", "struck", "^Shift+x", " none");
   const more = "<u>under</u><strike>struck</strike> none</div>";
   await stored(page, YESTERDAY, line.replace("</div>", more));
+});
+
+test("a mark that was switched off does not come back elsewhere", async ({ page }) => {
+  await open(page, `/?date=${YESTERDAY}`);
+  await page.getByRole("textbox", { name: "Note" }).click();
+  const press = async (...keys: string[]) => {
+    for (const key of keys) await page.keyboard.press(key);
+  };
+  await press("ControlOrMeta+b");
+  await page.keyboard.type("bold");
+  await press("ControlOrMeta+b");
+  await page.keyboard.type(" plain");
+  // The keys are forgotten when the caret moves on, here into the bold text.
+  await press("ControlOrMeta+b", "ControlOrMeta+i", "Home", "ArrowRight", "ArrowRight");
+  await page.keyboard.type("<&");
+  await stored(page, YESTERDAY, "<b>bo&lt;&amp;ld</b> plain");
+  // In the middle of a mark.
+  await press("ControlOrMeta+b", "ControlOrMeta+i");
+  await page.keyboard.type("<&");
+  await stored(page, YESTERDAY, "<b>bo&lt;&amp;</b><i>&lt;&amp;</i><b>ld</b> plain");
+});
+
+test("undoing text with one mark after another shows no mark that was off", async ({ page }) => {
+  await open(page, `/?date=${YESTERDAY}`);
+  const text = page.getByRole("textbox", { name: "Note" });
+  await text.click();
+  for (const step of ["a ", "^b", "bold", "^b", "^i", "slanted"]) {
+    if (step.startsWith("^")) await page.keyboard.press(`ControlOrMeta+${step.slice(1)}`);
+    else await page.keyboard.type(step);
+  }
+  await expect(text.locator("i")).toHaveText("slanted");
+  for (let undone = 0; undone < 5; undone++) {
+    await expect(text.locator("b i, i b")).toHaveCount(0);
+    await page.keyboard.press("ControlOrMeta+z");
+  }
+  await expect(text.locator("b, i")).toHaveCount(0);
+});
+
+test("a line break looks the same, whichever browser wrote it", async ({ page }) => {
+  await open(page, `/?date=${TODAY}`);
+  await page.evaluate(
+    (day) =>
+      window.harness.write(day, {
+        blocks: ["<div>one line</div><div>one<br>two</div><div>one\ntwo</div>"],
+      }),
+    YESTERDAY,
+  );
+  await open(page, `/?date=${YESTERDAY}`);
+  const lines = page.getByRole("textbox", { name: "Note" }).locator("div", { hasText: "one" });
+  await expect(lines).toHaveCount(3);
+  const [single, ...double] = await lines.evaluateAll((all) =>
+    all.map((line) => line.getBoundingClientRect().height),
+  );
+  expect(double).toEqual([2 * single, 2 * single]);
 });
 
 test("keys: n goes to the box, Shift+Enter breaks a line, Escape leaves an entry", async ({
@@ -288,7 +342,7 @@ test("keys: n goes to the box, Shift+Enter breaks a line, Escape leaves an entry
   await page.keyboard.press("ControlOrMeta+i");
   await page.keyboard.press("ControlOrMeta+u");
   await page.keyboard.type("lined");
-  // Both look the same, and every browser shows what another has written.
+  // Both look the same, see above.
   const lineBreak = browserName === "firefox" ? "<br>" : "\n";
   await stored(
     page,
@@ -339,12 +393,15 @@ test("pasted HTML is cleaned", async ({ page, browserName }) => {
   if (browserName === "webkit") {
     // Its clipboard is always empty for a page in Playwright, so nothing is really copied.
     await text.click();
-    await text.evaluate((element, copied) => {
+    const isLeftToBrowser = await text.evaluate((element, copied) => {
       const clipboardData = new DataTransfer();
       clipboardData.setData("text/html", copied);
       const paste = new Event("paste", { bubbles: true, cancelable: true });
-      element.dispatchEvent(Object.defineProperty(paste, "clipboardData", { value: clipboardData }));
+      Object.defineProperty(paste, "clipboardData", { value: clipboardData });
+      return element.dispatchEvent(paste);
     }, html);
+    // It would insert the HTML as it is.
+    expect(isLeftToBrowser).toBe(false);
   } else {
     await page.evaluate((copied) => {
       const other = document.createElement("iframe");

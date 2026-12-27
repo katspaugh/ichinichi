@@ -16,48 +16,40 @@ export function format(event: KeyboardEvent) {
   if (!mark) return;
   event.preventDefault();
   mark();
-  isPressed = getSelection()?.isCollapsed ?? false;
 }
 
 /** The browser's commands, and the elements that show their marks. */
 const marks = [
-  ["bold", "b, strong"],
-  ["italic", "i, em"],
-  ["underline", "u"],
-  ["strikeThrough", "s, strike, del"],
+  ["bold", "b, strong", "b"],
+  ["italic", "i, em", "i"],
+  ["underline", "u", "u"],
+  ["strikeThrough", "s, strike, del", "strike"],
 ] as const;
-/** Whether the keys for a mark were pressed and nothing was typed since. */
-let isPressed = false;
-let unwanted: ReadonlyArray<(typeof marks)[number]> = [];
-
-/** Before an input: remembers which marks the browser says the next text will not have. */
-export function expectMarks(inputType: string) {
-  const isText = inputType === "insertText" || inputType === "insertCompositionText";
-  if (isText && isPressed) {
-    unwanted = marks.filter(([command]) => !document.queryCommandState(command));
-  } else if (inputType !== "insertCompositionText") {
-    // An input method replaces its text several times until it is done.
-    unwanted = [];
-  }
-  isPressed = false;
-}
 
 /**
- * Takes such marks off the text that was typed. In Firefox, one that was switched off
- * comes back if another is switched on before anything is typed.
+ * Before text is typed. At the end of a mark that was switched off, Firefox would write
+ * it inside that mark if another one is on. As HTML it gets the right marks, and undoing
+ * it never shows the wrong ones.
  */
-export function removeUnwantedMarks(typed: string | null) {
-  const candidates = unwanted;
-  unwanted = [];
+export function typeMarked(event: InputEvent) {
+  const { data, inputType } = event;
+  if (inputType !== "insertText" || !data || !navigator.userAgent.includes("Firefox/")) return;
   const selection = getSelection();
-  if (!typed || !selection?.isCollapsed) return;
-  const { focusNode, focusOffset } = selection;
-  if (!(focusNode instanceof Text) || focusOffset < typed.length) return;
-  const wrong = candidates.filter(([, elements]) => focusNode.parentElement?.closest(elements));
-  if (wrong.length === 0) return;
-  selection.setBaseAndExtent(focusNode, focusOffset - typed.length, focusNode, focusOffset);
-  for (const [command] of wrong) document.execCommand(command);
-  selection.collapseToEnd();
+  const node = selection?.focusNode;
+  if (!node || !selection.isCollapsed) return;
+  const around = node instanceof Element ? node : node.parentElement;
+  const isOn = ([command]: (typeof marks)[number]) => document.queryCommandState(command);
+  const on = marks.filter(isOn);
+  const isInsideOther = marks.some((mark) => !isOn(mark) && around?.closest(mark[1]));
+  if (on.length === 0 || !isInsideOther) return;
+  event.preventDefault();
+  const box = document.createElement("div");
+  let inner: Element = box;
+  for (const [, , name] of on) {
+    inner = inner.appendChild(document.createElement(name));
+  }
+  inner.textContent = data;
+  document.execCommand("insertHTML", false, box.innerHTML);
 }
 
 const LINES = "div, p, h1, h2, h3, h4, h5, h6, blockquote";
