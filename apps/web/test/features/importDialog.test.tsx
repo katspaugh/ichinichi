@@ -189,7 +189,19 @@ it("lets the user choose whose notes to copy when several people used this brows
   ).toBeTruthy();
 });
 
-it("does not ask whose notes they are when there is one journal", async () => {
+it("names the only account in this browser, so that nobody copies another person's notes unknowingly", async () => {
+  await installOldNotes([note("01-03-2026", "<p>whose?</p>")], "aaaaaaaa-1");
+  await run([importNotes(null)]);
+  const choice = screen.getByRole<HTMLInputElement>("checkbox", { name: /^Old account aaaaaaaa/ });
+  expect(choice.checked).toBe(true);
+  fireEvent.click(choice);
+  await waitFor(() => expect(copy().disabled).toBe(true));
+  // It can be ticked again.
+  fireEvent.click(screen.getByRole("checkbox"));
+  await waitFor(() => expect(copy().disabled).toBe(false));
+});
+
+it("does not ask whose notes they are when all were written without an account", async () => {
   await installOldNotes([note("01-03-2026", "<p>mine</p>")]);
   await run([importNotes(null)]);
   expect(screen.queryByRole("checkbox")).toBeNull();

@@ -10,6 +10,7 @@ import {
   chosenJournals,
   choicesOf,
   found,
+  WITHOUT_ACCOUNT,
   type Choosing,
   type ImportEvent,
   type ImportState,
@@ -21,6 +22,7 @@ type Send = (event: ImportEvent) => void;
 
 const problems: Record<NonNullable<Choosing["problem"]>, string> = {
   WrongLocalPassword: "This password does not open the notes on this device.",
+  DeviceNotRead: "The notes on this device could not be read just now. Try again.",
   WrongSignIn: "The email or the password is wrong.",
   Offline: "The old server does not answer. Check your connection and try again.",
   Unauthorized: "The old server refused this account.",
@@ -82,7 +84,7 @@ function Choices({
   readonly hasCloud: boolean;
   readonly send: Send;
 }) {
-  const { device, cloud, busy, problem } = state;
+  const { device, cloud, account, busy, problem } = state;
   const choices = choicesOf(state);
   const isEmpty = choices.length === 0;
   const amounts = found(choices.flatMap(({ copies }) => copies));
@@ -116,12 +118,13 @@ function Choices({
           Notes are copied into this app. The old ones stay as they are.
         </p>
       )}
-      {choices.length > 1 && (
+      {/* One journal is enough to ask, if it may be somebody else's. */}
+      {choices.some(({ id }) => id !== account && id !== WITHOUT_ACCOUNT) && (
         <fieldset className={styles.form}>
           <legend className={styles.formTitle}>Whose notes?</legend>
           <p className={styles.formText}>
-            The old app kept more than one journal in this browser. Copy only your own: they all go
-            into the journal that is open now.
+            An account was used in this browser. Copy only your own notes: they all go into the
+            journal that is open now.
           </p>
           {choices.map((choice) => (
             <label key={choice.id} className={styles.choice}>

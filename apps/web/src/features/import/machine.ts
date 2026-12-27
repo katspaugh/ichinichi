@@ -21,11 +21,14 @@ export interface Choosing {
   /** Null if the browser does not show the old app's data. */
   readonly device: OldDevice | null;
   readonly cloud: OldJournal | null;
+  /** The id of the account that the user signed in to, also while `cloud` is to be read again. */
+  readonly account: string | null;
   /** Whether to copy a journal, by its id, where the user changed what is suggested. */
   readonly picked: Readonly<Record<string, boolean>>;
   readonly busy: "Unlocking" | "SigningIn" | null;
   readonly problem:
     | "WrongLocalPassword"
+    | "DeviceNotRead"
     | WrongSignIn["_tag"]
     | RemoteError["_tag"]
     | "Crashed"
@@ -130,7 +133,12 @@ export const WITHOUT_ACCOUNT = "local";
  * Every journal with something in it. If there are several accounts, other people may
  * have used this browser, and their notes must not end up in this journal unasked.
  */
-export function choicesOf({ device, cloud, picked }: Choosing): ReadonlyArray<JournalChoice> {
+export function choicesOf({
+  device,
+  cloud,
+  account,
+  picked,
+}: Choosing): ReadonlyArray<JournalChoice> {
   const journals = [...(device?.journals ?? []), ...(cloud ? [cloud] : [])];
   const present = [...new Set(journals.map(({ id }) => id))].flatMap((id) => {
     const copies = journals.filter((journal) => journal.id === id);
@@ -140,10 +148,10 @@ export function choicesOf({ device, cloud, picked }: Choosing): ReadonlyArray<Jo
       : [];
   });
   const accounts = new Set(present.map(({ id }) => id));
-  if (cloud) accounts.add(cloud.id);
+  if (account !== null) accounts.add(account);
   accounts.delete(WITHOUT_ACCOUNT);
   return present.map((journal) => {
-    const isSignedIn = journal.id === cloud?.id;
+    const isSignedIn = journal.id === account;
     const isTheirs = journal.id === WITHOUT_ACCOUNT || isSignedIn || accounts.size === 1;
     return { ...journal, isSignedIn, isChosen: picked[journal.id] ?? isTheirs };
   });
@@ -156,16 +164,19 @@ export const chosenJournals = (state: Choosing): ReadonlyArray<OldJournal> =>
 function choose(state: Choosing, event: ImportEvent): readonly [ImportState, ImportCommand[]?] {
   switch (event._tag) {
     case "DeviceRead": {
-      const device = event.device ?? state.device;
-      if (device?.isLocked) return [{ ...state, busy: null, problem: "WrongLocalPassword" }];
+      const { device } = event;
+      if (!device) return [{ ...state, busy: null, problem: "DeviceNotRead" }];
+      if (device.isLocked) return [{ ...state, busy: null, problem: "WrongLocalPassword" }];
       // The keys that are open now may open these too, so they have to be read again.
       const isLocked = state.cloud?.unreadNotes.some(({ reason }) => reason === "NoKey");
       return [
         { ...state, device, cloud: isLocked ? null : state.cloud, busy: null, problem: null },
       ];
     }
-    case "SignedIn":
-      return [{ ...state, cloud: event.cloud, busy: null, problem: null }];
+    case "SignedIn": {
+      const { cloud } = event;
+      return [{ ...state, cloud, account: cloud.id, busy: null, problem: null }];
+    }
     case "SignInFailed":
       return [{ ...state, busy: null, problem: event.error._tag }];
     case "StepCrashed":
@@ -219,6 +230,7 @@ export const machine: Machine<ImportState, ImportEvent, ImportCommand> = {
             _tag: "Choosing",
             device: event._tag === "DeviceRead" ? event.device : null,
             cloud: null,
+            account: null,
             picked: {},
             busy: null,
             problem: event._tag === "StepCrashed" ? "Crashed" : null,

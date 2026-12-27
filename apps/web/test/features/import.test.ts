@@ -119,6 +119,15 @@ describe("the import", () => {
     ).toMatchObject({ busy: null, problem: null, device: { isLocked: false } });
   });
 
+  it("does not call the password wrong when the device could not be read", () => {
+    const state = after(
+      ...opened(device(true)),
+      { _tag: "UnlockAsked", password },
+      { _tag: "DeviceRead", device: null },
+    )[0];
+    expect(state).toMatchObject({ busy: null, problem: "DeviceNotRead", device: device(true) });
+  });
+
   it("asks to sign in again if the unlocked keys may open more of the account", () => {
     const unlocked = (cloud: OldJournal) =>
       after(
@@ -191,6 +200,7 @@ describe("what was found", () => {
     _tag: "Choosing",
     device: device(false, journals),
     cloud,
+    account: cloud?.id ?? null,
     busy: null,
     problem: null,
     picked: {},
@@ -242,6 +252,31 @@ describe("what was found", () => {
     ] satisfies ImportEvent[];
     const after = signedIn.reduce((now, event) => machine.transition(now, event)[0], state);
     expect(copied(after)).toEqual(["a", "b", "b"]);
+  });
+
+  it("does not take somebody's notes for the user's when the account is to be read again", () => {
+    const cloud = journal({ id: "b" }); // Has a note that no key opens yet.
+    const state = {
+      ...choosing([written("a")], cloud),
+      device: device(true, [written("a")]),
+    };
+    const unlocked = [
+      { _tag: "UnlockAsked", password },
+      { _tag: "DeviceRead", device: device(false, [written("a")]) },
+    ] satisfies ImportEvent[];
+    const after = unlocked.reduce<ImportState>(
+      (now, event) => machine.transition(now, event)[0],
+      state,
+    );
+    expect(after).toMatchObject({ cloud: null, account: "b" });
+    expect(copied(after)).toEqual([]);
+    expect(copied(toggle(after, "a"))).toEqual(["a"]);
+  });
+
+  it("lets the user pick another account's notes when their own account is empty", () => {
+    const state = choosing([written("a")], journal({ id: "b", unreadNotes: [] }));
+    expect(copied(state)).toEqual([]);
+    expect(copied(toggle(state, "a"))).toEqual(["a"]);
   });
 
   it("counts every day and image once, however many copies there are", () => {

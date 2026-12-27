@@ -11,6 +11,7 @@ export const importNotes = (server: OldServer | null): Feature => ({
   Overlay: ImportDialog,
 });
 
+/** The security policy in `public/_headers` lets the page reach any `*.supabase.co`. */
 const { VITE_OLD_SUPABASE_URL: url, VITE_OLD_SUPABASE_PUB_KEY: publicKey } = import.meta.env;
 
 export const oldServer: OldServer | null = url && publicKey ? { url, publicKey } : null;
