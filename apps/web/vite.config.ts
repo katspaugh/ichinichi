@@ -44,9 +44,15 @@ const headers = Object.fromEntries(
     .map((line) => [line.slice(0, line.indexOf(": ")).trim(), line.slice(line.indexOf(": ") + 2)]),
 );
 
-/** Only needed where a password is chosen, which needs a connection anyway. */
+/**
+ * What the offline copy leaves out. The check of a new password needs a connection anyway,
+ * and the activity model is downloaded only once a user wants it.
+ */
 const isOnlineOnly = (moduleIds: ReadonlyArray<string>) =>
-  moduleIds.some((id) => id.includes("@zxcvbn-ts/"));
+  moduleIds.some((id) => /@zxcvbn-ts\/|@huggingface\/|\/onnxruntime-/.test(id));
+
+const scriptName = ({ moduleIds }: { readonly moduleIds: ReadonlyArray<string> }) =>
+  isOnlineOnly(moduleIds) ? "assets/online-[name]-[hash].js" : "assets/[name]-[hash].js";
 
 /** Shown in the settings. */
 const commit = (() => {
@@ -81,22 +87,25 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        chunkFileNames: ({ moduleIds }) =>
-          isOnlineOnly(moduleIds) ? "assets/online-[hash].js" : "assets/[name]-[hash].js",
+        chunkFileNames: scriptName,
       },
     },
   },
-  // The only worker has the activity model, which is downloaded once a user wants it.
   worker: {
     format: "es",
     rollupOptions: {
       output: {
-        entryFileNames: "assets/online-[name]-[hash].js",
-        chunkFileNames: "assets/online-[hash].js",
+        entryFileNames: scriptName,
+        chunkFileNames: scriptName,
+        // The runtime of the activity model.
+        assetFileNames: ({ names }) =>
+          names.some((name) => name.startsWith("ort-"))
+            ? "assets/online-[name]-[hash][extname]"
+            : "assets/[name]-[hash][extname]",
       },
     },
   },
-  // Only the worker needs it, so the dev server would find it late and reload every page.
+  // Only a worker needs it, so the dev server would find it late and reload every page.
   optimizeDeps: { include: ["@huggingface/transformers"] },
   server: { host: "127.0.0.1", port: 5174, strictPort: true },
   preview: { host: "127.0.0.1", port: 5175, strictPort: true, headers },
