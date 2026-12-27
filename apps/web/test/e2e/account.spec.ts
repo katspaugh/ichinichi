@@ -1,4 +1,4 @@
-import type { BrowserContext, Page } from "@playwright/test";
+import type { BrowserContext, Locator, Page } from "@playwright/test";
 import { BUILT, composer, entries, expect, stayLocal, test as base, TODAY, YESTERDAY } from "./app";
 import { Cloud } from "./cloud";
 import { installOldApp, openImport, unlock } from "./oldApp";
@@ -257,6 +257,60 @@ test("signing out puts the notes aside, and signing in brings them back", async 
   await signIn(page);
   await synced(page);
   await expect(entries(page)).toHaveText("Put aside and only here");
+});
+
+test("a deleted note can be restored on any device of the account, and only there", async ({
+  page,
+  cloud,
+  device,
+}) => {
+  test.slow();
+  const text = "Worth restoring";
+  const restore = (on: Page) => button(on, "Restore");
+  /** Waits until the server has a newer version of the only note. */
+  const uploaded = async (act: () => Promise<void>) => {
+    const version = () => [...cloud.records.values()].map(({ change }) => change);
+    const before = version();
+    expect(before).toHaveLength(1);
+    await act();
+    await expect.poll(version, { timeout: 20_000 }).not.toEqual(before);
+  };
+  const clear = async (box: Locator) => {
+    await box.press("ControlOrMeta+a");
+    await box.press("Backspace");
+  };
+  await page.goto(`${BUILT}/#date=${TODAY}`);
+  await write(page, cloud, text);
+  await signUp(page, cloud);
+  await uploaded(() => clear(composer(page)));
+  await expect(restore(page)).toBeVisible();
+
+  const second = await device();
+  await second.goto(`${BUILT}/#date=${TODAY}`);
+  await expect(restore(second)).toHaveCount(0);
+  await signIn(second);
+  await uploaded(() => restore(second).click({ timeout: 20_000 }));
+  await expect(entries(second)).toHaveText(text);
+  await expect(restore(second)).toHaveCount(0);
+
+  // Here it can only come from the server.
+  await page.reload();
+  await expect(entries(page)).toHaveText(text, { timeout: 20_000 });
+  await expect(restore(page)).toHaveCount(0);
+
+  // Whoever uses the browser next must not be offered it.
+  await uploaded(() => clear(entries(page)));
+  await expect(restore(page)).toBeVisible();
+  await synced(page);
+  await button(page, "Open settings").click();
+  await button(page, "Sign out").click();
+  const dialog = page.getByRole("dialog", { name: "Account" });
+  await dialog.getByRole("button", { name: "Sign out" }).click();
+  await expect(indicator(page, "Sign in")).toBeVisible();
+  await expect(composer(page)).toBeVisible();
+  await expect(restore(page)).toHaveCount(0);
+  await signIn(page);
+  await expect(restore(page)).toBeVisible({ timeout: 20_000 });
 });
 
 test("a reset link asks for a new password, then for the recovery key", async ({ page, cloud, device }) => {
