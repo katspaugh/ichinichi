@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
+import { VitePWA } from "vite-plugin-pwa";
 
 /**
  * The dev server starts from the test harness: the real app, with handles for the
@@ -14,9 +16,62 @@ const harness: Plugin = {
   },
 };
 
+/**
+ * WebKit drops a style sheet that a service worker serves if the link asks for CORS.
+ * It comes from the same origin, so it does not need to.
+ */
+const plainStyleLinks: Plugin = {
+  name: "ichinichi-plain-style-links",
+  apply: "build",
+  transformIndexHtml: {
+    order: "post",
+    handler: (html) => html.replaceAll('<link rel="stylesheet" crossorigin', '<link rel="stylesheet"'),
+  },
+};
+
+/**
+ * The headers that the host sends for every page, so that the built app is tested with
+ * them. Without the switch to https, which WebKit also makes on this computer.
+ */
+const headers = Object.fromEntries(
+  readFileSync(new URL("public/_headers", import.meta.url), "utf8")
+    .replace("; upgrade-insecure-requests", "")
+    .split(/^\/\*\n/m)[1]
+    .split(/\n(?!\s)/)[0]
+    .split("\n")
+    .filter((line) => line.includes(": "))
+    .map((line) => [line.slice(0, line.indexOf(": ")).trim(), line.slice(line.indexOf(": ") + 2)]),
+);
+
+/** Only needed where a password is chosen, which needs a connection anyway. */
+const isOnlineOnly = (moduleIds: ReadonlyArray<string>) =>
+  moduleIds.some((id) => id.includes("@zxcvbn-ts/"));
+
 export default defineConfig({
   root: import.meta.dirname,
-  plugins: [react(), harness],
+  plugins: [
+    react(),
+    harness,
+    plainStyleLinks,
+    VitePWA({
+      registerType: "prompt",
+      injectRegister: null,
+      manifest: false,
+      workbox: {
+        globPatterns: ["**/*.{js,css,html,ico,png,svg,webmanifest}"],
+        globIgnores: ["assets/online-*"],
+        navigateFallback: "index.html",
+      },
+    }),
+  ],
+  build: {
+    rollupOptions: {
+      output: {
+        chunkFileNames: ({ moduleIds }) =>
+          isOnlineOnly(moduleIds) ? "assets/online-[hash].js" : "assets/[name]-[hash].js",
+      },
+    },
+  },
   server: { host: "127.0.0.1", port: 5174, strictPort: true },
-  preview: { host: "127.0.0.1", port: 5175, strictPort: true },
+  preview: { host: "127.0.0.1", port: 5175, strictPort: true, headers },
 });

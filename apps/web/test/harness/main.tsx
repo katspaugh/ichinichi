@@ -6,6 +6,7 @@ import { Effect, Layer, ManagedRuntime, Stream } from "effect";
 import { features } from "../../src/app/features";
 import { start } from "../../src/app/start";
 import { openStorage } from "../../src/app/storage";
+import type { AddToNewEntry, Feature } from "../../src/ui/feature";
 
 declare global {
   interface Window {
@@ -21,6 +22,8 @@ declare global {
       setDeaf: (isDeaf: boolean) => void;
       /** Lets every attempt to store something fail. */
       setFull: (isFull: boolean) => void;
+      /** What a feature under the box for a new entry gets. */
+      addToNewEntry: AddToNewEntry;
     };
   }
 }
@@ -43,8 +46,16 @@ const storage = Layer.effect(
   ),
 ).pipe(Layer.provideMerge(openStorage("dev")));
 
+let addToNewEntry: AddToNewEntry | null = null;
+const probe: Feature = {
+  name: "probe",
+  DayExtra: (props) => {
+    addToNewEntry = props.addToNewEntry;
+    return null;
+  },
+};
 const element = document.getElementById("root") as HTMLElement;
-const runtime = await start(element, storage, features);
+const runtime = await start(element, storage, [...features, probe]);
 
 /** A second device with the same keys. */
 const other = ManagedRuntime.make(
@@ -69,6 +80,7 @@ const sync = Effect.gen(function* () {
 const dayOf = (text: string) => parseDay(text) as Day;
 
 window.harness = {
+  addToNewEntry: (blocks) => addToNewEntry?.(blocks),
   setDeaf: (isDeaf) => void (trouble.isDeaf = isDeaf),
   setFull: (isFull) => void (trouble.isFull = isFull),
   read: (day) => runtime.runPromise(Effect.flatMap(Journal, (journal) => journal.read(dayOf(day)))),

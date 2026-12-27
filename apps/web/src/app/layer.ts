@@ -27,7 +27,8 @@ export function appLayer(features: ReadonlyArray<Feature>) {
   // Runs last, when everyone who listens to the journal has subscribed.
   const absorb = Layer.effectDiscard(Effect.flatMap(Journal, (journal) => journal.absorb));
   return absorb.pipe(
-    Layer.provideMerge(Layer.mergeAll(Calendar.layer, Editors.layer, Preferences.layer, ...extra)),
+    Layer.provideMerge(Layer.mergeAll(Calendar.layer, Preferences.layer, ...extra)),
+    Layer.provideMerge(Editors.layer),
     Layer.provideMerge(Layer.mergeAll(Navigation.layer, Notices.layer)),
     Layer.provideMerge(Layer.mergeAll(Today.layer, RemoteImages.layer)),
     Layer.provideMerge(journalLayer),
