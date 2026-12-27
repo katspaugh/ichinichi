@@ -101,7 +101,6 @@ export function connectPull(element: HTMLElement): Connection<(step: -1 | 1) => 
           style.top = "0px";
           break;
         case "Open":
-          element.scrollTo(0, 0);
           open(command.step);
       }
     }

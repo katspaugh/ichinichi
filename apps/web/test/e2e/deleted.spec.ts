@@ -33,6 +33,35 @@ test("a note that was cleared can be restored, also after a reload", async ({ pa
   expect(after?.weather).toEqual(sun);
 });
 
+for (const [name, day] of [
+  ["today", TODAY],
+  ["an older day", YESTERDAY],
+] as const) {
+  // Known failure: `rebased` in the editor's machine merges the empty line that is left on
+  // the screen with the restored text, so the note gets an empty line at its top.
+  test.fixme(`a note that was just cleared comes back exactly as it was: ${name}`, async ({
+    page,
+  }) => {
+    await open(page, `/?date=${day}`);
+    const blocks = [div("dear diary"), div("a long day")];
+    await page.evaluate(([on, text]) => window.harness.write(on, { blocks: text }), [
+      day,
+      blocks,
+    ] as const);
+    const text = day === TODAY ? entries(page) : note(page);
+    await expect(text).toHaveText("dear diarya long day");
+    await text.press("ControlOrMeta+a");
+    await text.press("Backspace");
+    await restore(page).click();
+    await expect(text).toHaveText("dear diarya long day");
+    await expect(restore(page)).toHaveCount(0);
+    const read = () => page.evaluate(async (on) => (await window.harness.read(on))?.blocks, day);
+    expect(await read()).toEqual(blocks);
+    // Nothing was in conflict, so nobody should be told of two versions.
+    await expect(page.getByText(/both/i)).toHaveCount(0);
+  });
+}
+
 test("a note that another device deleted can be restored", async ({ page }) => {
   await open(page, `/?date=${YESTERDAY}`);
   await note(page).pressSequentially("dear diary");
