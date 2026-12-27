@@ -1,3 +1,21 @@
+/* The dialog is as wide as what is in it, so a short text would leave a gap on phones. */
+@media (max-width: 500px) {
+  .step {
+    display: flex;
+    flex-direction: column;
+    width: calc(
+      100vw - 2 * var(--spacing-xl) - env(safe-area-inset-left) - env(safe-area-inset-right)
+    );
+  }
+}
+
+@media (min-width: 640px) {
+  .step {
+    width: 30rem;
+    max-width: 100%;
+  }
+}
+
 .title {
   margin-bottom: var(--spacing-sm);
   font-size: var(--font-size-xl);

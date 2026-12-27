@@ -524,7 +524,7 @@ export function AccountDialog() {
         onClose={() => send({ _tag: "Closed" })}
         fillsPhone
       >
-        {shown}
+        <div className={styles.step}>{shown}</div>
       </Dialog>
     )
   );

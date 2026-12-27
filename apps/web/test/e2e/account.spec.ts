@@ -133,6 +133,14 @@ test("signs up, syncs to a second device, and sends no secret, text or date", as
   // Change the password there as well.
   await button(second, "Open settings").click();
   await button(second, "Change password").click();
+  // Little text must not make it narrower than a phone.
+  const dialog = second.getByRole("dialog", { name: "Account" });
+  for (const width of [390, 540, 700]) {
+    await second.setViewportSize({ width, height: 760 });
+    if (width === 390) await expect.poll(async () => (await dialog.boundingBox())?.width).toBe(width);
+    await expect(button(second, "Save password")).toBeInViewport({ ratio: 1 });
+  }
+  await second.setViewportSize({ width: 1280, height: 720 });
   await second.getByLabel("Current password").fill(PASSWORD);
   await second.getByLabel("New password").fill(NEXT_PASSWORD);
   await second.getByLabel("Confirm password").fill(NEXT_PASSWORD);
