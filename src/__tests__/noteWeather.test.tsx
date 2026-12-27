@@ -91,7 +91,7 @@ describe("note weather", () => {
     await db.notes.insert({ date, content: "old", updatedAt: "2024-01-01T00:00:00.000Z", isDeleted: false, weather: sunny });
     const { result, unmount } = await openNote(date);
 
-    act(() => result.current.setContent("edited"));
+    act(() => result.current.setContent("edited", result.current.content));
     await waitFor(async () => expect((await stored(date))?.content).toBe("edited"), { timeout: 3000 });
 
     expect((await stored(date))?.weather).toEqual(sunny);
@@ -103,7 +103,7 @@ describe("note weather", () => {
     await db.notes.insert({ date, content: "old", updatedAt: "2024-01-01T00:00:00.000Z", isDeleted: false, weather: sunny });
     const { result, rerender, unmount } = await openNote(date);
 
-    act(() => result.current.setContent("edited"));
+    act(() => result.current.setContent("edited", result.current.content));
     rerender({ date: getTodayString() });
     await waitFor(async () => expect((await stored(date))?.content).toBe("edited"));
 
@@ -116,12 +116,12 @@ describe("note weather", () => {
     const { result, rerender, unmount } = await openNote(today);
 
     act(() => result.current.setWeather(sunny));
-    act(() => result.current.setContent("first entry"));
+    act(() => result.current.setContent("first entry", result.current.content));
     await waitFor(async () => expect((await stored(today))?.weather).toEqual(sunny), { timeout: 3000 });
 
     const date = yesterday();
     rerender({ date });
-    act(() => result.current.setContent("backfilled"));
+    act(() => result.current.setContent("backfilled", result.current.content));
     await waitFor(async () => expect((await stored(date))?.content).toBe("backfilled"), { timeout: 3000 });
     expect((await stored(date))?.weather ?? null).toBeNull();
     unmount();

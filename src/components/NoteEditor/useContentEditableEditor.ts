@@ -30,7 +30,8 @@ interface ContentEditableOptions {
   content: string;
   isEditable: boolean;
   placeholderText: string;
-  onChange: (content: string) => void;
+  /** `base` is the text the edit started from. */
+  onChange: (content: string, base: string) => void;
   onUserInput?: () => void;
   onImageDrop?: (file: File) => Promise<{
     id: string;
@@ -179,9 +180,10 @@ export function useContentEditableEditor({
     if (html === lastContentRef.current) {
       return;
     }
+    const base = lastContentRef.current;
     lastContentRef.current = html;
     isLocalEditRef.current = true;
-    onChangeRef.current(html);
+    onChangeRef.current(html, base);
   }, []);
 
   const updateTimestampLabels = useCallback((element?: HTMLElement) => {
@@ -246,8 +248,9 @@ export function useContentEditableEditor({
 
     // Content sync
     if (isLocalEditRef.current) {
+      // lastContentRef stays what the editor shows. `content` may also have text
+      // from another device that is not in the editor yet.
       isLocalEditRef.current = false;
-      lastContentRef.current = content || "";
       updateEmptyState();
     } else if (uploadInProgressRef.current > 0) {
       // Skip external content reset while images are uploading
@@ -355,10 +358,11 @@ export function useContentEditableEditor({
     if (html === lastContentRef.current) {
       return;
     }
+    const base = lastContentRef.current;
     lastContentRef.current = html;
     isLocalEditRef.current = true;
     updateTimestampLabels(el);
-    onChangeRef.current(html);
+    onChangeRef.current(html, base);
     onUserInputRef.current?.();
   }, [
     updateEmptyState,
@@ -629,9 +633,10 @@ export function useContentEditableEditor({
       }
 
       const html = serializeEditorContent(el);
+      const base = lastContentRef.current;
       lastContentRef.current = html;
       isLocalEditRef.current = true;
-      onChangeRef.current(html);
+      onChangeRef.current(html, base);
       onUserInputRef.current?.();
     };
 

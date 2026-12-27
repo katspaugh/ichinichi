@@ -24,6 +24,8 @@ const mine = {
   isDeleted: false,
 };
 
+const both = "<div>mine</div><div>note 1</div>";
+
 describe("a local note whose server version cannot be decrypted", () => {
   let db: AppDatabase;
   let userId: string;
@@ -56,26 +58,14 @@ describe("a local note whose server version cannot be decrypted", () => {
     expect(atob(rows[0].ciphertext)).toBe("note 1");
   });
 
-  it("is not overwritten when the key arrives later", async () => {
+  it("is merged and uploaded when the key arrives later", async () => {
     const rows = [noteRow(1, "other-device")];
     await db.notes.insert(mine);
     await syncOnce(rows, cryptoWith("known"));
 
-    expect(await syncOnce(rows, cryptoWith("known", "other-device"))).toBe("mine");
-    expect(createUnsentNotes(userId).has(mine.date)).toBe(true);
-  });
-
-  it("is not overwritten when it is edited after the key arrived", async () => {
-    const rows = [noteRow(1, "other-device")];
-    await db.notes.insert(mine);
-    await syncOnce(rows, cryptoWith("known"));
-    await syncOnce(rows, cryptoWith("known", "other-device"));
-    const note = await db.notes.findOne(mine.date).exec();
-    await note?.patch({ content: "mine, edited", updatedAt: "2024-04-04T00:00:00.000Z" });
-
-    expect(await syncOnce(rows, cryptoWith("known", "other-device"))).toBe("mine, edited");
-    expect(createUnsentNotes(userId).has(mine.date)).toBe(true);
-    expect(atob(rows[0].ciphertext)).toBe("note 1");
+    expect(await syncOnce(rows, cryptoWith("known", "other-device"))).toBe(both);
+    expect(createUnsentNotes(userId).has(mine.date)).toBe(false);
+    expect(atob(rows[0].ciphertext)).toBe(both);
   });
 
   it("is found again if an earlier version of the app called it synced", async () => {
@@ -98,7 +88,9 @@ describe("a local note whose server version cannot be decrypted", () => {
     const note = await db.notes.findOne(mine.date).exec();
     await note?.patch({ content: "mine, edited", updatedAt: "2024-04-04T00:00:00.000Z" });
 
-    expect(await syncOnce(rows, cryptoWith("known", "other-device"))).toBe("mine, edited");
+    expect(await syncOnce(rows, cryptoWith("known", "other-device"))).toBe(
+      "<div>mine, edited</div><div>note 1</div>",
+    );
   });
 
   it("is no longer marked once the server has that version", async () => {
@@ -139,7 +131,7 @@ describe("a local note whose server version cannot be decrypted", () => {
     localStorage.clear();
 
     await syncOnce(rows, cryptoWith("known"));
-    expect(await syncOnce(rows, cryptoWith("known", "other-device"))).toBe("mine");
+    expect(await syncOnce(rows, cryptoWith("known", "other-device"))).toBe(both);
   });
 
   it("does not affect other notes or other accounts", async () => {
@@ -154,7 +146,7 @@ describe("a local note whose server version cannot be decrypted", () => {
     expect(createUnsentNotes("someone-else").has(mine.date)).toBe(false);
   });
 
-  it("shows a sync error instead of Synced", async () => {
+  it("shows a sync error until the key arrives, then Synced", async () => {
     const [known, lost] = await Promise.all(
       [0, 1].map(() =>
         crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, ["encrypt", "decrypt"]),
@@ -175,7 +167,7 @@ describe("a local note whose server version cannot be decrypted", () => {
     const wrapper = ({ children }: { children: ReactNode }) => (
       <ServiceContext.Provider value={services}>{children}</ServiceContext.Provider>
     );
-    const keyring = new Map([["known", known]]);
+    let keyring = new Map([["known", known]]);
     const view = renderHook(
       () =>
         useNoteRepository({
@@ -194,6 +186,14 @@ describe("a local note whose server version cannot be decrypted", () => {
     await new Promise((resolve) => setTimeout(resolve, 500));
     await waitFor(() => expect(view.result.current.syncStatus).toBe(SyncStatus.Error));
     expect(view.result.current.syncError).toMatch(/only on this device/);
+
+    keyring = new Map([["known", known], ["lost", lost]]);
+    view.rerender();
+    view.result.current.triggerSync();
+    await waitFor(() => expect(createUnsentNotes(userId + "-hook").has(mine.date)).toBe(false));
+    await waitFor(() => expect(view.result.current.syncStatus).toBe(SyncStatus.Synced));
+    expect(view.result.current.syncError).toBeNull();
+    expect((await local.notes.findOne(mine.date).exec())?.content).toBe("<div>mine</div><div>theirs</div>");
     view.unmount();
     await local.close();
   });

@@ -493,6 +493,8 @@ export function createNotesPullHandler(
   /** updatedAt of every local note, by date. */
   getLocalNotes: () => Promise<Map<string, string>>,
   unsent: UnsentNotes,
+  /** Uploads the local note, which merges it with the server version. */
+  uploadAgain: (date: string) => Promise<void>,
 ) {
   const seen = new Set<string>();
   // Dates still to fetch. A key can arrive while replication is running, so
@@ -517,7 +519,8 @@ export function createNotesPullHandler(
         const doc = await pullMod(r as unknown as SupabaseNoteRow);
         skipped.delete(date);
         // RxDB would replace the local text, which exists nowhere else
-        if (!unsent.has(date)) documents.push({ ...doc, _deleted: doc.isDeleted });
+        if (unsent.has(date)) await uploadAgain(date);
+        else documents.push({ ...doc, _deleted: doc.isDeleted });
       } catch (err) {
         skipped.add(date);
         // An accepted upload would have given the server the local time
@@ -648,31 +651,33 @@ export function createNotesPushHandler(
 
   /**
    * The server has another version. Returns it, or null if there is no conflict
-   * to resolve. `commonTime` is the version RxDB believes the server had.
+   * to resolve.
    */
-  async function fetchConflict(row: Row, commonTime?: string): Promise<WithDeleted<NoteDocType> | null> {
+  async function fetchConflict(
+    row: Row,
+    change: RxReplicationWriteToMasterRow<NoteDocType>,
+  ): Promise<WithDeleted<NoteDocType> | null> {
     const { date } = row;
     const { data, error } = await supabase.from("notes").select("*").eq("date", date).limit(1);
     // RxDB takes a note without a reported conflict for uploaded, so fail instead
     if (error) throw error;
     const server = data?.[0] as unknown as SupabaseNoteRow | undefined;
-    const serverTime = server ? Date.parse(server.updated_at) : NaN;
 
     // Either the note is gone, or RxDB does not know that an earlier upload from
     // here arrived, for example because the reply was lost. That is no conflict.
     if (!server || sent.has(server.nonce)) {
       const isAccepted = server ? await update(row, server.updated_at) : await insert(row);
-      if (!isAccepted) return fetchConflict(row, commonTime);
+      if (!isAccepted) return fetchConflict(row, change);
       unsent.remove(date);
       return null;
     }
 
     try {
       const doc = await pullMod(server);
-      // An older version means that the server never accepted the common one.
-      // RxDB would resolve the conflict by dropping the local text.
-      if (commonTime && serverTime < Date.parse(commonTime)) unsent.add(date);
-      if (unsent.has(date)) return null;
+      // RxDB takes the refused note for the common version of both sides, which
+      // would make text look deleted. This relies on RxDB passing this same object
+      // to the conflict handler. twoDevices.test.tsx fails if that changes.
+      if (unsent.has(date)) change.assumedMasterState = undefined;
       return { ...doc, _deleted: doc.isDeleted };
     } catch (err) {
       // Failing here would hold up every other note for as long as the key is missing
@@ -684,7 +689,8 @@ export function createNotesPushHandler(
 
   return async (rows: RxReplicationWriteToMasterRow<NoteDocType>[]): Promise<WithDeleted<NoteDocType>[]> => {
     const conflicts: WithDeleted<NoteDocType>[] = [];
-    await Promise.all(rows.map(async ({ newDocumentState, assumedMasterState }) => {
+    await Promise.all(rows.map(async (change) => {
+      const { newDocumentState, assumedMasterState } = change;
       const { _modified: _, ...encrypted } = await pushMod(newDocumentState);
       const row: Row = { ...encrypted, user_id: userId };
       const commonTime = assumedMasterState?.updatedAt;
@@ -693,7 +699,7 @@ export function createNotesPushHandler(
       if (isAccepted) {
         unsent.remove(row.date);
       } else {
-        const conflict = await fetchConflict(row, commonTime);
+        const conflict = await fetchConflict(row, change);
         if (conflict) conflicts.push(conflict);
       }
     }));
@@ -851,7 +857,10 @@ export function startReplication(
     replicationIdentifier: `notes-supabase-${userId}`,
     collection: db.notes,
     pull: {
-      handler: createNotesPullHandler(supabase, pullMod, getLocalNotes, unsent),
+      handler: createNotesPullHandler(supabase, pullMod, getLocalNotes, unsent, async (date) => {
+        const doc = await db.notes.findOne(date).exec();
+        await doc?.incrementalPatch({ updatedAt: new Date().toISOString() });
+      }),
       stream$: new Subject<
         { checkpoint: ReplicationCheckpoint; documents: WithDeleted<NoteDocType>[] } | "RESYNC"
       >().asObservable(),

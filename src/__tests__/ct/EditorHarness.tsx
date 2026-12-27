@@ -3,7 +3,7 @@ import { useContentEditableEditor } from "../../components/NoteEditor/useContent
 
 interface EditorHarnessProps {
   content?: string;
-  onChange?: (content: string) => void;
+  onChange?: (content: string, base: string) => void;
   onImageDrop?: (file: File) => Promise<{
     id: string;
     width: number;
