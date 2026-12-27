@@ -57,9 +57,22 @@ it("shows streaks today, and follows the note", async () => {
   await waitFor(() => expect(streaks()).toBe("0 run"));
 });
 
-it("shows no streaks on another day", async () => {
+it("starts a section with a chip, which is filled once the habit is done", async () => {
+  await run(`/?date=${today}`, [habits], { "01-01-2020": [section("read")] });
+  expect(screen.queryByRole("group", { name: "Habits" })).toBeNull();
+  fireEvent.click(await pin("read"));
+  fireEvent.click(await screen.findByRole("button", { name: "read" }));
+  const box = screen.getByRole("textbox", { name: "New entry" });
+  await waitFor(() => expect(box.textContent).toBe("+read"));
+  expect(box.querySelector('[data-section-type="read"]')).toBeTruthy();
+  expect(document.activeElement).toBe(box);
+  await screen.findByRole("button", { name: "read, done today" });
+});
+
+it("shows neither streaks nor chips on another day", async () => {
   await run("/?date=01-01-2020", [habits], { "01-01-2020": [section("run")] });
   fireEvent.click(await pin("run"));
   await waitFor(() => expect(document.querySelector("[data-hue-slot]")).toBeTruthy());
   expect(screen.queryByLabelText("Habit streaks")).toBeNull();
+  expect(screen.queryByRole("group", { name: "Habits" })).toBeNull();
 });

@@ -1,4 +1,4 @@
-import { expect, open, test, TODAY, YESTERDAY } from "./app";
+import { composer, expect, open, stored, test, TODAY, YESTERDAY } from "./app";
 
 const p = (text: string) => `<div>${text}</div>`;
 const run = '<div data-section-type="run">+run</div>';
@@ -70,4 +70,19 @@ test("the settings open the notes of a section type", async ({ page }) => {
   await expect(page.getByRole("combobox")).toBeFocused();
   await expect(page.getByText("1 note found")).toBeVisible();
   await expect(page.getByRole("dialog", { name: "Settings" })).toBeHidden();
+});
+
+test("a chip starts a section in the new entry, which counts once it is stored", async ({ page }) => {
+  await open(page);
+  await page.evaluate((block) => window.harness.write("01-12-2026", { blocks: [block] }), run);
+  await page.getByRole("button", { name: "Open settings" }).click();
+  await page.getByRole("switch", { name: "Track run as a habit" }).click();
+  await page.goto(`/?date=${TODAY}`);
+  await expect(page.getByLabel("Habit streaks")).toHaveText("0 run");
+  await page.getByRole("group", { name: "Habits" }).getByRole("button", { name: "run" }).click();
+  await page.keyboard.type("in the rain");
+  await expect(composer(page)).toHaveText("+runin the rain");
+  await stored(page, TODAY, "in the rain");
+  await expect(page.getByRole("button", { name: "run, done today" })).toBeVisible();
+  await expect(page.getByLabel("Habit streaks")).toHaveText("1 run");
 });

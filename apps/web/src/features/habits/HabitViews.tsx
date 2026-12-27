@@ -1,5 +1,6 @@
 import { useActor, useService } from "../../platform/runtime";
-import type { DayExtraProps } from "../../ui/feature";
+import type { DayExtraBelowProps, DayExtraProps } from "../../ui/feature";
+import { newSection } from "../../ui/sections";
 import { Navigation } from "../navigation";
 import { Preferences } from "../preferences";
 import { Search } from "../search";
@@ -31,6 +32,38 @@ export function Streaks({ day }: DayExtraProps) {
         );
       })}
     </span>
+  );
+}
+
+/**
+ * The habits under the box for a new entry. One that is done today is filled. Writing
+ * a section is how a habit gets done, so each starts one.
+ */
+export function HabitChips({ day, addToNewEntry }: DayExtraBelowProps) {
+  const [{ pinned }] = useActor(useService(Habits));
+  const done = useDayTypes().get(day) ?? [];
+  if (!addToNewEntry || pinned.length === 0) return null;
+  return (
+    <div className={styles.chips} role="group" aria-label="Habits">
+      {pinned.map((type) => {
+        const isDone = done.includes(type);
+        return (
+          <button
+            key={type}
+            type="button"
+            className={`${styles.chip} ${styles.hue}`}
+            data-hue-slot={hueOf(type)}
+            data-done={isDone || undefined}
+            aria-label={isDone ? `${type}, done today` : type}
+            title={`Start a +${type} entry`}
+            onClick={() => addToNewEntry(newSection(type))}
+          >
+            <span className={styles.chipDot} aria-hidden="true" />
+            {type}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it } from "vitest";
 import { search } from "../../src/features/search";
 import { run, write } from "./screens";
@@ -73,7 +73,7 @@ it("leaves Enter to the keyboard while a character is being composed", async () 
   type("park");
   await waitFor(options);
   fireEvent.keyDown(input(), { key: "Enter", isComposing: true });
-  await new Promise((done) => setTimeout(done, 20));
+  await act(() => new Promise((done) => setTimeout(done, 20)));
   expect(input()).toBeTruthy();
 });
 

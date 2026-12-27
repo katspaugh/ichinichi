@@ -1,7 +1,7 @@
 import { Layer } from "effect";
 import type { Feature } from "../../ui/feature";
 import { Search } from "../search";
-import { HabitSettings, Streaks } from "./HabitViews";
+import { HabitChips, HabitSettings, Streaks } from "./HabitViews";
 import { Habits } from "./service";
 import { useHabitMarks } from "./useDayTypes";
 
@@ -12,4 +12,5 @@ export const habits: Feature = {
   SettingsSection: HabitSettings,
   useMarks: useHabitMarks,
   DayHeader: Streaks,
+  DayExtra: HabitChips,
 };

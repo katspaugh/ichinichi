@@ -190,8 +190,8 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
       of space, a message says so.
 - [x] Beside today's date: for how many days in a row each habit was done. A streak
       lasts until the day is over.
-- [ ] Chips under the box for a new entry, which start a section. [Task 7, waits for
-      the slot]
+- [x] Chips under the box for a new entry start a section there. The chip of a habit
+      that was done today is filled.
 - [ ] Export as Markdown. [Task 8]
 - [x] The app opens and works offline after the first visit, and can be installed.
 - [x] It says when a new version is there. Later or Update; updating reloads all tabs.
