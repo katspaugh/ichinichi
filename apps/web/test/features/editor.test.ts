@@ -590,3 +590,76 @@ it("knows whether closing the page would lose something", () => {
   e.send({ _tag: "Saved", note: note([p("a")], 1) });
   expect(isUnsaved(e.state())).toBe(false);
 });
+
+describe("an image that has been stored", () => {
+  const image = '<div><img data-image-id="i"></div>';
+  const line = "<div><br></div>";
+  const place = { index: 0, block: p("a") };
+
+  it("comes after the line where the caret was, wherever that is now", () => {
+    const e = run();
+    e.load(note([p("new"), p("a"), p("b")], 1));
+    e.send({ _tag: "ImagesAdded", region: { _tag: "Note" }, place, images: [image] });
+    expect(e.open().text).toEqual([p("new"), p("a"), image, p("b")]);
+    expect(saves(e.commands())).toHaveLength(1);
+  });
+
+  it("comes at the same height if the line has changed", () => {
+    const e = run();
+    e.load(note([p("a!"), p("b")], 1));
+    e.send({ _tag: "ImagesAdded", region: { _tag: "Note" }, place, images: [image] });
+    expect(e.open().text).toEqual([p("a!"), image, p("b")]);
+  });
+
+  it("gets a line to write on after it at the end, and comes before an empty line", () => {
+    const e = run();
+    e.load(note([line], 1));
+    const at = { index: 0, block: line };
+    e.send({ _tag: "ImagesAdded", region: { _tag: "Note" }, place: at, images: [image] });
+    expect(e.open().text).toEqual([image, line]);
+  });
+
+  it("begins a new entry, which goes on in the box", () => {
+    const e = run();
+    e.load(null);
+    const region = { _tag: "Composer", rule } as const;
+    e.send({ _tag: "ImagesAdded", region, place: null, images: [image] });
+    expect(e.open().text).toEqual([rule, image, line]);
+    expect(e.open().composer).not.toBeNull();
+    expect(e.commands()).toContainEqual({ _tag: "FinishLater", key: "finish", seconds: 600 });
+    // The user began to write while the image was being stored.
+    const second = '<div><img data-image-id="j"></div>';
+    e.send({ _tag: "ImagesAdded", region: { ...region, rule: later }, place: null, images: [second] });
+    expect(e.open().text).toEqual([rule, image, second, line]);
+  });
+
+  it("goes to the entry it was meant for, also when that is finished", () => {
+    const e = run();
+    e.load(null);
+    e.write([], [p("a")]);
+    const id = e.open().composer ?? "";
+    e.send({ _tag: "EntryFinished" });
+    e.write([], [p("b")], later);
+    e.send({ _tag: "ImagesAdded", region: { _tag: "Entry", id }, place, images: [image] });
+    expect(e.open().text).toEqual([rule, p("a"), image, line, later, p("b")]);
+  });
+
+  it("comes before the empty line with the caret, between two others", () => {
+    const e = run();
+    e.load(note([p("a"), line, p("b")], 1));
+    const at = { index: 1, block: line };
+    e.send({ _tag: "ImagesAdded", region: { _tag: "Note" }, place: at, images: [image] });
+    expect(e.open().text).toEqual([p("a"), image, line, p("b")]);
+  });
+
+  it("brings its entry back if the user has emptied that in the meantime", () => {
+    const e = run();
+    e.load(null);
+    e.write([], [p("a")]);
+    const id = e.open().composer ?? "";
+    e.write([p("a")], [line]);
+    expect(e.open().text).toEqual([]);
+    e.send({ _tag: "ImagesAdded", region: { _tag: "Entry", id }, place, images: [image] });
+    expect(e.open().text).toEqual([rule, image, line]);
+  });
+});

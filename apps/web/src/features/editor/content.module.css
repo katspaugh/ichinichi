@@ -247,3 +247,54 @@
     --section-line: 40% 45%;
   }
 }
+
+.content img {
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--radius);
+  margin: var(--spacing-sm) 0;
+  display: block;
+  overflow-anchor: none;
+}
+
+/* `pictures.ts` sets the state. Until there is a picture, these keep its space. */
+.content img[data-state="Loading"] {
+  background: linear-gradient(
+    90deg,
+    rgba(148, 163, 184, 0.15) 25%,
+    rgba(148, 163, 184, 0.3) 37%,
+    rgba(148, 163, 184, 0.15) 63%
+  );
+  background-size: 400% 100%;
+  animation: image-loading 1.4s ease infinite;
+}
+
+.content img[data-state="Missing"],
+.content img[data-state="Failed"] {
+  min-height: 48px;
+  background: rgba(148, 163, 184, 0.15) center no-repeat;
+}
+
+.content img[data-state="Missing"] {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='24'%3E%3Ctext x='100' y='16' text-anchor='middle' font-family='system-ui, sans-serif' font-size='13' fill='%23808080'%3ENot%20on%20this%20device%20yet%3C/text%3E%3C/svg%3E");
+}
+
+.content img[data-state="Failed"] {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='24'%3E%3Ctext x='100' y='16' text-anchor='middle' font-family='system-ui, sans-serif' font-size='13' fill='%23808080'%3EFailed%20to%20load%20image%3C/text%3E%3C/svg%3E");
+}
+
+@keyframes image-loading {
+  0% {
+    background-position: 100% 50%;
+  }
+
+  100% {
+    background-position: 0 50%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .content img[data-state="Loading"] {
+    animation: none;
+  }
+}

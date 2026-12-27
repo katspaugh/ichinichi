@@ -21,8 +21,17 @@ const everythingStored = async () => {
 test("the built app stores notes, but nothing of them in the clear", async ({ page }) => {
   await page.goto(`${BUILT}/?date=${TODAY}`);
   await composer(page).pressSequentially("precious");
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Insert image" }).click();
+  // Small enough to be stored as it is.
+  const png =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC";
+  const buffer = Buffer.concat([Buffer.from(png, "base64"), Buffer.from("precious pixels")]);
+  await (await chooser).setFiles({ name: "precious.png", mimeType: "image/png", buffer });
+  await expect(composer(page).locator("img[data-state=Picture]")).toHaveCount(1);
   await page.reload();
   await expect(entries(page)).toHaveText("precious");
+  await expect(entries(page).locator("img[data-state=Picture]")).toHaveCount(1);
   const stored = await page.evaluate(everythingStored);
   // The day's name is not in the clear either.
   expect(stored).toContain("wrappedKey");

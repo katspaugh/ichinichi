@@ -60,6 +60,39 @@
   flex-direction: column;
 }
 
+.toolbar {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  gap: var(--spacing-xs);
+  align-self: flex-end;
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius);
+  padding: var(--spacing-xs);
+  box-shadow: var(--glass-shadow), var(--glass-highlight);
+  z-index: 10;
+}
+
+.toolbarButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: none;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  padding: var(--spacing-xs);
+  border-radius: var(--radius-sm);
+}
+
+.toolbarButton:hover {
+  color: var(--color-text);
+  background-color: var(--color-bg);
+}
+
 .emptyState {
   color: var(--color-text-muted);
   text-align: center;

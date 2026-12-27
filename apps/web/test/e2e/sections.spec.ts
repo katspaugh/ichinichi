@@ -317,6 +317,22 @@ test("code keeps links, pictures and text that looks like HTML", async ({ page }
   await expect.poll(parts).toEqual(before);
 });
 
+test("a line that is all code can be plain again", async ({ page }) => {
+  await openWith(page, ["<div>above</div>", "<div><code>all of it</code></div>"]);
+  await noteOf(page).getByText("all of it").click();
+  await press(page, ["ControlOrMeta+Shift+m"]);
+  await expect.poll(() => content(page)).toMatch(/^<div>above<\/div><div>all of it(<br>)?<\/div>$/);
+  await press(page, ["ControlOrMeta+z"]);
+  await expect.poll(() => content(page)).toContain("<code>all of it</code>");
+});
+
+test("other marks stay when a line that is all code becomes plain", async ({ page }) => {
+  await openWith(page, ["<div><code>one <b>two</b></code></div>"]);
+  await noteOf(page).getByText("one").click();
+  await press(page, ["ControlOrMeta+Shift+m"]);
+  await expect.poll(() => content(page)).toMatch(/^<div>one <b>two<\/b>(<br>)?<\/div>$/);
+});
+
 test("a picture alone can be marked as code without being lost", async ({ page }) => {
   await openWith(page, ['<div>a<img data-image-id="i" alt="a.png">b</div>']);
   await noteOf(page).getByText("b").click();
@@ -326,7 +342,11 @@ test("a picture alone can be marked as code without being lost", async ({ page }
   });
   await press(page, ["ControlOrMeta+Shift+m"]);
   await expect.poll(() => content(page)).toMatch(/<code><img [^>]*data-image-id="i"[^>]*><\/code>/);
-  await press(page, ["End"]);
+  // Not with the End key: the picture is on a line of its own.
+  await noteOf(page).evaluate((note) => {
+    const text = document.createTreeWalker(note, NodeFilter.SHOW_TEXT);
+    while (text.nextNode()) if (text.currentNode.nodeValue === "b") getSelection()?.collapse(text.currentNode, 1);
+  });
   await page.keyboard.type("c");
   await expect.poll(() => content(page)).toMatch(/data-image-id="i".*bc/);
 });

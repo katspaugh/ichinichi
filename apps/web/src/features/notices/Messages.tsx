@@ -3,11 +3,12 @@ import { Button } from "../../ui/Button";
 import { dayName } from "../../ui/dates";
 import { explain } from "../../ui/problems";
 import { Navigation } from "../navigation";
+import { byReason } from "./machine";
 import styles from "./Messages.module.css";
 import { Notices } from "./service";
 
 export function Messages() {
-  const [{ keptBoth, problem, notSaved }, send] = useActor(useService(Notices));
+  const [{ keptBoth, problem, notAdded, notSaved }, send] = useActor(useService(Notices));
   const [place, navigate] = useActor(useService(Navigation));
   // The open day says so itself.
   const unsaved = [...notSaved].find(([one]) => place._tag !== "Day" || place.day !== one);
@@ -20,6 +21,18 @@ export function Messages() {
         </span>
         <div className={styles.actions}>
           <Button onClick={() => navigate({ _tag: "DayOpened", day: lost })}>Show</Button>
+        </div>
+      </div>
+    );
+  }
+  if (notAdded.length > 0) {
+    return (
+      <div className={styles.toast} role="alert">
+        <span className={styles.message}>
+          {byReason(notAdded).join(" ")}
+        </span>
+        <div className={styles.actions}>
+          <Button onClick={() => send({ _tag: "ImagesDismissed" })}>Dismiss</Button>
         </div>
       </div>
     );

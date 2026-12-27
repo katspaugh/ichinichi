@@ -70,6 +70,12 @@ export type Region =
   /** The box for a new entry. `rule` starts the entry if there is none yet. */
   | { readonly _tag: "Composer"; readonly rule: string };
 
+/** A block of a region. Its text or its position may have changed since. */
+export interface Place {
+  readonly index: number;
+  readonly block: string;
+}
+
 export type EditorEvent =
   | { readonly _tag: "Read"; readonly note: Note | null; readonly epoch: number }
   | { readonly _tag: "ReadFailed"; readonly error: EditorError }
@@ -80,6 +86,13 @@ export type EditorEvent =
       readonly before: Blocks;
       readonly after: Blocks;
       readonly seq: number;
+    }
+  /** Images that are stored by now. `place` is where the caret was when they were chosen. */
+  | {
+      readonly _tag: "ImagesAdded";
+      readonly region: Region;
+      readonly place: Place | null;
+      readonly images: Blocks;
     }
   /** The user finished the new entry, or has not written anything for a while. */
   | { readonly _tag: "EntryFinished" }
@@ -214,6 +227,20 @@ function whileOpen(state: Open, event: EditorEvent): Next {
       if (same(next.text, state.text)) return [next, commands];
       return [{ ...next, isWriting: true }, [...commands, finishLater]];
     }
+    case "ImagesAdded": {
+      const { region, place, images } = event;
+      if (region._tag === "Note") {
+        return saveIfNeeded({ ...state, text: withImages(state.text, place, images) });
+      }
+      const id = region._tag === "Entry" ? region.id : state.composer;
+      if (id !== null) {
+        const blocks = withImages(blocksOf(state.text, id), place, images);
+        return saveIfNeeded({ ...state, text: withEntry(state.text, id, blocks) });
+      }
+      if (region._tag !== "Composer") return [state];
+      const [next, commands = []] = begun(state, region.rule, withImages([], place, images));
+      return [next, [...commands, finishLater]];
+    }
     case "EntryFinished":
       return [
         settled({
@@ -345,14 +372,8 @@ function applied(
 
   const open = openEntry(state, before);
   if (open === null) {
-    if (isBlank(blocks)) return [{ ...state, seen: seq }];
-    const composer = newId(state.text, region.rule);
-    return saveIfNeeded({
-      ...state,
-      seen: seq,
-      text: [...state.text, region.rule, ...blocks],
-      composer,
-    });
+    const now = { ...state, seen: seq };
+    return isBlank(blocks) ? [now] : begun(now, region.rule, blocks);
   }
   const isEmptied = state.composer !== null && isBlank(blocks);
   return saveIfNeeded({
@@ -361,6 +382,27 @@ function applied(
     text: isEmptied ? withoutEntry(state.text, open) : withEntry(state.text, open, blocks),
     composer: isEmptied ? null : state.composer,
   });
+}
+
+/** Starts a new entry, which stays in the box until it is finished. */
+const begun = (state: Open, rule: string, blocks: Blocks): NextOpen =>
+  saveIfNeeded({
+    ...state,
+    text: [...state.text, rule, ...blocks],
+    composer: newId(state.text, rule),
+  });
+
+/** Puts images after the line at `place`, or else at the end. There is always a line after them. */
+function withImages(blocks: Blocks, place: Place | null, images: Blocks): Blocks {
+  const distance = (index: number) => Math.abs(index - (place?.index ?? 0));
+  const same = blocks.flatMap((block, index) => (block === place?.block ? [index] : []));
+  const [nearest = Math.min(place?.index ?? blocks.length, blocks.length - 1)] = same.sort(
+    (a, b) => distance(a) - distance(b),
+  );
+  // An empty line is where the user goes on, so it stays below.
+  const at = nearest >= 0 && isBlank([blocks[nearest]]) ? nearest : nearest + 1;
+  const after = blocks.slice(at);
+  return [...blocks.slice(0, at), ...images, ...(after.length > 0 ? after : ["<div><br></div>"])];
 }
 
 /** Starts a save if there is something to store and none is running. */

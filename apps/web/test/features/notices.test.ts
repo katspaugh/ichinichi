@@ -1,7 +1,8 @@
 import { StoreFull, StoreUnavailable } from "@ichinichi/contracts";
 import { parseDay, type Day } from "@ichinichi/core";
 import { describe, expect, it } from "vitest";
-import { machine } from "../../src/features/notices/machine";
+import { byReason, machine } from "../../src/features/notices/machine";
+import { UnreadableImage } from "../../src/platform/pictures";
 
 const [first, second] = ["01-12-2026", "02-12-2026"].map((text) => parseDay(text) as Day);
 const { transition } = machine;
@@ -24,6 +25,27 @@ describe("notices", () => {
     expect(
       after({ _tag: "Problem", error: old }, { _tag: "Problem", error: latest }).problem,
     ).toBe(latest);
+  });
+
+  it("names every file that was not added, with its own reason", () => {
+    const failed = [
+      { _tag: "ImageNotAdded", name: "a.pdf", error: new UnreadableImage() },
+      { _tag: "ImageNotAdded", name: "b.png", error: new StoreFull() },
+      { _tag: "ImageNotAdded", name: "c.pdf", error: new UnreadableImage() },
+    ] as const;
+    expect(byReason(after(...failed).notAdded)).toEqual([
+      "Not added: “a.pdf”, “c.pdf”. This browser cannot read it as an image.",
+      "Not added: “b.png”. This device is out of space.",
+    ]);
+  });
+
+  it("dismisses only what was read, not the messages behind it", () => {
+    const behind = [
+      { _tag: "KeptBoth", day: first },
+      { _tag: "Problem", error: new StoreFull() },
+    ] as const;
+    const image = { _tag: "ImageNotAdded", name: "a", error: new StoreFull() } as const;
+    expect(after(...behind, image, { _tag: "ImagesDismissed" })).toEqual(after(...behind));
   });
 
   it("lists days that are not saved until they are, also when the rest is dismissed", () => {
