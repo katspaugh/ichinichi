@@ -289,8 +289,7 @@ const make = Effect.gen(function* () {
         } as const);
       case "Reload":
         // Another tab may have moved on while something was typed in this one.
-        // What cannot be stored now is kept, and stored at the next start.
-        return Effect.andThen(page.settled, page.reload);
+        return page.reload;
       case "StartSync":
         return sync.start(command.permit);
       case "SyncNow":

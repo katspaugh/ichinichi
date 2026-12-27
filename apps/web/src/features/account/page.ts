@@ -10,7 +10,10 @@ export class Page extends Context.Service<
     readonly link: EmailLink | null;
     /** Waits until all text is stored. False if that fails or takes too long. */
     readonly settled: Effect.Effect<boolean>;
-    /** Starts the app anew, so that everything in it belongs to the journal to show. */
+    /**
+     * Starts the app anew, so that everything in it belongs to the journal to show. Waits
+     * for `settled` first. What cannot be stored is kept, and stored at the next start.
+     */
     readonly reload: Effect.Effect<void>;
     /** The tab is looked at again, or is online again. */
     readonly wakes: Stream.Stream<void>;
@@ -44,16 +47,24 @@ export const layer = (link: EmailLink | null) =>
     Page,
     Effect.gen(function* () {
       const { storeAll } = yield* Editors;
-      const settled = storeAll.pipe(
+      const isStored = Effect.map(storeAll, (unstored) => unstored.length === 0);
+      const settled = isStored.pipe(
         Effect.timeoutOption(PATIENCE),
-        Effect.map((unstored) => Option.isSome(unstored) && unstored.value.length === 0),
+        Effect.map(Option.getOrElse(() => false)),
       );
-      const reload = Effect.sync(() => location.reload());
+      const restart = Effect.sync(() => location.reload());
+      const reload = Effect.gen(function* () {
+        const isSettled = yield* settled;
+        yield* restart;
+        // The browser asks before it drops an image that is still being stored, and the
+        // user may stay. Then this goes on, and nothing is lost by leaving later.
+        if (!isSettled && (yield* isStored)) yield* restart;
+      });
       // A link opened in this tab differs only behind `#`, for which no browser loads the
       // page. The next start takes it.
       yield* Stream.fromEventListener(window, "hashchange").pipe(
         Stream.filter(() => parseLink(location.hash) !== null),
-        Stream.runForEach(() => Effect.andThen(settled, reload)),
+        Stream.runForEach(() => reload),
         Effect.forkScoped({ startImmediately: true }),
       );
       return Page.of({ link, settled, reload, wakes });
