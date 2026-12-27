@@ -7,6 +7,12 @@ function logOf(page: Page) {
   page.on("console", (message) => logged.push(message.text()));
   return logged;
 }
+/** What is stored of the pinned habits: encrypted, and a moment after the click. */
+const storedList = (page: Page) =>
+  page.evaluate(() => {
+    const key = Object.keys(localStorage).find((name) => name.startsWith("ichinichi_sealed_v1:"));
+    return key ? localStorage[key] : null;
+  });
 const p = (text: string) => `<div>${text}</div>`;
 const run = '<div data-section-type="run">+run</div>';
 
@@ -60,9 +66,7 @@ test("a pinned habit has dots and a streak, and is still there after a reload", 
   await page.getByRole("switch", { name: "Track run as a habit" }).click();
   const cell = page.getByRole("button", { name: /December 25, 2026.*habit: run/ });
   await expect(cell).toBeAttached();
-  await expect
-    .poll(() => page.evaluate(() => JSON.stringify({ ...localStorage })))
-    .toContain("ichinichi_sealed_v1:");
+  await expect.poll(() => storedList(page)).not.toBeNull();
   expect(await page.evaluate(() => JSON.stringify({ ...localStorage }))).not.toMatch(/\brun\b/);
 
   await page.goto(`/?date=${TODAY}`);
@@ -84,6 +88,7 @@ test("a chip starts a section in the new entry, which counts once it is stored",
   await page.evaluate((block) => window.harness.write("01-12-2026", { blocks: [block] }), run);
   await page.getByRole("button", { name: "Open settings" }).click();
   await page.getByRole("switch", { name: "Track run as a habit" }).click();
+  await expect.poll(() => storedList(page)).not.toBeNull();
   await page.goto(`/?date=${TODAY}`);
   await expect(page.getByLabel("Habit streaks")).toHaveText("0 run");
   await page.getByRole("group", { name: "Habits" }).getByRole("button", { name: "run" }).click();
@@ -164,12 +169,7 @@ test("a list of habits that cannot be read is kept until the user starts a new o
   await settings.click();
   await pin.click();
   await expect(pin).toBeChecked();
-  const list = () =>
-    page.evaluate(() => {
-      const key = Object.keys(localStorage).find((name) => name.startsWith("ichinichi_sealed"));
-      return key ? localStorage[key] : null;
-    });
-  await expect.poll(list).not.toBeNull();
+  await expect.poll(() => storedList(page)).not.toBeNull();
   await page.evaluate(() => {
     for (const key of Object.keys(localStorage)) {
       if (key.startsWith("ichinichi_sealed")) localStorage[key] = "damaged";
@@ -181,12 +181,15 @@ test("a list of habits that cannot be read is kept until the user starts a new o
   await expect(pin).toBeDisabled();
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByText("Your habits cannot be read.")).toBeVisible();
-  expect(await list()).toBe("damaged");
+  expect(await storedList(page)).toBe("damaged");
   await page.getByRole("button", { name: "Start a new list" }).click();
   await expect(page.getByText("Your habits cannot be read.")).toBeHidden();
   await expect(pin).not.toBeChecked();
+  await expect.poll(() => storedList(page)).not.toBe("damaged");
+  const empty = await storedList(page);
   await pin.click();
   await expect(pin).toBeChecked();
+  await expect.poll(() => storedList(page)).not.toBe(empty);
   await page.reload();
   await settings.click();
   await expect(pin).toBeChecked();
