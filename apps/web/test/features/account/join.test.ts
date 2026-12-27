@@ -38,6 +38,11 @@ const memoryStorage = () => {
   };
 };
 
+/** A browser whose other pages are all closed. Node has locks only since version 24. */
+const withLocks = {
+  locks: { request: async (_: string, __: object, use: () => Promise<void>) => use() },
+};
+
 const account = { id: "user-1", email: "ann@example.org" };
 const other = { id: "user-2", email: "bob@example.org" };
 
@@ -216,6 +221,7 @@ describe("joining the notes on this device with those of an account", () => {
     runTest(
       Effect.gen(function* () {
         vi.stubGlobal("localStorage", memoryStorage());
+        vi.stubGlobal("navigator", withLocks);
         yield* Effect.addFinalizer(() => Effect.sync(() => vi.unstubAllGlobals()));
         const device = yield* makeDevice;
         const { local, cloud } = yield* prepare(device);
@@ -245,12 +251,11 @@ describe("joining the notes on this device with those of an account", () => {
         yield* device.run(join({ local, cloud }));
 
         // A browser without locks cannot tell whether that page is still open, so they stay.
-        const { navigator } = globalThis;
         vi.stubGlobal("navigator", {});
         expect((yield* start).texts["07-03-2024"]).toBeUndefined();
         expect(localStorage.length).toBe(1);
         expect(yield* device.run(Effect.flatMap(openJournal(local), textsOf))).toEqual(localTexts);
-        vi.stubGlobal("navigator", navigator);
+        vi.stubGlobal("navigator", withLocks);
 
         const { left, texts } = yield* start;
         expect(left).toBe(0);
@@ -263,6 +268,7 @@ describe("joining the notes on this device with those of an account", () => {
     runTest(
       Effect.gen(function* () {
         vi.stubGlobal("localStorage", memoryStorage());
+        vi.stubGlobal("navigator", withLocks);
         yield* Effect.addFinalizer(() => Effect.sync(() => vi.unstubAllGlobals()));
         const device = yield* makeDevice;
         const { local, cloud } = yield* prepare(device);
