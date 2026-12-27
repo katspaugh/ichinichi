@@ -1,0 +1,38 @@
+/*
+ * At the right end of the header, after what belongs to the date. Where there is not
+ * enough room it breaks into two lines, because a second row would lie on the note.
+ */
+.status {
+  order: 1;
+  flex: 1 1 8rem;
+  text-align: right;
+  line-height: 1.3;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  animation: deleted-fade-in 200ms ease forwards;
+}
+
+.error {
+  color: var(--color-error, #ef4444);
+}
+
+.restoreButton {
+  background: none;
+  border: none;
+  color: var(--color-link, #3b82f6);
+  cursor: pointer;
+  font-size: inherit;
+  padding: 0 0.25rem;
+  text-decoration: underline;
+}
+
+@keyframes deleted-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

@@ -9,6 +9,10 @@
   margin-bottom: var(--spacing-lg);
 }
 
+.preview {
+  margin-bottom: var(--spacing-xl);
+}
+
 .actionButton {
   margin-top: var(--spacing-sm);
 }

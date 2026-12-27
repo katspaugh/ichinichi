@@ -1,7 +1,7 @@
 import { dayParts, type Day } from "@ichinichi/core";
 import { ChevronLeft, ChevronRight, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import type { ReactNode } from "react";
-import { useWindowEvent } from "../../platform/hooks";
+import { useConnection, useWindowEvent } from "../../platform/hooks";
 import { useActor, useService } from "../../platform/runtime";
 import arrow from "../../ui/NavigationArrow.module.css";
 import { monthName } from "../../ui/dates";
@@ -12,6 +12,7 @@ import page from "./DayView.module.css";
 import styles from "./DayViewLayout.module.css";
 import { latestIn, neighbours } from "./machine";
 import { MonthGrid } from "./MonthGrid";
+import { connectPull } from "./pull";
 import { useNotes } from "./useNotes";
 
 const isTyping = (target: EventTarget | null) =>
@@ -50,6 +51,10 @@ export function DayLayout({
     if (event.key === "ArrowLeft") open(near.previous);
     if (event.key === "ArrowRight") open(near.next);
   });
+  const [pane] = useConnection(
+    (element: HTMLDivElement) => connectPull(element),
+    (step: -1 | 1) => open(step < 0 ? near.previous : near.next),
+  );
 
   const toggle = () => prefer({ _tag: "SidebarToggled" });
   return (
@@ -131,7 +136,9 @@ export function DayLayout({
             <PanelLeftOpen className={styles.sidebarNavIcon} />
           </button>
         )}
-        <div className={styles.editorPane}>{children}</div>
+        <div ref={pane} className={styles.editorPane}>
+          {children}
+        </div>
       </div>
     </div>
   );
