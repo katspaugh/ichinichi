@@ -57,7 +57,10 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
 - [x] The logo returns from a day to its year.
 - [x] Left and right arrow keys, and the arrow buttons, move between days that have
       a note, plus today. The keys do nothing while text is being edited.
-- [ ] On touch screens, pulling past the top or bottom of a day does the same. [Task 4b]
+- [x] On touch screens, pulling past the top or bottom of a day does the same.
+      Like the arrow keys, it does nothing while the caret is in a text, unless that is
+      still empty: the box of today has the caret from the start. The current app also
+      leaves a text that is being edited. [Tried in Chromium, not yet on an iPhone]
 - [x] A month sidebar beside the day: other months (this month leads to today,
       others to their latest note), back to the year, and collapse, which is
       remembered.
@@ -94,7 +97,13 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
       the day becomes free-form, like any yesterday.
 - [x] **Differs:** Escape leaves an entry and keeps its text. Today it leaves the text
       on screen but does not save it.
-- [ ] Deleted notes with a Restore button. [Task 4b, with `Journal.removed`]
+- [x] Deleted notes with a Restore button.
+- [x] **Differs:** clearing a note deletes it, and that does not lock the day. The rules
+      above still hold: a blank day older than a month is read-only, but its note can be
+      restored. Restore brings back what was stored last: all of a note that was cleared at
+      once, but only the last letter of one that was deleted letter by letter.
+- [x] **Differs:** the offer to restore stands under the date, not at the end of its row,
+      where a long date and "Read only" leave no room for it.
 
 ## Editor
 
@@ -162,12 +171,12 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
 - [ ] **Differs:** the privacy text says what is true for this app: notes are encrypted on
       the device, what the server still sees, and who gets a position for the weather.
       [Written. The owner has to approve the wording]
-- [ ] About shows the introduction's small preview, too. [Task 4b]
+- [x] About shows the introduction's small preview, too.
 - [x] The first visit without parameters shows an introduction once. It fills the
       screen on phones.
-- [ ] The introduction's small preview of a calendar and a note. [Task 4b]
+- [x] The introduction's small preview of a calendar and a note.
 - [x] The shell never scrolls.
-- [ ] On iPhones it stays in place above the keyboard. [Task 4b]
+- [ ] On iPhones it stays in place above the keyboard. [Built, to be checked on an iPhone]
 - [x] A crash in one part shows a message there, with a way to try again.
 - [x] Preferences keep their current names in `localStorage`. They hold no note text.
 - [x] **Differs:** notes are encrypted before they are stored on the device. The first

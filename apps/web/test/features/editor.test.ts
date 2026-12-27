@@ -244,6 +244,17 @@ describe("a change from elsewhere", () => {
     expect(e.open().text).toEqual([p("b")]);
   });
 
+  it("takes over a restored note as it is, without the empty line of a cleared page", () => {
+    const e = run();
+    e.load(note([p("a"), p("b")], 1));
+    e.type([p("a"), p("b")], [p("<br>")]);
+    e.send({ _tag: "Saved", note: note([], 2) });
+    const commands = e.send({ _tag: "Read", note: note([p("a"), p("b")], 3), epoch: 1 });
+    expect(commands).toEqual([]);
+    expect(e.open().text).toEqual([p("a"), p("b")]);
+    expect(isUnsaved(e.state())).toBe(false);
+  });
+
   it("is merged into unsaved text", () => {
     const e = run();
     e.load(note([p("a")], 1));

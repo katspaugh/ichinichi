@@ -67,6 +67,10 @@ two devices. Use the dev server: the security policy of the built app only allow
 - Activity tags: a model on the device finds activities in notes, and they count as
   section types. Off until you agree in the settings; then about 90 MB are downloaded from
   Hugging Face. No text leaves the device.
+- Restore for a deleted note, also from another device of the account.
+- A preview of the calendar and a note in the introduction and in "About".
+- On touch screens, pulling past the top or bottom of a day leads to the next note, and
+  the app stays above the iPhone keyboard (not yet tried on a real iPhone).
 - Copying the notes of the current app that are stored in the same browser: settings,
   "Copy notes from the old app". It only reads the old data, can be repeated without
   adding anything twice, and lists what it could not read.
@@ -78,8 +82,8 @@ two devices. Use the dev server: the security policy of the built app only allow
 | Part | State |
 |---|---|
 | Images in the editor | reviewed, findings are being fixed |
-| Restore, preview in the introduction, phone gestures | reviewed, findings are being fixed |
-| Images from another device | after images in the editor |
+| Images from another device | built with images in the editor, passed a first test with two devices |
+| Tests in Firefox and WebKit | built, being checked |
 
 ## Known gaps
 
@@ -103,13 +107,14 @@ Privacy:
   old one, because the current app still uses it. Delete it when that app is retired.
 - Signing out keeps the notes and their key in the browser, so it does not protect them
   from somebody who uses the same browser profile.
-
 - The consent to activity tags is shared with the current app: if you agreed there, they
   are on here as well at the same web address. Switching them off keeps the encrypted
   results on the device.
 
 Elsewhere:
 
+- Restore brings back what was stored last. A note that was deleted letter by letter
+  comes back with its last letter only. New text on the day replaces the deleted note.
 - The import finds notes only at the web address where they were written, so on
   `127.0.0.1` it finds none of yours. Copying from the old account on the server is
   switched off unless a build names that server, and was only tried against a stand-in.
