@@ -1,6 +1,7 @@
 import { JournalId, Offline, Unauthorized, type SyncPermit } from "@ichinichi/contracts";
 import { Redacted } from "effect";
 import { describe, expect, it } from "vitest";
+import { AlreadyMoved } from "../../../src/features/account/errors";
 import {
   machine,
   type AccountCommand,
@@ -25,6 +26,7 @@ const at = (scene: Scene, more: Partial<AccountState> = {}): AccountState => ({
   isOpen: true,
   sync: null,
   left: 0,
+  bringsOld: false,
   ...more,
 });
 /** The state after some events, and the commands of the last one. */
@@ -39,6 +41,8 @@ const scenes: ReadonlyArray<Scene> = [
   { _tag: "SignedOut", mode: "SignIn", email: "", isBusy: false, error: null },
   { _tag: "SignedOut", mode: "SignIn", email: "", isBusy: true, error: null },
   { _tag: "EmailSent", email: account.email, purpose: "Reset" },
+  { _tag: "SignedOut", mode: "SignUp", email: "", isBusy: false, error: null },
+  { _tag: "Returning", email: account.email, isBusy: false, error: null },
   { _tag: "PasswordNeeded", account, isBusy: false, error: null },
   { _tag: "NewPassword", account, isBusy: false, error: null },
   { _tag: "Finding", account, secret, error: null },
@@ -60,6 +64,8 @@ const events: ReadonlyArray<AccountEvent> = [
   { _tag: "Closed" },
   { _tag: "ModeChosen", mode: "SignUp" },
   { _tag: "Submitted", email: account.email, password },
+  { _tag: "OldAccountNamed", email: account.email, password },
+  { _tag: "OldAccountFound", email: account.email },
   { _tag: "ResetAsked", email: account.email },
   { _tag: "KeySaved" },
   { _tag: "KeyAskedAgain" },
@@ -91,6 +97,62 @@ const events: ReadonlyArray<AccountEvent> = [
   { _tag: "Failed", error },
   { _tag: "LeftBehind", count: 0 },
 ];
+
+describe("an account of the old app", () => {
+  const returning = at({ _tag: "Returning", email: account.email, isBusy: false, error: null }, { bringsOld: true });
+
+  it("is looked for only with what was typed into the sign-in form", () => {
+    for (const scene of scenes) {
+      for (const event of events) {
+        const [, commands = []] = machine.transition(at(scene), event);
+        const isForm = scene._tag === "SignedOut" && scene.mode === "SignIn" && !scene.isBusy;
+        for (const command of commands) {
+          if (command._tag === "FindOldAccount") {
+            expect([isForm, event._tag]).toEqual([true, "OldAccountNamed"]);
+          }
+          // A mistyped password of an account that is known to be here must not go there.
+          if (command._tag === "Authenticate" && scene._tag !== "SignedOut") {
+            expect(command.mayBeOld).toBe(false);
+          }
+        }
+      }
+    }
+  });
+
+  it("brings its notes once, as soon as the new account has a journal", () => {
+    const { state, commands } = play(
+      returning,
+      { _tag: "PasswordChosen", password, again: password, current: null },
+      { _tag: "Authenticated", account, secret },
+      { _tag: "Found", found: { _tag: "Missing" } },
+      { _tag: "Drafted", draft },
+      { _tag: "KeySaved" },
+      { _tag: "KeyTyped", typed: "KEY" },
+      { _tag: "Confirmed", entry },
+      { _tag: "Stored" },
+      { _tag: "Found", found: { _tag: "Ready", ready } },
+      { _tag: "Prepared", relation: { _tag: "Same" } },
+    );
+    expect(state).toMatchObject({ scene: { _tag: "Linked" }, isOpen: false, bringsOld: false });
+    expect(commands).toEqual(["StartSync", "BringOldNotes"]);
+    expect(play(state, { _tag: "LookAgain" }).commands).toEqual(["Look"]);
+  });
+
+  it("is forgotten if the user goes back, so that no other account gets its notes", () => {
+    const { state } = play(returning, { _tag: "Closed" });
+    expect(state).toMatchObject({
+      scene: { _tag: "SignedOut", email: account.email },
+      isOpen: false,
+      bringsOld: false,
+    });
+  });
+
+  it("leads back to the sign-in if it has moved before", () => {
+    const { scene } = play(returning, { _tag: "Failed", error: new AlreadyMoved() });
+    expect(scene).toMatchObject({ _tag: "SignedOut", mode: "SignIn", email: account.email });
+    expect(play(returning, { _tag: "Failed", error }).scene).toMatchObject({ _tag: "Returning", error });
+  });
+});
 
 describe("the account, whatever happens when", () => {
   it("starts sync only from a permit: at the start, or for the journal on screen", () => {

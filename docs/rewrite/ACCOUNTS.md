@@ -17,7 +17,7 @@ have to be encrypted again with a new key, whichever way accounts move.
 
 | | A. A project of its own | B. Same project, switched at the first sign-in | C. Same project, reset by email |
 |---|---|---|---|
-| What the user does | Signs up again with the same address and a new password, then brings the notes over with the old password | Signs in as before | Opens a link and sets a new password |
+| What the user does | Signs in as before, chooses a new password and keeps a recovery key. The notes come along by themselves | Signs in as before | Opens a link and sets a new password |
 | Is the raw password sent? | Only to the old project, once, to read the old notes | Also to the project of the new app | Only to read the old notes, and before the reset |
 | The current app afterwards | Works as before | Locked out, account by account | Locked out, account by account |
 | Way back | Put the old build back | Each user resets the password (see below) | The same as B |
@@ -32,7 +32,7 @@ if the user chooses the same old password again, or on a device that still has t
 
 It is the only option in which nothing that works today changes, so a mistake costs a new
 deployment and not somebody's notes. Most of it exists: the import signs in to the old
-project, and `readOnlyFetch` in `packages/legacy-import/src/cloud.ts` refuses every request
+project by itself at the first sign-in (decision 24), and `readOnlyFetch` in `packages/legacy-import/src/cloud.ts` refuses every request
 there that is neither that sign-in nor a read.
 
 Steps, each only after the owner's word:
@@ -47,7 +47,9 @@ Steps, each only after the owner's word:
    Done on 27 December 2026: the project and the migration, which its history lists as
    `20261227073255`. Do not run `supabase db push` there: it would apply this one again,
    and those of the current app. Links in emails may lead to `http://127.0.0.1:5174/`
-   and `http://127.0.0.1:8083/`; the address of a trial build must be added. Left: SMTP.
+   and `http://127.0.0.1:8083/`; the address of a trial build must be added. The owner
+   switched off "Confirm email", so signing up needs no email. Left: SMTP, without which
+   "Forgot password?" reaches nobody outside the team.
 2. Put a trial build on another address, with `VITE_SUPABASE_URL` and
    `VITE_SUPABASE_PUB_KEY` of the new project and `VITE_OLD_SUPABASE_URL` and
    `VITE_OLD_SUPABASE_PUB_KEY` of the current one. Move one account and compare
@@ -55,8 +57,8 @@ Steps, each only after the owner's word:
    local Supabase that has the tables and rules of the current app.
 3. Rehearse the change on the trial address: put the current app there, write some notes,
    then replace it with the trial build. The first start should offer to copy them, or lead
-   to the old account if only that was used. A build without the two `VITE_OLD_` settings
-   cannot reach old accounts, and does not say at the sign-in that they do not work.
+   to the sign-in if there was an account. A build without the two `VITE_OLD_` settings
+   cannot reach old accounts, and does not mention them at the sign-in.
 4. Replace the app **at the same address**. A browser keeps notes for each address, so
    elsewhere the new app cannot find notes that were written without an account. Try
    beforehand that an installed copy of the current app updates, and that it can go back.

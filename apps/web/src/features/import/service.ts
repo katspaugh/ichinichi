@@ -1,7 +1,15 @@
-import { findTraces, loadReader, type OldServer } from "@ichinichi/legacy-import";
+import { Offline } from "@ichinichi/contracts";
+import {
+  findTraces,
+  loadReader,
+  type OldDevice,
+  type OldJournal,
+  type OldServer,
+} from "@ichinichi/legacy-import";
 import { spawn, type Actor } from "@ichinichi/machine";
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Layer, Redacted } from "effect";
 import { readSetting, writeSetting } from "../../platform/storage";
+import { OldAccounts, WrongCredentials } from "../account";
 import { machine, type ImportCommand, type ImportEvent, type ImportState, type Mark } from "./machine";
 
 /** "1" once the import was finished or declined in this browser, "0" while it is unfinished. */
@@ -11,6 +19,7 @@ const readMark = (): Mark => {
   if (stored === null) return null;
   return stored === "0" ? "Begun" : "Settled";
 };
+const writeMark = (mark: NonNullable<Mark>) => writeSetting(SETTLED, mark === "Settled" ? "1" : "0");
 
 /** Brings over the notes of the old app. */
 export class Importer extends Context.Service<
@@ -19,6 +28,8 @@ export class Importer extends Context.Service<
     readonly actor: Actor<ImportState, ImportEvent>;
     /** False if this build does not know the old app's server. */
     readonly hasCloud: boolean;
+    /** For the sign-in, which finds old accounts and brings their notes. */
+    readonly accounts: OldAccounts["Service"];
   }
 >()("@ichinichi/web/Importer") {
   static readonly layer = (server: OldServer | null) =>
@@ -31,7 +42,7 @@ export class Importer extends Context.Service<
             case "FindTraces":
               return { _tag: "TracesFound", traces: yield* findTraces } satisfies ImportEvent;
             case "Remember":
-              return writeSetting(SETTLED, command.mark === "Settled" ? "1" : "0");
+              return writeMark(command.mark);
             case "ReadDevice": {
               const { readDevice } = yield* reader;
               return yield* readDevice(command.password).pipe(
@@ -64,7 +75,49 @@ export class Importer extends Context.Service<
           run,
           onCrash: (): ImportEvent => ({ _tag: "StepCrashed" }),
         });
-        return { actor, hasCloud: server !== null };
+
+        /** Only in memory. Lost if the page closes, and then the next start offers it again. */
+        let arrival: {
+          readonly device: OldDevice | null;
+          readonly cloud: OldJournal;
+          readonly password: Redacted.Redacted<string>;
+        } | null = null;
+        const signIn = Effect.fnUntraced(function* (
+          email: string,
+          password: Redacted.Redacted<string>,
+        ) {
+          if (!server) return yield* new WrongCredentials();
+          const { readCloud, readDevice } = yield* Effect.tryPromise({
+            try: loadReader,
+            catch: () => new Offline(),
+          });
+          const readHere = (localPassword: Redacted.Redacted<string> | null) =>
+            readDevice(localPassword).pipe(Effect.orElseSucceed(() => null));
+          let device = yield* readHere(null);
+          if (device?.isLocked) {
+            // Many people use the same password for the device.
+            const opened = yield* readHere(password);
+            if (opened && !opened.isLocked) device = opened;
+          }
+          const cloud = yield* readCloud(server, email, password, device?.keys ?? new Map()).pipe(
+            Effect.catchTag("WrongSignIn", () => Effect.fail(new WrongCredentials())),
+          );
+          arrival = { device, cloud, password };
+          writeMark("Begun");
+        });
+        const accounts = OldAccounts.of({
+          wereUsedHere: Effect.map(findTraces, (traces) => traces?.hasSignedIn ?? false),
+          signIn,
+          isKnown: (password) =>
+            arrival !== null && Redacted.value(arrival.password) === Redacted.value(password),
+          bring: Effect.suspend(() => {
+            if (!arrival) return Effect.void;
+            const { device, cloud } = arrival;
+            arrival = null;
+            return actor.send({ _tag: "Arrived", device, cloud });
+          }),
+        });
+        return { actor, hasCloud: server !== null, accounts };
       }),
     );
 }

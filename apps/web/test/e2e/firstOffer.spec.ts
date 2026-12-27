@@ -234,26 +234,42 @@ test("offers nothing to somebody new, and does not load the code for it", async 
   expect(await hasReader()).toBe(false);
 });
 
-test("leads to the old account if its notes are not on this device, and signs in only when asked", async ({
-  page,
-}) => {
+/** Answers for the old server as if it knew nobody, and returns what it was asked. */
+async function refuseOldSignIns(page: Page): Promise<string[]> {
   const asked: string[] = [];
   await page.context().route(`${OLD_SERVER}/**`, (route) => {
     asked.push(`${route.request().method()} ${new URL(route.request().url()).pathname}`);
     return route.fulfill({ status: 400, json: { error_code: "invalid_credentials", msg: "no" } });
   });
+  return asked;
+}
+const accountDialog = (page: Page) => page.getByRole("dialog", { name: "Account" });
+async function signIn(page: Page, password: string) {
+  const dialog = accountDialog(page);
+  await dialog.getByLabel("Email").fill("somebody@example.com");
+  await dialog.getByLabel("Password").fill(password);
+  await dialog.getByRole("button", { name: "Sign in", exact: true }).click();
+}
+
+test("leads to the sign-in where somebody had an account, and asks the old server only then", async ({
+  page,
+}) => {
+  test.slow();
+  await new Cloud().connect(page.context());
+  const asked = await refuseOldSignIns(page);
   await page.goto(`${BUILT}/?year=2026`);
   await page.evaluate((flag) => localStorage.setItem(flag, "1"), HAS_SIGNED_IN);
   await page.reload();
-  await expect(offer(page)).toContainText("An account of the old app was used in this browser.");
-  await expect(offer(page)).toContainText("stays in the settings");
+  const welcome = page.getByRole("dialog", { name: "Welcome back" });
+  await expect(welcome).toContainText("Sign in with the email and password you already use");
   await page.waitForTimeout(500);
   expect(asked).toEqual([]);
-  const form = offer(page).getByRole("form", { name: "Did you sign in to the old app?" });
-  await form.getByLabel("Email").fill("somebody@example.com");
-  await form.getByLabel("Password").fill("not the password");
-  await form.getByRole("button", { name: "Sign in" }).click();
-  await expect(offer(page).getByRole("alert")).toHaveText("The email or the password is wrong.");
+  await welcome.getByRole("button", { name: "Sign in" }).click();
+  await signIn(page, "not the password");
+  await expect(accountDialog(page).getByRole("alert")).toHaveText(
+    "Invalid email or password. The old Ichinichi does not know them either.",
+    { timeout: 20_000 },
+  );
   expect(asked).toEqual(["POST /auth/v1/token"]);
 });
 
@@ -270,31 +286,34 @@ test("a build that does not know the old server does not offer to sign in there"
   await expect(offer(page)).toHaveCount(0);
 });
 
-test("tells who tries the old password that old accounts do not work here, and sends it nowhere", async ({
+test("sends the password to the old server only when told to, where the old app had no account", async ({
   page,
 }) => {
   test.slow();
   const cloud = new Cloud();
   await cloud.connect(page.context());
+  const asked = await refuseOldSignIns(page);
   const password = "my old password";
   await page.goto(`${BUILT}/?year=2026`);
   await inHeader(page, "Sign in").click();
-  const dialog = page.getByRole("dialog", { name: "Account" });
-  await dialog.getByLabel("Email").fill("somebody@example.com");
-  await dialog.getByLabel("Password").fill(password);
-  await dialog.getByRole("button", { name: "Sign in", exact: true }).click();
+  await signIn(page, password);
+  const dialog = accountDialog(page);
   await expect(dialog.getByRole("alert")).toHaveText("Invalid email or password.", {
     timeout: 20_000,
   });
-  await expect(dialog).toContainText("Accounts of the old app do not work here.");
   expect(cloud.sentWith(password)).toEqual([]);
-  expect(cloud.sent.filter(({ what }) => what.includes(OLD_SERVER))).toEqual([]);
+  expect(asked).toEqual([]);
+
+  await dialog.getByRole("button", { name: "Look for it there" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("The old Ichinichi does not know them");
+  expect(asked).toEqual(["POST /auth/v1/token"]);
+  expect(cloud.sentWith(password)).toEqual([`POST ${OLD_SERVER}/auth/v1/token?grant_type=password`]);
 
   await dialog.getByRole("button", { name: "Forgot password?" }).click();
-  await expect(dialog).toContainText("An account of the old app gets no link");
-  await dialog.getByRole("button", { name: "Create an account" }).click();
+  await expect(dialog).toContainText("No link comes for an account that you only used in the old");
+  await dialog.getByRole("button", { name: "Create a new account" }).click();
   await expect(button(page, "Create account")).toBeVisible();
-  await expect(dialog).toContainText("Then copy your notes");
+  await expect(dialog).toContainText("with your old email and password instead");
 });
 
 test("does not take an account of this app for one of the old app", async ({ page }) => {

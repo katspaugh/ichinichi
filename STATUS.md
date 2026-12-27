@@ -116,8 +116,11 @@ two devices. Use the dev server: the security policy of the built app only allow
   "Copy notes from the old app". It only reads the old data, can be repeated without
   adding anything twice, and lists what it could not read.
 - Where the current app was used, the first start offers this by itself, after the
-  introduction. If only an account was used, the offer leads to the sign-in for it. "Not
-  now" and a finished copy are remembered.
+  introduction. If an account was used, the offer leads to the sign-in. "Not now" and a
+  finished copy are remembered.
+- An account of the current app moves at its first sign-in: enter the same email and
+  password, choose a new password, keep the recovery key, and the notes are copied. The
+  old account is only read.
 - Export of notes and images as Markdown. It lists what it could not read.
 - Several tabs at once, use without a connection, and an offer to update.
 - The browser tests run in Chromium, Firefox and WebKit, the engine of Safari. What they
@@ -158,8 +161,7 @@ Elsewhere:
 - The import finds notes only at the web address where they were written, so on
   `127.0.0.1` it finds none of yours. Copying from the old account on the server is
   switched off unless a build names that server, and was only tried with made-up notes on
-  a local Supabase. Only such a build tells people at the sign-in that accounts of the
-  current app do not work here.
+  a local Supabase. Only such a build can move accounts at the sign-in.
 - Served from the web address of the current app, the new app replaces the exact location
   that the current app stored with one rounded to about 10 km. Notes are not touched.
 - If a damaged row held an edit that was not synced, only the log says so.

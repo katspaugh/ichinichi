@@ -13,6 +13,7 @@ import { Effect, Redacted } from "effect";
 import { describe, expect, it } from "vitest";
 import {
   choicesOf,
+  chosenJournals,
   found,
   machine as machineAfter,
   type Choosing,
@@ -273,6 +274,51 @@ describe("the offer at the first start", () => {
     expect(end).toEqual([remember("Settled")]);
     expect(machine.transition(finished, { _tag: "Closed" })).toEqual([closed]);
     expect(machine.transition(importing, { _tag: "StepCrashed" })).toEqual([{ _tag: "Crashed" }]);
+  });
+});
+
+describe("the notes of an old account that has just signed in", () => {
+  const cloud = journal({ id: "me", unreadNotes: [] });
+  const arrived = (found: OldDevice | null, notes = cloud): ImportEvent => ({
+    _tag: "Arrived",
+    device: found,
+    cloud: notes,
+  });
+  const withNote = journal({ id: "me" });
+
+  it("are copied without a question, with those written here before the account", () => {
+    const [state, commands] = after(arrived(device(), withNote));
+    expect(state).toMatchObject({ _tag: "Importing", leftOut: [] });
+    expect(commands).toEqual([
+      { _tag: "Remember", mark: "Begun" },
+      { _tag: "Import", journals: [...device().journals, withNote] },
+    ]);
+  });
+
+  it("are copied in place of the offer, whatever that was doing", () => {
+    for (const before of [[], [{ _tag: "Opened" }], opened()] as const) {
+      expect(after(...before, arrived(null, withNote))[0]._tag).toBe("Importing");
+    }
+    const [importing] = after(...opened(), { _tag: "ImportAsked" });
+    expect(machine.transition(importing, arrived(null, withNote))).toEqual([importing]);
+  });
+
+  it("wait for an answer if there are locked notes, or notes of another account", () => {
+    const theirs = device(false, [journal({ id: "someone else" })]);
+    for (const found of [device(true), theirs]) {
+      const [state, commands] = after(arrived(found, withNote));
+      expect(state).toMatchObject({ _tag: "Choosing", cloud: withNote, account: "me", offer: null });
+      expect(commands).toBeUndefined();
+      const chosen = chosenJournals(state as Choosing).map(({ id }) => id);
+      expect(chosen).not.toContain("someone else");
+    }
+  });
+
+  it("are not mentioned if there are none", () => {
+    expect(after(arrived(null))).toEqual([
+      { _tag: "Closed" },
+      [{ _tag: "Remember", mark: "Settled" }],
+    ]);
   });
 });
 

@@ -27,6 +27,12 @@ export class WrongCurrentPassword extends Schema.TaggedError<WrongCurrentPasswor
   "WrongCurrentPassword",
   {},
 ) {}
+/** Neither this app nor the old one has such an account. */
+export class UnknownToOld extends Schema.TaggedError<UnknownToOld>()("UnknownToOld", {}) {}
+/** An account of the old app that has one here already, with another password. */
+export class AlreadyMoved extends Schema.TaggedError<AlreadyMoved>()("AlreadyMoved", {}) {}
+/** The old server has seen this password. */
+export class PasswordReused extends Schema.TaggedError<PasswordReused>()("PasswordReused", {}) {}
 export class PasswordsDiffer extends Schema.TaggedError<PasswordsDiffer>()("PasswordsDiffer", {}) {}
 
 /** What was typed last is not stored, so this is no time to leave the page. */
@@ -48,6 +54,9 @@ export type AccountError =
   | PasswordTooWeak
   | PasswordCheckUnavailable
   | PasswordsDiffer
+  | PasswordReused
+  | UnknownToOld
+  | AlreadyMoved
   | WrongCurrentPassword
   | LinkForOther
   | KeyDerivationFailed
@@ -64,6 +73,12 @@ export function explainAccountError(error: AccountError): string {
   switch (error._tag) {
     case "WrongCredentials":
       return "Invalid email or password.";
+    case "UnknownToOld":
+      return "Invalid email or password. The old Ichinichi does not know them either.";
+    case "AlreadyMoved":
+      return "You have moved to the new Ichinichi before. Sign in with the password you chose then.";
+    case "PasswordReused":
+      return "This is your old password. Choose another one.";
     case "AccountExists":
       return "An account with this email already exists.";
     case "EmailNotConfirmed":

@@ -1,5 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { BUILT, expect, test } from "./app";
+import { Cloud } from "./cloud";
 import { installOldApp, NO_BLOBS, old, openImport, unlock } from "./oldApp";
 
 /** Every database but the new app's, with its version and contents, and all settings. */
@@ -161,4 +162,70 @@ test("the built app copies notes that only the old account has, and only reads t
   expect(await oldData(page)).toEqual(before);
   expect(writes).toEqual([]);
   expect(refused).toEqual([]);
+});
+
+test.describe("where the old app had an account", () => {
+  test.use({ offersOldNotes: true });
+
+  test("an old account moves by signing in as before, and its notes come along", async ({ page }) => {
+    test.slow();
+    const oldPassword = "old cloud password";
+    const newPassword = "sturdy walnut ferry 27";
+    const cloud = new Cloud();
+    await cloud.connect(page.context());
+    for (const secret of [newPassword, "from the cloud", "21-03-2026", "2026-03-21"]) {
+      cloud.secrets.add(secret);
+    }
+    const writes = await fakeServer(page);
+    await page.goto(`${BUILT}/?year=2026`);
+    await page.evaluate(() => localStorage.setItem("dailynote_has_logged_in_v1", "1"));
+    await page.reload();
+    await page
+      .getByRole("dialog", { name: "Welcome back" })
+      .getByRole("button", { name: "Sign in" })
+      .click();
+
+    const dialog = page.getByRole("dialog", { name: "Account" });
+    await dialog.getByLabel("Email").fill(EMAIL);
+    await dialog.getByLabel("Password").fill(oldPassword);
+    await dialog.getByRole("button", { name: "Sign in", exact: true }).click();
+    await expect(dialog.getByRole("heading", { name: "Welcome back" })).toBeVisible({
+      timeout: 20_000,
+    });
+    await dialog.getByLabel("New password").fill(oldPassword);
+    await dialog.getByLabel("Confirm password").fill(oldPassword);
+    await dialog.getByRole("button", { name: "Continue" }).click();
+    await expect(dialog.getByRole("alert")).toHaveText("This is your old password. Choose another one.");
+    expect(cloud.users).toHaveLength(0);
+    await dialog.getByLabel("New password").fill(newPassword);
+    await dialog.getByLabel("Confirm password").fill(newPassword);
+    await dialog.getByRole("button", { name: "Continue" }).click();
+    const shown = page.getByTestId("recovery-key");
+    await expect(shown).toBeVisible({ timeout: 20_000 });
+    const key = (await shown.textContent()) ?? "";
+    await dialog.getByRole("button", { name: "I have saved it" }).click();
+    await dialog.getByLabel("Recovery key").fill(key);
+    await dialog.getByRole("button", { name: "Turn on sync" }).click();
+
+    // Nothing else to press.
+    const result = page.getByRole("dialog", { name: "Copy your old notes" });
+    await expect(result).toContainText("copied and checked.", { timeout: 20_000 });
+    await expect(result.getByRole("listitem").first()).toBeVisible();
+    await result.getByRole("button", { name: "Done" }).click();
+    await expect(page.locator("header").getByRole("button", { name: "Synced" })).toBeVisible({
+      timeout: 20_000,
+    });
+    expect(cloud.records.size).toBeGreaterThan(1);
+    await expectOnce(page, "21-03-2026", "from the cloud");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+
+    expect(writes).toEqual([]);
+    // The old server has always known this password. Nobody else gets to see it.
+    expect(cloud.sentWith(oldPassword)).toEqual([
+      "POST https://old-notes-test.supabase.co/auth/v1/token?grant_type=password",
+    ]);
+    // Its own files are named by their day. Reading them is all that may tell it one.
+    const files = "https://old-notes-test.supabase.co/storage/v1/object/note-images/";
+    expect(cloud.leaks().filter((leak) => !leak.includes(` in GET ${files}`))).toEqual([]);
+  });
 });

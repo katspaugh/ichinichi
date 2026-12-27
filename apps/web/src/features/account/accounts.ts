@@ -2,7 +2,7 @@ import { BlobStore, RecordStore, RemoteJournal, type SyncPermit } from "@ichinic
 import { Journal } from "@ichinichi/journal";
 import { spawn, type Actor } from "@ichinichi/machine";
 import { layer as engineLayer, SyncEngine, SyncLock } from "@ichinichi/sync";
-import { Context, Effect, Layer, Schedule, Scope, Stream, SubscriptionRef } from "effect";
+import { Context, Effect, Layer, Schedule, Scope, Stream, SubscriptionRef, type Redacted } from "effect";
 import { crashed } from "../../platform/crashed";
 import { RemoteImages } from "../../platform/remoteImages";
 import {
@@ -15,7 +15,16 @@ import {
   storeDraft,
   unlock,
 } from "./accountKeys";
-import { LinkExpired, LinkForOther, NotStored, type AccountError } from "./errors";
+import {
+  AlreadyMoved,
+  LinkExpired,
+  LinkForOther,
+  NotStored,
+  PasswordReused,
+  UnknownToOld,
+  WrongCredentials,
+  type AccountError,
+} from "./errors";
 import { catchUp, countUnsynced, moveTo, relate } from "./join";
 import { ActiveJournal, buildApart, DeviceJournals, toReceipt } from "./journals";
 import {
@@ -25,6 +34,7 @@ import {
   type AccountState,
   type Ready,
 } from "./machine";
+import { OldAccounts } from "./oldAccounts";
 import { Page } from "./page";
 import { Passwords } from "./passwords";
 import { claim, DeviceRegistry, infoOf, type Account } from "./registry";
@@ -40,6 +50,7 @@ type Needs =
   | DeviceJournals
   | DeviceRegistry
   | Journal
+  | OldAccounts
   | Page
   | Passwords
   | RemoteImages
@@ -97,6 +108,7 @@ const make = Effect.gen(function* () {
   const active = yield* ActiveJournal;
   const journals = yield* DeviceJournals;
   const notes = yield* Journal;
+  const old = yield* OldAccounts;
   const page = yield* Page;
   const passwords = yield* Passwords;
   const registry = yield* DeviceRegistry;
@@ -152,10 +164,40 @@ const make = Effect.gen(function* () {
     link = null;
   });
 
+  /** The old server gets the password as it is typed, so only if that is likely to be right. */
+  const isLikelyOld = Effect.gen(function* () {
+    if (!(yield* old.wereUsedHere)) return false;
+    // Whoever has moved may mistype the new password, which must stay here.
+    const { journals } = yield* registry.read;
+    return journals.every(({ account }) => account === null);
+  });
+
+  const findOldAccount = (email: string, password: Redacted.Redacted<string>) =>
+    Effect.as(old.signIn(email, password), { _tag: "OldAccountFound", email } as const);
+
+  const moveHere = Effect.fnUntraced(function* (
+    email: string,
+    password: Redacted.Redacted<string>,
+  ): Effect.fn.Return<AccountEvent, AccountError> {
+    if (old.isKnown(password)) return yield* new PasswordReused();
+    yield* passwords.check(password, email);
+    const { loginSecret, wrappingKey } = yield* passwords.derive(email, password);
+    const { auth } = yield* server.connect;
+    const account = yield* auth.signUp(email, loginSecret).pipe(
+      // An earlier try may have got this far, with the same password.
+      Effect.catchTag("AccountExists", () => auth.signIn(email, loginSecret)),
+      Effect.catchTag("WrongCredentials", () => Effect.fail(new AlreadyMoved())),
+    );
+    return account
+      ? { _tag: "Authenticated", account, secret: wrappingKey }
+      : { _tag: "EmailSent", email, purpose: "Confirm" };
+  });
+
   const authenticate = Effect.fnUntraced(function* ({
     mode,
     email,
     password,
+    mayBeOld,
   }: Extract<AccountCommand, { _tag: "Authenticate" }>): Effect.fn.Return<
     AccountEvent,
     AccountError
@@ -163,9 +205,22 @@ const make = Effect.gen(function* () {
     if (mode === "SignUp") yield* passwords.check(password, email);
     const { loginSecret, wrappingKey } = yield* passwords.derive(email, password);
     const { auth } = yield* server.connect;
-    const account = yield* mode === "SignUp"
-      ? auth.signUp(email, loginSecret)
-      : auth.signIn(email, loginSecret);
+    if (mode === "SignIn") {
+      const known = yield* auth.signIn(email, loginSecret).pipe(
+        Effect.catchTag("WrongCredentials", (error) =>
+          mayBeOld ? Effect.succeed(null) : Effect.fail(error),
+        ),
+      );
+      if (known) return { _tag: "Authenticated", account: known, secret: wrappingKey };
+      if (!(yield* isLikelyOld)) return yield* new WrongCredentials();
+      return yield* findOldAccount(email, password).pipe(
+        Effect.mapError(({ _tag }) =>
+          // Nobody has asked for the old server, so nothing is said of it if it does not answer.
+          _tag === "WrongCredentials" ? new UnknownToOld() : new WrongCredentials(),
+        ),
+      );
+    }
+    const account = yield* auth.signUp(email, loginSecret);
     return account
       ? { _tag: "Authenticated", account, secret: wrappingKey }
       : { _tag: "EmailSent", email, purpose: "Confirm" };
@@ -225,6 +280,14 @@ const make = Effect.gen(function* () {
         return start;
       case "Authenticate":
         return authenticate(command);
+      case "FindOldAccount":
+        return findOldAccount(command.email, command.password).pipe(
+          Effect.catchTag("WrongCredentials", () => Effect.fail(new UnknownToOld())),
+        );
+      case "MoveHere":
+        return moveHere(command.email, command.password);
+      case "BringOldNotes":
+        return old.bring;
       case "SendReset":
         return Effect.flatMap(server.connect, ({ auth }) => auth.sendReset(command.email)).pipe(
           Effect.as({ _tag: "EmailSent", email: command.email, purpose: "Reset" } as const),

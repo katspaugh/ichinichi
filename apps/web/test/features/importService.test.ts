@@ -63,6 +63,7 @@ async function withApp<A>(
       also?: (state: Extract<ImportState, { _tag: T }>) => boolean,
     ) => Promise<Extract<ImportState, { _tag: T }>>;
     read: (day: string) => Promise<ReadonlyArray<string> | undefined>;
+    accounts: Importer["Service"]["accounts"];
   }) => Promise<A>,
 ): Promise<A> {
   const scope = Effect.runSync(Scope.make());
@@ -81,9 +82,10 @@ async function withApp<A>(
       scope,
     ),
   );
-  const { actor } = Context.get(services, Importer);
+  const { actor, accounts } = Context.get(services, Importer);
   try {
     return await body({
+      accounts,
       send: (event) => Effect.runPromise(actor.send(event)),
       until: (tag, also = () => true) =>
         Effect.runPromise(
@@ -164,6 +166,49 @@ it("lists what could not be stored, and copies it the next time", async () => {
   expect(kept.get(SETTLED)).toBe("0");
   expect(await withApp(store, importAll)).toMatchObject({ imported: days, problems: [] });
   expect(kept.get(SETTLED)).toBe("1");
+});
+
+/** The old server, with one account that has one note. */
+function serveOldAccount() {
+  const json = (body: unknown, status = 200) => Response.json(body, { status });
+  vi.stubGlobal("fetch", async (input: RequestInfo, init?: RequestInit) => {
+    const request = new Request(input, init);
+    const { pathname, searchParams } = new URL(request.url);
+    if (request.method === "GET") {
+      const isFirst = pathname === "/rest/v1/notes" && !searchParams.has("date");
+      return json(isFirst ? [{ date: "09-03-2026", ciphertext: "AAAA", nonce: "AAAA", key_id: "lost" }] : []);
+    }
+    if ((await request.json()).password !== "right") {
+      return json({ code: 400, error_code: "invalid_credentials", msg: "no" }, 400);
+    }
+    const user = { id: "u", aud: "authenticated", app_metadata: {}, user_metadata: {}, created_at: "" };
+    return json({ access_token: "t", token_type: "bearer", expires_in: 3600, refresh_token: "r", user });
+  });
+}
+
+it("brings the notes of an old account and of this device once the new account is ready", async () => {
+  serveOldAccount();
+  const store = await newStore();
+  await withApp(store, async ({ accounts, until }) => {
+    const signIn = (password: string) =>
+      Effect.runPromise(Effect.flip(accounts.signIn("a@example.com", Redacted.make(password))));
+    expect((await signIn("wrong"))._tag).toBe("WrongCredentials");
+    expect(kept.has(SETTLED)).toBe(false);
+    await Effect.runPromise(accounts.signIn("a@example.com", Redacted.make("right")));
+    expect(accounts.isKnown(Redacted.make("right"))).toBe(true);
+    expect(accounts.isKnown(Redacted.make("another"))).toBe(false);
+    // Should the page close now, the next start offers it.
+    expect(kept.get(SETTLED)).toBe("0");
+    expect((await until("Unasked"))._tag).toBe("Unasked");
+    await Effect.runPromise(accounts.bring);
+    const { report } = await until("Finished");
+    expect(report.imported).toEqual(days);
+    // What cannot be read is not passed over in silence.
+    expect(report.problems).toMatchObject([{ _tag: "NoteNotRead", date: "09-03-2026", place: "cloud" }]);
+    expect(kept.get(SETTLED)).toBe("1");
+  });
+  expect(await textsOf(store)).toEqual(allTexts);
+  expect(JSON.stringify([...kept])).not.toContain("right");
 });
 
 it("signs in to the old server by itself, and leaves the old app's session alone", async () => {

@@ -13,7 +13,7 @@ vi.setConfig({ testTimeout: 30_000 });
 const server = { url: "https://old.example.com", publicKey: "public" };
 const intro = { name: "intro", Overlay: Intro };
 const open = (knownServer: typeof server | null = server) =>
-  run("/", [search, intro, importNotes(knownServer)]);
+  run("/", [search, intro, importNotes(knownServer).feature]);
 
 const offer = () => screen.queryByRole("dialog", { name: "Copy your old notes" });
 const offered = () => screen.findByRole("dialog", { name: "Copy your old notes" });
@@ -142,6 +142,42 @@ it("leads to the old account if only that may have notes, and asks no server bef
   expect(screen.getByRole("form", { name: "Did you sign in to the old app?" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Copy notes" })).toBeNull();
   expect(fetch).not.toHaveBeenCalled();
+});
+
+it("leads to the sign-in where there are accounts, and copies here only if that is chosen", async () => {
+  await installOldNotes([oldNote("01-03-2026", "<p>old text</p>")]);
+  hadAccount();
+  const signIn = vi.fn();
+  await run("/", [importNotes(server, () => signIn).feature]);
+  const welcome = () => screen.queryByRole("dialog", { name: "Welcome back" });
+  await waitFor(() => expect(welcome()).toBeTruthy());
+  expect(welcome()?.textContent).toContain("Sign in with the email and password you already use");
+  expect(screen.queryByLabelText("Email")).toBeNull();
+  press("Copy without signing in");
+  expect((await offered()).textContent).toContain("Found on this device: 1 day with notes.");
+  await close();
+
+  // That was no answer yet, and neither is opening the sign-in.
+  for (const times of [1, 2]) {
+    await run("/", [importNotes(server, () => signIn).feature]);
+    await waitFor(() => expect(welcome()).toBeTruthy());
+    press("Sign in");
+    await waitFor(() => expect(welcome()).toBeNull());
+    expect(signIn).toHaveBeenCalledTimes(times);
+    await close();
+  }
+  // Somebody who is signed in already has only the form here.
+  await run("/", [importNotes(server, () => null).feature]);
+  await offered();
+  expect(screen.getByLabelText("Email")).toBeTruthy();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("does not speak of signing in to somebody who never had an account", async () => {
+  await installOldNotes([oldNote("01-03-2026", "<p>old text</p>")]);
+  await run("/", [importNotes(server, () => vi.fn()).feature]);
+  expect((await offered()).textContent).toContain("Found on this device: 1 day with notes.");
+  expect(screen.getByRole("button", { name: "Copy notes" })).toBeTruthy();
 });
 
 it("comes back for an old account whose import was cut off, where the old app was never used", async () => {

@@ -301,8 +301,16 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
       are and that the import stays in the settings. "Not now" and a finished import are
       remembered in this browser. If it was only closed, or the page closed while copying, or
       something could not be stored or fetched, the next start offers it again. Where nothing was left behind, nothing is shown.
-- [x] **Differs:** if this device has no old notes but somebody had an account, the offer leads
-      to the sign-in for it. A build that does not know the old server says so instead.
-      Nothing is sent there before the user signs in.
-- [x] **Differs:** where the build knows the old server, the sign-in form and the message after
-      "Forgot password?" say that accounts of the old app do not work here, and what to do.
+- [x] **Differs:** if somebody had an account, the offer leads to the usual sign-in instead.
+      Notes that are on the device can also be copied without it. A build that does not know
+      the old server says so.
+- [x] **Differs:** an account of the old app moves at its first sign-in. The user enters the
+      email and password of the old app, chooses a new password and keeps the recovery key.
+      Then the notes of the account and of this device are copied without another question,
+      unless some are locked or belong to somebody else. The old account is only read.
+- [x] **Differs:** the old password goes to the old server only after the new one has refused
+      it, and unasked only in a browser where the old app had an account and this app has
+      none. Elsewhere the user has to press "Look for it there". The old password cannot be
+      chosen again.
+- [x] **Differs:** where the build knows the old server, the message after "Forgot password?"
+      says that no link comes for an account of the old app, and what to do.

@@ -126,11 +126,12 @@ export function describe({ scene, sync, left }: AccountState): Indicator | null 
         detail: "This page has to be loaded again to show the right notes.",
       };
     case "SignedOut":
+    case "Returning":
       return { label: "Sign in", tone: "Plain", detail: "Sync your notes across devices." };
     case "Linked":
       return describeSync({ sync, left });
     case "SignOut":
-      return describe({ scene: scene.back, sync, isOpen: true, left });
+      return describe({ scene: scene.back, sync, isOpen: true, left, bringsOld: false });
     case "EmailSent":
       return { label: "Check email", tone: "Plain", detail: "We have sent you an email." };
     case "Finding":

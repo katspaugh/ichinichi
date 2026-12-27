@@ -16,6 +16,7 @@ import {
 import { ActiveJournal, activeJournalLayer } from "../../../src/features/account/journals";
 import type { EmailLink } from "../../../src/features/account/link";
 import type { AccountEvent, AccountState, Scene } from "../../../src/features/account/machine";
+import { OldAccounts } from "../../../src/features/account/oldAccounts";
 import { Page } from "../../../src/features/account/page";
 import { Passwords } from "../../../src/features/account/passwords";
 import type { Account } from "../../../src/features/account/registry";
@@ -130,8 +131,21 @@ export const makeCloud = Effect.gen(function* () {
     };
   };
 
+  /** The server of the old app, which knows passwords as they are. */
+  const old = {
+    passwords: new Map<string, string>(),
+    /** Whether the old app was used on this device by somebody with an account. */
+    wereUsedHere: false,
+    isOnline: true,
+    /** Every password it was sent. */
+    asked: new Array<string>(),
+    /** How often notes were copied. */
+    brought: 0,
+  };
+
   return {
     connect,
+    old,
     users,
     seen: memory.seen,
     requests: () => requests,
@@ -165,6 +179,28 @@ const passwords = Passwords.of({
     }),
 });
 
+const oldAccountsOf = ({ old }: Cloud) => {
+  let known: string | null = null;
+  return Layer.succeed(
+    OldAccounts,
+    OldAccounts.of({
+      wereUsedHere: Effect.sync(() => old.wereUsedHere),
+      signIn: (email, password) =>
+        Effect.suspend((): Effect.Effect<void, WrongCredentials | Offline> => {
+          if (!old.isOnline) return Effect.fail(new Offline());
+          old.asked.push(Redacted.value(password));
+          if (old.passwords.get(email) !== Redacted.value(password)) {
+            return Effect.fail(new WrongCredentials());
+          }
+          known = Redacted.value(password);
+          return Effect.void;
+        }),
+      isKnown: (password) => Redacted.value(password) === known,
+      bring: Effect.sync(() => void old.brought++),
+    }),
+  );
+};
+
 export const makeProfile = Effect.map(makeDevice, (device) => ({
   device,
   session: null as Account | null,
@@ -197,6 +233,7 @@ export const life = <A, E>(
           }),
         ),
         Layer.succeed(Passwords, passwords),
+        oldAccountsOf(cloud),
         Layer.succeed(Server, Server.of({ connect: Effect.succeed(cloud.connect(profile)) })),
         unsharedLock,
         RemoteImages.layer,

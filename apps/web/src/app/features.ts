@@ -1,4 +1,4 @@
-import { account } from "../features/account";
+import { account, useSignIn } from "../features/account";
 import { deleted } from "../features/deleted";
 import { exporting } from "../features/export";
 import { importNotes, oldServer } from "../features/import";
@@ -13,6 +13,8 @@ import { search } from "../features/search";
 import { weather } from "../features/weather";
 import type { Feature } from "../ui/feature";
 
+const oldNotes = importNotes(oldServer, useSignIn);
+
 /**
  * Everything that plugs into the app. To add a feature, export a `Feature` from
  * its `index.ts` and add one line here. Order is the order on screen.
@@ -22,12 +24,12 @@ export const features: ReadonlyArray<Feature> = [
   autotags,
   habits,
   { name: "intro", Overlay: Intro },
-  account(oldServer !== null),
+  account(oldNotes.oldAccounts),
   { name: "messages", Overlay: Messages },
   updates,
   weather,
   deleted,
-  importNotes(oldServer),
+  oldNotes.feature,
   exporting,
   links,
   keyboard,

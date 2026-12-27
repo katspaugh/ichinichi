@@ -12,7 +12,7 @@ const linked = {
   task: null,
 } as const satisfies Scene;
 const about = (sync: SyncState | null, left: AccountState["left"] = 0) =>
-  say({ scene: linked, sync, isOpen: false, left })!;
+  say({ scene: linked, sync, isOpen: false, left, bringsOld: false })!;
 
 const problems: Record<SyncProblem["_tag"], SyncProblem> = {
   Refused: { _tag: "Refused", item, message: "no" },
@@ -71,7 +71,7 @@ describe("the sync indicator", () => {
     const leaving: Scene = {
       _tag: "SignOut", account: linked.account, back: linked, unsynced: 0, hidesNotes: true, isBusy: false, error: null,
     };
-    expect(say({ scene: leaving, sync: idle([]), isOpen: true, left: 1 })?.label).toBe("Not synced");
+    expect(say({ scene: leaving, sync: idle([]), isOpen: true, left: 1, bringsOld: false })?.label).toBe("Not synced");
   });
 
   it("tells what to do about every problem", () => {

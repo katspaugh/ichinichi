@@ -19,13 +19,49 @@ type WithOld<Tag> = Props<Tag> & { readonly hasOldAccounts: boolean };
 const plural = (count: number, one: string, many = `${one}s`) =>
   `${count} ${count === 1 ? one : many}`;
 
-const copyNotes = "Then copy your notes: “Copy notes from the old app” is in the settings.";
-
-const NewAccount = ({ send, isBusy = false }: { readonly send: Send; readonly isBusy?: boolean }) => (
-  <Link disabled={isBusy} onClick={() => send({ _tag: "ModeChosen", mode: "SignUp" })}>
-    Create an account
-  </Link>
-);
+/** For people of the old app. */
+function OldAccounts({ scene, send }: Props<"SignedOut">) {
+  const { mode, isBusy, error } = scene;
+  if (mode === "SignUp") {
+    return (
+      <Note>
+        Used Ichinichi before?{" "}
+        <Link disabled={isBusy} onClick={() => send({ _tag: "ModeChosen", mode: "SignIn" })}>
+          Sign in
+        </Link>{" "}
+        with your old email and password instead, and your notes come along.
+      </Note>
+    );
+  }
+  if (error?._tag !== "WrongCredentials") {
+    return (
+      <Note>
+        Used Ichinichi before? Sign in with the same email and password, and your notes come along.
+      </Note>
+    );
+  }
+  return (
+    <Note>
+      Is this your account from the old Ichinichi?{" "}
+      <Link
+        disabled={isBusy}
+        onClick={() => {
+          const form = document.getElementById("account-password")?.closest("form");
+          if (!form?.reportValidity()) return;
+          const fields = new FormData(form);
+          send({
+            _tag: "OldAccountNamed",
+            email: String(fields.get("email")).trim(),
+            password: Redacted.make(String(fields.get("password"))),
+          });
+        }}
+      >
+        Look for it there
+      </Link>
+      . This sends the password to the old server, as the old app did.
+    </Note>
+  );
+}
 
 function SignIn({ scene, send, hasOldAccounts }: WithOld<"SignedOut">) {
   const { mode, email, isBusy, error } = scene;
@@ -67,18 +103,7 @@ function SignIn({ scene, send, hasOldAccounts }: WithOld<"SignedOut">) {
           <Note>At least 12 characters. A few unrelated words work well.</Note>
         )}
       </Form>
-      {hasOldAccounts && (
-        <Note>
-          {isSignIn ? (
-            <>
-              Used Ichinichi before? Accounts of the old app do not work here.{" "}
-              <NewAccount send={send} isBusy={isBusy} /> with a new password. {copyNotes}
-            </>
-          ) : (
-            <>Coming from the old app? Choose a new password, not your old one. {copyNotes}</>
-          )}
-        </Note>
-      )}
+      {hasOldAccounts && <OldAccounts scene={scene} send={send} />}
       {isSignIn && <Forgotten send={send} isBusy={isBusy} />}
       <Note>
         {isSignIn ? "Don't have an account? " : "Already have an account? "}
@@ -130,8 +155,11 @@ function EmailSent({ scene, send, hasOldAccounts }: WithOld<"EmailSent">) {
       <Action onClick={() => send({ _tag: "ModeChosen", mode: "SignIn" })}>Back to sign in</Action>
       {isReset && hasOldAccounts && (
         <Note>
-          An account of the old app gets no link, because it does not work here.{" "}
-          <NewAccount send={send} /> with a new password. {copyNotes}
+          No link comes for an account that you only used in the old Ichinichi.{" "}
+          <Link onClick={() => send({ _tag: "ModeChosen", mode: "SignUp" })}>
+            Create a new account
+          </Link>{" "}
+          instead. Notes that are still on this device can be copied in the settings.
         </Note>
       )}
     </>
@@ -171,9 +199,10 @@ function PasswordNeeded({ scene, send }: Props<"PasswordNeeded">) {
   );
 }
 
-/** For a new password. `asksCurrent` is false for somebody who forgot it. */
-function PasswordForm({ email, asksCurrent, isBusy, error, send }: {
+/** For a new password. `asksCurrent` is false for somebody who has none here, or forgot it. */
+function PasswordForm({ email, action = "Save password", asksCurrent, isBusy, error, send }: {
   readonly email: string;
+  readonly action?: string;
   readonly asksCurrent: boolean;
   readonly isBusy: boolean;
   readonly error: AccountError | null;
@@ -181,7 +210,7 @@ function PasswordForm({ email, asksCurrent, isBusy, error, send }: {
 }) {
   return (
     <Form
-      action="Save password"
+      action={action}
       isBusy={isBusy}
       error={error}
       onSubmit={(read) =>
@@ -218,6 +247,31 @@ function PasswordForm({ email, asksCurrent, isBusy, error, send }: {
         readOnly={isBusy}
       />
     </Form>
+  );
+}
+
+/** Somebody with an account of the old app, whose notes are read already. */
+function Returning({ scene, send }: Props<"Returning">) {
+  const { email, isBusy, error } = scene;
+  return (
+    <>
+      <Heading title="Welcome back">
+        Your notes are found. From now on they are encrypted so that only you can read them. For
+        that, choose a new password: the old server has seen the old one. Then your notes come along
+        by themselves.
+      </Heading>
+      <PasswordForm
+        email={email}
+        action="Continue"
+        asksCurrent={false}
+        isBusy={isBusy}
+        error={error}
+        send={send}
+      />
+      <Note>
+        At least 12 characters. A few unrelated words work well. Nothing changes in the old account.
+      </Note>
+    </>
   );
 }
 
@@ -512,6 +566,8 @@ function content(state: AccountState, send: Send, hasOldAccounts: boolean): Reac
       return <SignIn scene={scene} send={send} hasOldAccounts={hasOldAccounts} />;
     case "EmailSent":
       return <EmailSent scene={scene} send={send} hasOldAccounts={hasOldAccounts} />;
+    case "Returning":
+      return <Returning scene={scene} send={send} />;
     case "PasswordNeeded":
       return <PasswordNeeded scene={scene} send={send} />;
     case "NewPassword":
@@ -540,7 +596,7 @@ function content(state: AccountState, send: Send, hasOldAccounts: boolean): Reac
 
 /**
  * Everything about the account that needs an answer, one step at a time. `hasOldAccounts`:
- * people may come with an account of the old app, which does not work here.
+ * people may come with an account of the old app.
  */
 export function AccountDialog({ hasOldAccounts }: { readonly hasOldAccounts: boolean }) {
   const [state, send] = useActor(useService(Accounts));

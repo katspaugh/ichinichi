@@ -35,8 +35,8 @@ export interface Choosing {
     | "Crashed"
     | null;
   /**
-   * What the app offered by itself: to copy this device's notes, or, if it has none, those
-   * of an old account. Null if the user came here through the settings.
+   * What the app offered by itself: to copy this device's notes, or, if somebody had an
+   * account here, those of that. Null if the user came here through the settings.
    */
   readonly offer: "Notes" | "Account" | null;
 }
@@ -55,7 +55,7 @@ export type ImportState =
   /** Nothing is on screen in this state and the next two. No answer is remembered here. */
   | { readonly _tag: "Unasked"; readonly mark: Unsettled }
   | { readonly _tag: "Searching"; readonly mark: Unsettled }
-  | { readonly _tag: "Reading"; readonly traces: Traces }
+  | { readonly _tag: "Reading"; readonly traces: Traces; readonly mark: Unsettled }
   | { readonly _tag: "Closed" }
   | { readonly _tag: "Looking" }
   | Choosing
@@ -78,6 +78,10 @@ export type ImportEvent =
   | { readonly _tag: "SignInAsked"; readonly signIn: SignIn }
   | { readonly _tag: "SignedIn"; readonly cloud: OldJournal }
   | { readonly _tag: "SignInFailed"; readonly error: WrongSignIn | RemoteError }
+  /** Rather than to sign in. */
+  | { readonly _tag: "DeviceChosen" }
+  /** The user has signed in with an old account, and expects its notes here. */
+  | { readonly _tag: "Arrived"; readonly device: OldDevice | null; readonly cloud: OldJournal }
   | { readonly _tag: "JournalToggled"; readonly id: string }
   | { readonly _tag: "ImportAsked" }
   | { readonly _tag: "Progressed"; readonly progress: Progress }
@@ -236,6 +240,8 @@ function choose(state: Choosing, event: ImportEvent): Next {
     }
     case "Declined":
       return [{ _tag: "Closed" }, [{ _tag: "Remember", mark: "Settled" }]];
+    case "DeviceChosen":
+      return [{ ...state, offer: null }];
     case "JournalToggled": {
       const choice = choicesOf(state).find(({ id }) => id === event.id);
       if (!choice) return [state];
@@ -263,11 +269,26 @@ const choosing = (device: OldDevice | null, more: Partial<Choosing> = {}): Choos
 });
 
 /** Says nothing if there is nothing to copy and no account that may have something. */
-function offer(device: OldDevice | null, { hasSignedIn }: Traces): ImportState {
+function offer(
+  device: OldDevice | null,
+  { traces: { hasSignedIn }, mark }: Extract<ImportState, { readonly _tag: "Reading" }>,
+): ImportState {
   const state = choosing(device);
+  if (hasSignedIn || device?.journals.some(({ id }) => id !== WITHOUT_ACCOUNT)) {
+    return { ...state, offer: "Account" };
+  }
   if (choicesOf(state).length > 0) return { ...state, offer: "Notes" };
-  const hadAccount = hasSignedIn || device?.journals.some(({ id }) => id !== WITHOUT_ACCOUNT);
-  return hadAccount ? { ...state, offer: "Account" } : { _tag: "Closed" };
+  // An old account can be copied where the old app was never used, so without its traces.
+  return mark === "Begun" ? { ...state, offer: "Account" } : { _tag: "Closed" };
+}
+
+/** Copies at once, unless there is something that only the user can know. */
+function arrive({ device, cloud }: Extract<ImportEvent, { _tag: "Arrived" }>): Next {
+  const state = choosing(device, { cloud, account: cloud.id });
+  const choices = choicesOf(state);
+  if (choices.length === 0) return [{ _tag: "Closed" }, [{ _tag: "Remember", mark: "Settled" }]];
+  const isOthers = choices.some(({ id, isSignedIn }) => id !== WITHOUT_ACCOUNT && !isSignedIn);
+  return device?.isLocked || isOthers ? [state] : choose(state, { _tag: "ImportAsked" });
 }
 
 /** Something is missing that another try may bring over. */
@@ -285,6 +306,7 @@ export const machine = (mark: Mark): Machine<ImportState, ImportEvent, ImportCom
 });
 
 function transition(state: ImportState, event: ImportEvent): Next {
+  if (event._tag === "Arrived") return state._tag === "Importing" ? [state] : arrive(event);
   switch (state._tag) {
     case "Unasked":
       if (event._tag === "Drawn") return [{ ...state, _tag: "Searching" }, [{ _tag: "FindTraces" }]];
@@ -293,17 +315,16 @@ function transition(state: ImportState, event: ImportEvent): Next {
       if (event._tag === "Opened") return [{ _tag: "Looking" }, [readDevice]];
       if (event._tag === "StepCrashed") return [{ _tag: "Closed" }];
       if (event._tag !== "TracesFound") return [state];
-      // An old account can be copied where the old app was never used, so without its traces.
-      if (state.mark === "Begun") {
-        return [{ _tag: "Reading", traces: { hasSignedIn: true } }, [readDevice]];
-      }
-      if (!event.traces) return [{ _tag: "Closed" }];
-      return [{ _tag: "Reading", traces: event.traces }, [readDevice]];
+      if (!event.traces && state.mark !== "Begun") return [{ _tag: "Closed" }];
+      return [
+        { _tag: "Reading", traces: event.traces ?? { hasSignedIn: false }, mark: state.mark },
+        [readDevice],
+      ];
     case "Reading":
       // The device is being read already.
       if (event._tag === "Opened") return [{ _tag: "Looking" }];
       if (event._tag === "StepCrashed") return [{ _tag: "Closed" }];
-      return [event._tag === "DeviceRead" ? offer(event.device, state.traces) : state];
+      return [event._tag === "DeviceRead" ? offer(event.device, state) : state];
     case "Closed":
       return event._tag === "Opened" ? [{ _tag: "Looking" }, [readDevice]] : [state];
     case "Looking":

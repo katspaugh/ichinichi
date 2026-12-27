@@ -5,6 +5,7 @@ import { useActor, useService } from "../../platform/runtime";
 import { Button } from "../../ui/Button";
 import { dayName } from "../../ui/dates";
 import { Dialog } from "../../ui/Dialog";
+import type { UseSignIn } from "../account";
 import { Preferences } from "../preferences";
 import styles from "./Import.module.css";
 import {
@@ -76,15 +77,52 @@ function PasswordForm({
   );
 }
 
+/** Leads somebody who had an account to the sign-in, which brings the notes. */
+function SignInFirst({
+  hasNotes,
+  send,
+  onSignIn,
+}: {
+  /** On this device. */
+  readonly hasNotes: boolean;
+  readonly send: Send;
+  readonly onSignIn: () => void;
+}) {
+  return (
+    <>
+      <p className={styles.text}>
+        This is the new Ichinichi. Sign in with the email and password you already use, and your
+        notes come along. The old ones stay as they are.
+      </p>
+      <div className={styles.actions}>
+        <Button onClick={() => send({ _tag: "Declined" })}>Not now</Button>
+        {hasNotes && (
+          <Button onClick={() => send({ _tag: "DeviceChosen" })}>Copy without signing in</Button>
+        )}
+        <Button
+          variant="primary"
+          onClick={() => {
+            // Not an answer yet: without a sign-in, the next start asks again.
+            send({ _tag: "Closed" });
+            onSignIn();
+          }}
+        >
+          Sign in
+        </Button>
+      </div>
+    </>
+  );
+}
+
 /** Why the app offers this by itself. */
 function Opening({
-  offer,
+  hasNotes,
   hasCloud,
 }: {
-  readonly offer: NonNullable<Choosing["offer"]>;
+  readonly hasNotes: boolean;
   readonly hasCloud: boolean;
 }) {
-  if (offer === "Notes") {
+  if (hasNotes) {
     return (
       <p className={styles.text}>
         This is the new Ichinichi. It does not show the notes that the old app kept in this browser
@@ -116,13 +154,13 @@ function Choices({
   const isEmpty = choices.length === 0;
   const amounts = found(choices.flatMap(({ copies }) => copies));
   /** The opening has said that there is only an account. */
-  const isExpected = offer === "Account" && !cloud;
+  const isExpected = offer === "Account" && isEmpty && !cloud;
   /** There is nothing to copy now, and no way to sign in. */
-  const isStuck = offer === "Account" && !hasCloud;
+  const isStuck = offer === "Account" && isEmpty && !hasCloud;
   const places = [device && "on this device", cloud && "in your old account"].filter(Boolean);
   return (
     <>
-      {offer && (offer === "Notes" || isExpected) && <Opening offer={offer} hasCloud={hasCloud} />}
+      {offer && (!isEmpty || isExpected) && <Opening hasNotes={!isEmpty} hasCloud={hasCloud} />}
       {!device && problem !== "Crashed" && (
         <p className={styles.text}>
           This browser does not show what the old app stored on this device. Nothing there was changed.
@@ -287,15 +325,21 @@ function Content({
   state,
   hasCloud,
   send,
+  onSignIn,
 }: {
   readonly state: Visible;
   readonly hasCloud: boolean;
   readonly send: Send;
+  readonly onSignIn: (() => void) | null;
 }) {
   switch (state._tag) {
     case "Looking":
       return <p className={styles.text}>Looking for notes on this device…</p>;
     case "Choosing":
+      if (onSignIn) {
+        const hasNotes = choicesOf(state).length > 0;
+        return <SignInFirst hasNotes={hasNotes} send={send} onSignIn={onSignIn} />;
+      }
       return <Choices state={state} hasCloud={hasCloud} send={send} />;
     case "Importing": {
       const { done, total } = state.progress;
@@ -326,15 +370,18 @@ function Content({
   }
 }
 
-export function ImportDialog() {
+export function ImportDialog({ useSignIn }: { readonly useSignIn: UseSignIn }) {
   const { actor, hasCloud } = useService(Importer);
   const [state, send] = useActor(actor);
+  const signIn = useSignIn();
   useVisit(
     () => send({ _tag: "Drawn" }),
     () => undefined,
   );
   if (!isVisible(state)) return null;
-  const title = "Copy your old notes";
+  const isLed = hasCloud && state._tag === "Choosing" && state.offer === "Account";
+  const onSignIn = isLed ? signIn : null;
+  const title = onSignIn ? "Welcome back" : "Copy your old notes";
   return (
     <Dialog
       label={title}
@@ -343,7 +390,7 @@ export function ImportDialog() {
       canWait={state._tag === "Choosing" && state.offer !== null}
     >
       <h2 className={styles.title}>{title}</h2>
-      <Content state={state} hasCloud={hasCloud} send={send} />
+      <Content state={state} hasCloud={hasCloud} send={send} onSignIn={onSignIn} />
     </Dialog>
   );
 }

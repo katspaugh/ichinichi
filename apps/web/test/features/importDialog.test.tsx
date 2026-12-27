@@ -20,7 +20,7 @@ const server = { url: "https://old.example.com", publicKey: "public" };
 let runtime: Awaited<ReturnType<typeof start>> | undefined;
 
 const run = async (
-  features = [importNotes(server)],
+  features = [importNotes(server).feature],
   store: Layer.Layer<RecordStore> = MemoryRecordStore.layer,
 ) => {
   const root = document.createElement("div");
@@ -100,7 +100,7 @@ it("shows text that was left out", async () => {
 });
 
 it("says plainly that nothing was found, and where to look, instead of reporting success", async () => {
-  await run([importNotes(null)]);
+  await run([importNotes(null).feature]);
   expect(screen.getByText(/^There are no notes of the old app here\./)).toBeTruthy();
   expect(screen.getByText(new RegExp(`This is ${location.host}\\.`))).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Copy notes" })).toBeNull();
@@ -108,7 +108,7 @@ it("says plainly that nothing was found, and where to look, instead of reporting
 
 it("says that the browser hides the old notes, which is not the same as having none", async () => {
   vi.spyOn(indexedDB, "databases").mockRejectedValue(new Error("refused"));
-  await run([importNotes(null)]);
+  await run([importNotes(null).feature]);
   expect(screen.getByText(/does not show what the old app stored/)).toBeTruthy();
   expect(screen.queryByText(/There are no notes/)).toBeNull();
   expect(screen.queryByRole("button", { name: "Copy notes" })).toBeNull();
@@ -116,7 +116,7 @@ it("says that the browser hides the old notes, which is not the same as having n
 
 it("reports no success if nothing arrived", async () => {
   await installOldNotes([note("02-03-2026", 5)]);
-  await run([importNotes(null)]);
+  await run([importNotes(null).feature]);
   fireEvent.click(copy());
   await screen.findByText("Nothing was copied.");
   expect(screen.getByText(/March 2, 2026: not brought over/)).toBeTruthy();
@@ -138,7 +138,7 @@ it("says that the password is wrong, and keeps what was typed", async () => {
 });
 
 it("offers no sign-in in a build that does not know the old server", async () => {
-  await run([importNotes(null)]);
+  await run([importNotes(null).feature]);
   expect(screen.queryByLabelText("Email")).toBeNull();
 });
 
@@ -148,7 +148,7 @@ it("cannot be closed while it copies", async () => {
     RecordStore,
     Effect.map(RecordStore, (store) => ({ ...store, writeLocal: () => Effect.never })),
   ).pipe(Layer.provide(MemoryRecordStore.layer));
-  await run([importNotes(null)], stuck);
+  await run([importNotes(null).feature], stuck);
   fireEvent.click(copy());
   await screen.findByRole("progressbar", { name: "Notes copied" });
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
@@ -160,7 +160,7 @@ it("cannot be closed while it copies", async () => {
 it("lets the user choose whose notes to copy when several people used this browser", async () => {
   await installOldNotes([note("01-03-2026", "<p>mine</p>")], "aaaaaaaa-1");
   await installOldNotes([note("02-03-2026", "<p>somebody else's</p>")], "bbbbbbbb-2");
-  await run([importNotes(null)]);
+  await run([importNotes(null).feature]);
   expect(copy().disabled).toBe(true);
   fireEvent.click(screen.getByRole("checkbox", { name: /^Old account aaaaaaaa.*1 day/ }));
   await waitFor(() => expect(copy().disabled).toBe(false));
@@ -177,7 +177,7 @@ it("lets the user choose whose notes to copy when several people used this brows
 
 it("names the only account in this browser, so that nobody copies another person's notes unknowingly", async () => {
   await installOldNotes([note("01-03-2026", "<p>whose?</p>")], "aaaaaaaa-1");
-  await run([importNotes(null)]);
+  await run([importNotes(null).feature]);
   const choice = screen.getByRole<HTMLInputElement>("checkbox", { name: /^Old account aaaaaaaa/ });
   expect(choice.checked).toBe(true);
   fireEvent.click(choice);
@@ -189,6 +189,6 @@ it("names the only account in this browser, so that nobody copies another person
 
 it("does not ask whose notes they are when all were written without an account", async () => {
   await installOldNotes([note("01-03-2026", "<p>mine</p>")]);
-  await run([importNotes(null)]);
+  await run([importNotes(null).feature]);
   expect(screen.queryByRole("checkbox")).toBeNull();
 });

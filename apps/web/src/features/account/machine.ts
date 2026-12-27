@@ -70,6 +70,13 @@ export type Scene =
       readonly error: AccountError | null;
     }
   | { readonly _tag: "EmailSent"; readonly email: string; readonly purpose: "Confirm" | "Reset" }
+  /** Has an account of the old app, whose notes are read. Chooses a password for the new one. */
+  | {
+      readonly _tag: "Returning";
+      readonly email: string;
+      readonly isBusy: boolean;
+      readonly error: AccountError | null;
+    }
   /** Signed in, but setting up sync stopped halfway and needs the password again. */
   | {
       readonly _tag: "PasswordNeeded";
@@ -162,6 +169,8 @@ export interface AccountState {
    * read. Null if that is unknown, because the storage failed.
    */
   readonly left: number | null | "Looking";
+  /** Notes of the old app wait until the account has a journal to go into. */
+  readonly bringsOld: boolean;
 }
 
 export type AccountEvent =
@@ -180,6 +189,8 @@ export type AccountEvent =
   | { readonly _tag: "Closed" }
   | { readonly _tag: "ModeChosen"; readonly mode: SignInMode }
   | { readonly _tag: "Submitted"; readonly email: string; readonly password: Password }
+  /** The account is one of the old app, says the user. */
+  | { readonly _tag: "OldAccountNamed"; readonly email: string; readonly password: Password }
   | { readonly _tag: "ResetAsked"; readonly email: string }
   | { readonly _tag: "KeySaved" }
   | { readonly _tag: "KeyAskedAgain" }
@@ -196,7 +207,7 @@ export type AccountEvent =
       readonly _tag: "PasswordChosen";
       readonly password: Password;
       readonly again: Password;
-      /** Not asked for after a reset. */
+      /** Not asked for after a reset, nor of somebody who comes from the old app. */
       readonly current: Password | null;
     }
   | { readonly _tag: "SignOutAsked" }
@@ -208,6 +219,8 @@ export type AccountEvent =
   | { readonly _tag: "LookAgain" }
   // Answers of commands
   | { readonly _tag: "Authenticated"; readonly account: Account; readonly secret: Secret }
+  /** The email and the password are those of an account of the old app. */
+  | { readonly _tag: "OldAccountFound"; readonly email: string }
   | { readonly _tag: "EmailSent"; readonly email: string; readonly purpose: "Confirm" | "Reset" }
   | { readonly _tag: "Found"; readonly found: Found }
   /** The account has a newer journal than the one on screen. */
@@ -232,7 +245,14 @@ export type AccountCommand = Command &
         readonly mode: SignInMode;
         readonly email: string;
         readonly password: Password;
+        /** False where the account is known to be one of this app. */
+        readonly mayBeOld: boolean;
       }
+    /** Asks the old app's server, which gets the password itself. */
+    | { readonly _tag: "FindOldAccount"; readonly email: string; readonly password: Password }
+    /** Makes the account here. */
+    | { readonly _tag: "MoveHere"; readonly email: string; readonly password: Password }
+    | { readonly _tag: "BringOldNotes" }
     | { readonly _tag: "SendReset"; readonly email: string }
     | { readonly _tag: "Find"; readonly account: Account; readonly secret: Secret | null }
     /** Checks in the background whether the journal on screen is still the right one. */
@@ -293,32 +313,48 @@ const signedOut = (
 
 export const machine: Machine<AccountState, AccountEvent, AccountCommand> = {
   initial: [
-    { scene: { _tag: "Starting" }, isOpen: false, sync: null, left: "Looking" },
+    { scene: { _tag: "Starting" }, isOpen: false, sync: null, left: "Looking", bringsOld: false },
     [{ _tag: "Start" }],
   ],
-  transition: (state, event) => {
-    switch (event._tag) {
-      case "SyncChanged":
-        return [{ ...state, sync: event.sync }];
-      case "LeftBehind":
-        return [{ ...state, left: event.count }];
-      case "Opened":
-        return open(state);
-      case "Closed":
-        return close(state);
-      case "SyncClicked":
-        return clickSync(state);
-      case "JournalChanged":
-        if (state.scene._tag === "Leaving") return [state];
-        return [{ ...state, scene: { _tag: "Leaving" } }, [{ _tag: "Reload" }]];
-      default: {
-        const [scene, commands] = play(state.scene, event);
-        if (scene === state.scene) return [state, commands];
-        return [{ ...state, scene, isOpen: staysOpen(state, scene, event) }, commands];
-      }
-    }
-  },
+  transition: (state, event) => withOldNotes(...step(state, event)),
 };
+
+/** Copies the old notes as soon as there is a journal for them, or forgets about them. */
+function withOldNotes(state: AccountState, commands: ReadonlyArray<AccountCommand> = []): Next {
+  if (!state.bringsOld) return [state, commands];
+  switch (state.scene._tag) {
+    case "Linked":
+      return [{ ...state, bringsOld: false }, [...commands, { _tag: "BringOldNotes" }]];
+    case "SignedOut":
+      return [{ ...state, bringsOld: false }, commands];
+    default:
+      return [state, commands];
+  }
+}
+
+function step(state: AccountState, event: AccountEvent): Next {
+  switch (event._tag) {
+    case "SyncChanged":
+      return [{ ...state, sync: event.sync }];
+    case "LeftBehind":
+      return [{ ...state, left: event.count }];
+    case "Opened":
+      return open(state);
+    case "Closed":
+      return close(state);
+    case "SyncClicked":
+      return clickSync(state);
+    case "JournalChanged":
+      if (state.scene._tag === "Leaving") return [state];
+      return [{ ...state, scene: { _tag: "Leaving" } }, [{ _tag: "Reload" }]];
+    default: {
+      const [scene, commands] = play(state.scene, event);
+      if (scene === state.scene) return [state, commands];
+      const bringsOld = state.bringsOld || scene._tag === "Returning";
+      return [{ ...state, scene, bringsOld, isOpen: staysOpen(state, scene, event) }, commands];
+    }
+  }
+}
 
 /** Opens by itself only for what the user has just asked for. */
 function staysOpen(state: AccountState, scene: Scene, event: AccountEvent): boolean {
@@ -361,6 +397,9 @@ function close(state: AccountState): Next {
     case "SignedOut":
       if (scene.isBusy) return [{ ...state, isOpen: false }];
       return [{ ...state, isOpen: false, scene: signedOut() }];
+    case "Returning":
+      if (scene.isBusy) return [{ ...state, isOpen: false }];
+      return [{ ...state, isOpen: false, scene: signedOut("SignIn", scene.email) }];
     case "EmailSent":
       return [{ ...state, isOpen: false, scene: signedOut("SignIn", scene.email) }];
     case "Locked":
@@ -449,9 +488,19 @@ function play(scene: Scene, event: SceneEvent): Step<Scene, AccountCommand> {
           const { email, password } = event;
           return [
             { ...scene, email, isBusy: true, error: null },
-            [{ _tag: "Authenticate", mode: scene.mode, email, password }],
+            [{ _tag: "Authenticate", mode: scene.mode, email, password, mayBeOld: true }],
           ];
         }
+        case "OldAccountNamed": {
+          if (scene.isBusy || scene.mode !== "SignIn") return [scene];
+          const { email, password } = event;
+          return [
+            { ...scene, email, isBusy: true, error: null },
+            [{ _tag: "FindOldAccount", email, password }],
+          ];
+        }
+        case "OldAccountFound":
+          return [{ _tag: "Returning", email: event.email, isBusy: false, error: null }];
         case "ResetAsked":
           return askReset(scene, event.email);
         case "Authenticated":
@@ -472,6 +521,25 @@ function play(scene: Scene, event: SceneEvent): Step<Scene, AccountCommand> {
     case "EmailSent":
       return event._tag === "ModeChosen" ? [signedOut(event.mode, scene.email)] : [scene];
 
+    case "Returning":
+      switch (event._tag) {
+        case "PasswordChosen": {
+          const { email } = scene;
+          const { password } = event;
+          return choosePassword(scene, event, { _tag: "MoveHere", email, password });
+        }
+        case "Authenticated":
+          return find(event.account, event.secret);
+        case "EmailSent":
+          return [event];
+        case "Failed":
+          return event.error._tag === "AlreadyMoved"
+            ? [signedOut("SignIn", scene.email, event.error)]
+            : [{ ...scene, isBusy: false, error: event.error }];
+        default:
+          return [scene];
+      }
+
     case "PasswordNeeded":
       switch (event._tag) {
         case "Submitted": {
@@ -480,7 +548,7 @@ function play(scene: Scene, event: SceneEvent): Step<Scene, AccountCommand> {
           const { email } = scene.account;
           return [
             { ...scene, isBusy: true, error: null },
-            [{ _tag: "Authenticate", mode: "SignIn", email, password }],
+            [{ _tag: "Authenticate", mode: "SignIn", email, password, mayBeOld: false }],
           ];
         }
         case "ResetAsked":
@@ -507,7 +575,12 @@ function play(scene: Scene, event: SceneEvent): Step<Scene, AccountCommand> {
     case "NewPassword":
       switch (event._tag) {
         case "PasswordChosen":
-          return choosePassword(scene, scene.account, event, null);
+          return choosePassword(scene, event, {
+            _tag: "ChangePassword",
+            account: scene.account,
+            password: event.password,
+            current: null,
+          });
         case "PasswordChanged":
           return find(scene.account, event.secret);
         case "Failed":
@@ -759,16 +832,12 @@ function prepared(
 
 function choosePassword<S extends { readonly isBusy: boolean; readonly error: AccountError | null }>(
   form: S,
-  account: Account,
   { password, again }: Extract<AccountEvent, { _tag: "PasswordChosen" }>,
-  current: Password | null,
+  command: AccountCommand,
 ): Step<S, AccountCommand> {
   if (form.isBusy) return [form];
   if (Redacted.value(password) !== Redacted.value(again)) return [{ ...form, error: new PasswordsDiffer() }];
-  return [
-    { ...form, isBusy: true, error: null },
-    [{ _tag: "ChangePassword", account, password, current }],
-  ];
+  return [{ ...form, isBusy: true, error: null }, [command]];
 }
 
 function linked(
@@ -788,7 +857,13 @@ function linked(
         : [show({ _tag: "ChangePassword", isBusy: false, error: null })];
     case "PasswordChosen": {
       if (task?._tag !== "ChangePassword") return [scene];
-      const [next, commands] = choosePassword(task, account, event, event.current);
+      const { password, current } = event;
+      const [next, commands] = choosePassword(task, event, {
+        _tag: "ChangePassword",
+        account,
+        password,
+        current,
+      });
       return [show(next), commands];
     }
     case "PasswordChanged":
