@@ -1,7 +1,11 @@
 import { isBlank } from "@ichinichi/core";
+import { charactersBefore, placeAfter } from "./caret";
 import type { Blocks } from "./entries";
+import { format } from "./format";
 import { sanitize } from "./html";
+import { linkAddresses, openLink } from "./links";
 import { match } from "./match";
+import { beginSection, colourSections, renameSections } from "./sections";
 
 export interface RegionEdit {
   readonly before: Blocks;
@@ -26,16 +30,6 @@ export interface Region {
 /** The stored form of a block on the page, valid while the page still shows `html`. */
 const origins = new WeakMap<Node, { readonly html: string; readonly block: string }>();
 let edits = 0;
-/** Not every browser does this by itself. */
-const formats: Readonly<Record<string, string>> = { b: "bold", i: "italic", u: "underline" };
-
-function format(event: KeyboardEvent) {
-  const command = formats[event.key.toLowerCase()];
-  if (!command || event.shiftKey || event.altKey || !(event.metaKey || event.ctrlKey)) return;
-  event.preventDefault();
-  document.execCommand(command);
-}
-
 /** Marks text dragged out of a note, which is clean. No other page can know the value. */
 const OWN_DRAG = "application/x-ichinichi-drag";
 let ownDrag = "";
@@ -101,28 +95,6 @@ function render(block: string): Node[] {
     origins.set(nodes[0], { html: nodes[0].outerHTML, block });
   }
   return nodes;
-}
-
-/** How many characters of `a` come before a place in it. */
-function charactersBefore(a: Node, node: Node, offset: number): number {
-  const range = document.createRange();
-  range.setStart(a, 0);
-  range.setEnd(node, offset);
-  return range.toString().length;
-}
-
-/** The place after so many characters of `a`. */
-function placeAfter(a: Node, characters: number): readonly [Node, number] {
-  const texts = document.createTreeWalker(a, NodeFilter.SHOW_TEXT);
-  let left = characters;
-  let last: readonly [Node, number] = [a, 0];
-  while (texts.nextNode()) {
-    const text = texts.currentNode as Text;
-    if (left <= text.length) return [text, left];
-    left -= text.length;
-    last = [text, text.length];
-  }
-  return last;
 }
 
 /** How many characters two texts share at their start and at their end. */
@@ -223,16 +195,42 @@ export function connectRegion(element: HTMLElement, onEdit: (edit: RegionEdit) =
     );
     shown = latest.blocks;
     markEmpty();
+    colourSections(element);
     caret?.();
   }
 
   const edited = () => {
+    colourSections(element);
     const after = read(element);
     if (same(after, shown)) return;
     sent = ++edits;
     onEdit({ before: shown, after, seq: sent });
     shown = after;
     markEmpty();
+  };
+
+  /** What the user did may complete an address or the name of a section. */
+  let isTidying = false;
+  const tidy = () => {
+    isTidying = true;
+    wrapLooseText(element);
+    renameSections(element);
+    linkAddresses(element);
+    isTidying = false;
+  };
+  const input = (event: Event) => {
+    // Making a link is an input of its own.
+    if (isTidying) return;
+    const isUndo = event instanceof InputEvent && event.inputType.startsWith("history");
+    if (!isComposing && !isUndo) tidy();
+    edited();
+  };
+  const beforeInput = (event: InputEvent) => {
+    if (event.inputType !== "insertParagraph" && event.inputType !== "insertLineBreak") return;
+    wrapLooseText(element);
+    if (!beginSection(element)) return;
+    event.preventDefault();
+    edited();
   };
 
   /** HTML from elsewhere is cleaned before it reaches the page. Files are left out. */
@@ -264,7 +262,9 @@ export function connectRegion(element: HTMLElement, onEdit: (edit: RegionEdit) =
   };
 
   markEmpty();
-  element.addEventListener("input", edited, { signal });
+  element.addEventListener("input", input, { signal });
+  element.addEventListener("beforeinput", beforeInput, { signal });
+  element.addEventListener("click", openLink, { signal });
   element.addEventListener("keydown", format, { signal });
   element.addEventListener("paste", paste, { signal });
   element.addEventListener("drop", drop, { signal });
@@ -274,6 +274,7 @@ export function connectRegion(element: HTMLElement, onEdit: (edit: RegionEdit) =
     "compositionend",
     () => {
       isComposing = false;
+      tidy();
       edited();
       update();
     },
