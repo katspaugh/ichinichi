@@ -383,7 +383,8 @@ function open(state: AccountState): Next {
 /** Syncs at once. Says more only if something keeps it from working. */
 function clickSync(state: AccountState): Next {
   if (state.scene._tag !== "Linked" || state.sync?._tag === "SignedOut") return open(state);
-  const [next] = isInOrder(state) ? [state] : open(state);
+  const isFine = isInOrder(state) || state.sync?._tag === "Pending";
+  const [next] = isFine ? [state] : open(state);
   return [next, [{ _tag: "SyncNow", key: "sync-now" }]];
 }
 

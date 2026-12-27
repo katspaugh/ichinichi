@@ -4,6 +4,7 @@ import {
   Duration,
   Effect,
   Layer,
+  Option,
   Random,
   Schedule,
   Scope,
@@ -26,6 +27,10 @@ import { syncMachine, type SyncCommand, type SyncEvent, type SyncState } from ".
 
 /** Hints from the server can get lost, so look for changes this often anyway. */
 const POLL = Duration.minutes(5);
+/** Without a keystroke for this long, what was written is sent. */
+const PAUSE = Duration.seconds(3);
+/** Whoever types without a pause still has this much at most on one device only. */
+const LIMIT = Duration.seconds(30);
 
 /** Keeps this device and the server in step, for as long as the layer lives. */
 export class SyncEngine extends Context.Service<
@@ -34,8 +39,8 @@ export class SyncEngine extends Context.Service<
     readonly status: SubscriptionRef.SubscriptionRef<SyncState>;
     /**
      * Sync without waiting for a timer, for example after signing in, coming back
-     * online or returning to the app. Ends when nothing is left to do now, whether
-     * that worked or not; `status` tells. In standby it does nothing.
+     * online or returning to the app. Ends when what was written before has had its
+     * turn, whether that worked or not; `status` tells. In standby it does nothing.
      */
     readonly syncNow: Effect.Effect<void>;
   }
@@ -106,6 +111,10 @@ const make = Effect.fnUntraced(function* ({ journalId }: SyncPermit) {
         return Effect.flatMap(delayAfter(command.failures), Effect.sleep).pipe(
           Effect.as({ _tag: "TimerFired" } as const),
         );
+      case "AwaitPause":
+        return Effect.as(Effect.sleep(PAUSE), { _tag: "TimerFired" } as const);
+      case "StartLimit":
+        return Effect.as(Effect.sleep(LIMIT), { _tag: "LimitReached" } as const);
       case "Confirm":
         return Effect.asVoid(Deferred.succeed(command.receipt, undefined));
     }
@@ -135,7 +144,7 @@ const make = Effect.fnUntraced(function* ({ journalId }: SyncPermit) {
     ),
   );
   yield* SubscriptionRef.changes(actor.state).pipe(
-    Stream.map(({ _tag }) => _tag === "Idle" || _tag === "Syncing" || _tag === "Waiting"),
+    Stream.map(({ _tag }) => ["Idle", "Pending", "Syncing", "Waiting"].includes(_tag)),
     Stream.changes,
     Stream.switchMap((active) => (active ? hints : Stream.empty)),
     Stream.runForEach(() => send({ _tag: "RemoteChange" })),
@@ -146,11 +155,17 @@ const make = Effect.fnUntraced(function* ({ journalId }: SyncPermit) {
     const receipt = yield* Deferred.make<void>();
     yield* send({ _tag: "Requested", receipt });
     yield* Deferred.await(receipt);
-    yield* SubscriptionRef.changes(actor.state).pipe(
+    const reached = yield* SubscriptionRef.changes(actor.state).pipe(
       Stream.filter(({ _tag }) => _tag !== "Syncing"),
       Stream.runHead,
     );
-  });
+    return Option.exists(reached, ({ _tag }) => _tag === "Pending");
+  }).pipe(
+    // Something was written meanwhile. Once more is enough: whoever goes on typing would
+    // otherwise keep this going, letter by letter.
+    Effect.repeat({ while: (isLeft) => isLeft, times: 1 }),
+    Effect.asVoid,
+  );
 
   return SyncEngine.of({ status: actor.state, syncNow });
 });

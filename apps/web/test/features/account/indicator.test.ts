@@ -32,7 +32,8 @@ const idle = (list: ReadonlyArray<SyncProblem>, unsynced = 0): SyncState => ({
 const unfinished: ReadonlyArray<SyncState | null> = [
   null,
   { _tag: "Standby" },
-  { _tag: "Syncing", again: false, failures: 0 },
+  { _tag: "Pending" },
+  { _tag: "Syncing", next: null, failures: 0 },
   { _tag: "Waiting", failures: 3 },
   { _tag: "SignedOut" },
   { _tag: "Stopped", error: new StoreOutdated() },

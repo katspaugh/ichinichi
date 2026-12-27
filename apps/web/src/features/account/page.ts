@@ -17,6 +17,8 @@ export class Page extends Context.Service<
     readonly reload: Effect.Effect<void>;
     /** The tab is looked at again, or is online again. */
     readonly wakes: Stream.Stream<void>;
+    /** The tab is no longer seen, and may be closed without another word. */
+    readonly hides: Stream.Stream<void>;
   }
 >()("@ichinichi/web/Page") {}
 
@@ -37,6 +39,13 @@ const wakes = Stream.callback<void>((queue) =>
         }),
     );
   }),
+);
+
+const hides = Stream.suspend(() =>
+  Stream.fromEventListener(document, "visibilitychange").pipe(
+    Stream.filter(() => document.visibilityState === "hidden"),
+    Stream.map(() => undefined),
+  ),
 );
 
 /** Storage that does not answer must not keep the user waiting for ever. */
@@ -67,6 +76,6 @@ export const layer = (link: EmailLink | null) =>
         Stream.runForEach(() => reload),
         Effect.forkScoped({ startImmediately: true }),
       );
-      return Page.of({ link, settled, reload, wakes });
+      return Page.of({ link, settled, reload, wakes, hides });
     }),
   );

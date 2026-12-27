@@ -472,6 +472,51 @@ describe("without anyone asking", () => {
     expect((yield* context.records.get(r2))?.incoming?.seq).toBe(1);
   }));
 
+  const pushes = ({ log }: Setup) => log.filter((entry) => entry === "push r1").length;
+  /** A letter every 200 milliseconds, each of which is stored at once. */
+  const type = Effect.fnUntraced(function* ({ write }: Setup, letters: number) {
+    for (let letter = 0; letter < letters; letter++) {
+      yield* write(r1);
+      yield* TestClock.adjust("200 millis");
+    }
+  });
+
+  test("sends what is typed after a pause, not letter by letter", Effect.fnUntraced(function* (context) {
+    const engine = yield* startEngine(context);
+    yield* engine.syncNow;
+    context.log.length = 0;
+    yield* type(context, 50);
+    expect(context.log).toEqual([]);
+    expect(yield* SubscriptionRef.get(engine.status)).toEqual({ _tag: "Pending" });
+    yield* settle;
+    expect(pushes(context)).toBe(1);
+    expect(yield* context.records.listPending).toEqual([]);
+    expect(yield* SubscriptionRef.get(engine.status)).toEqual(clean);
+  }));
+
+  test("sends now and then while somebody types without a pause", Effect.fnUntraced(function* (context) {
+    const engine = yield* startEngine(context);
+    yield* engine.syncNow;
+    context.log.length = 0;
+    yield* type(context, 5 * 95);
+    expect(pushes(context)).toBe(3);
+    // The server hints at each push, also to the device that sent it. That may cost one more
+    // look at the server, but must not keep the rounds going.
+    expect(context.log.filter((entry) => entry === "pull").length).toBeLessThanOrEqual(6);
+  }));
+
+  test("does not go on letter by letter after a request", Effect.fnUntraced(function* (context) {
+    // Each letter falls into a round, because the server takes its time.
+    const remote: Remote = {
+      ...context.remote,
+      pull: (...args) => Effect.delay(context.remote.pull(...args), "300 millis"),
+    };
+    const engine = yield* startEngine({ ...context, remote });
+    yield* Effect.forkScoped(engine.syncNow);
+    yield* type(context, 50);
+    expect(pushes(context)).toBeLessThanOrEqual(3);
+  }));
+
   test("finds changes even if every hint is lost", Effect.fnUntraced(function* (context) {
     const remote: Remote = { ...context.remote, changes: () => Stream.fail(new Offline()) };
     const engine = yield* startEngine({ ...context, remote });

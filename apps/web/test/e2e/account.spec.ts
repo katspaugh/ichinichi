@@ -245,6 +245,62 @@ test("offline it says so, and catches up", async ({ page, cloud }) => {
   expect(cloud.records.size).toBe(1);
 });
 
+/** How often a note was sent. */
+const pushes = ({ sent }: Cloud) =>
+  sent.filter(({ what }) => what.startsWith("POST") && what.endsWith("/push_journal_record")).length;
+
+test("syncs a new note after a pause, not at every keystroke", async ({ page, cloud }) => {
+  await page.goto(`${BUILT}/?date=${TODAY}`);
+  await signUp(page, cloud);
+  // Every label that the header shows from now on.
+  await page.evaluate(() => {
+    const header = document.querySelector("header")!;
+    const labels: string[] = [];
+    const note = () => labels.push(header.textContent ?? "");
+    new MutationObserver(note).observe(header, { subtree: true, childList: true, characterData: true });
+    Object.assign(window, { labels });
+  });
+  const text = "Letters that come one by one";
+  cloud.secrets.add(text);
+  await composer(page).pressSequentially(text, { delay: 100 });
+  await expect(indicator(page, "Saved")).toBeVisible();
+  await expect.poll(() => cloud.records.size, { timeout: 20_000 }).toBe(1);
+  await synced(page);
+  // A slow computer may take a pause of its own, but not at every letter.
+  expect(pushes(cloud)).toBeLessThan(4);
+  const labels = await page.evaluate(() => (window as unknown as { labels: string[] }).labels);
+  expect(labels.filter((label) => label.includes("Syncing...")).length).toBeLessThan(6);
+});
+
+test("does not wait for a pause when the page is hidden", async ({ page, cloud }) => {
+  await page.goto(`${BUILT}/?date=${TODAY}`);
+  await signUp(page, cloud);
+  const pulls = () =>
+    cloud.sent.filter(({ what }) => what.startsWith("GET") && what.includes("/journal_records")).length;
+  const before = pulls();
+  // From here on no pause ever ends. The jump makes one more look at the server due, which
+  // must be over before anything is written.
+  await page.clock.pauseAt(new Date("2026-12-26T12:30:00+01:00"));
+  await expect.poll(pulls).toBeGreaterThan(before);
+  await synced(page);
+  await write(page, cloud, "Last words");
+  await expect(indicator(page, "Saved")).toBeVisible();
+  expect(cloud.records.size).toBe(0);
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect.poll(() => cloud.records.size).toBe(1);
+  // Whoever comes back goes on with the same entry.
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await composer(page).press("ControlOrMeta+End");
+  await write(page, cloud, " and more");
+  await expect(composer(page)).toHaveText("Last words and more");
+});
+
 test("signing out puts the notes aside, and signing in brings them back", async ({ page, cloud }) => {
   await page.goto(`${BUILT}/?date=${TODAY}`);
   await write(page, cloud, "Put aside");

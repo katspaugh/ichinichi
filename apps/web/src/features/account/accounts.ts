@@ -101,7 +101,15 @@ const makeSync = Effect.fnUntraced(function* (send: (event: AccountEvent) => Eff
     }).pipe(Scope.provide(scope), Effect.uninterruptible);
   });
 
-  return { start, now: Effect.suspend(() => engine?.syncNow ?? Effect.void) };
+  const now = Effect.suspend(() => engine?.syncNow ?? Effect.void);
+  /** Does not wait for a pause in typing. */
+  const hurry = Effect.gen(function* () {
+    if (!engine) return;
+    const sync = yield* SubscriptionRef.get(engine.status);
+    const isWaiting = sync._tag === "Syncing" ? sync.next === "LocalChange" : sync._tag === "Pending";
+    if (isWaiting) yield* now;
+  });
+  return { start, now, hurry };
 });
 
 const make = Effect.gen(function* () {
@@ -416,6 +424,10 @@ const make = Effect.gen(function* () {
     Stream.runForEach(() =>
       Effect.all([checkJournal, send({ _tag: "LookAgain" }), Effect.forkChild(sync.now)]),
     ),
+    Effect.forkScoped,
+  );
+  yield* page.hides.pipe(
+    Stream.runForEach(() => Effect.andThen(page.settled, sync.hurry)),
     Effect.forkScoped,
   );
   yield* catchUp(active, notes).pipe(

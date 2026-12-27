@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { syncMachine, type SyncCommand, type SyncEvent, type SyncState } from "../src/index";
 
 const idle: SyncState = { _tag: "Idle", problems: [], unsynced: 0 };
-const syncing: SyncState = { _tag: "Syncing", again: false, failures: 0 };
+const syncing: SyncState = { _tag: "Syncing", next: null, failures: 0 };
+const pending: SyncState = { _tag: "Pending" };
 const waiting: SyncState = { _tag: "Waiting", failures: 1 };
 const standby: SyncState = { _tag: "Standby" };
 const signedOut: SyncState = { _tag: "SignedOut" };
@@ -33,20 +34,52 @@ describe("syncMachine", () => {
     expect(step(standby, { _tag: "LockAcquired" })).toEqual([syncing, ["RunRound"]]);
   });
 
-  it.each(["LocalChange", "RemoteChange", "TimerFired", "Requested"] as const)(
+  it.each(["RemoteChange", "TimerFired", "Requested"] as const)(
     "starts a round when idle on %s",
     (_tag) => expect(step(idle, { _tag })).toEqual([syncing, ["RunRound"]]),
   );
 
-  it.each(["LocalChange", "RemoteChange", "Requested"] as const)(
+  const done = finished({ _tag: "Done", problems: [], unsynced: 0 });
+
+  it.each(["RemoteChange", "Requested"] as const)(
     "runs one more round for %s during a round, never two at once",
     (_tag) => {
       const [next, commands] = step(syncing, { _tag });
-      expect([next, commands]).toEqual([{ ...syncing, again: true }, []]);
+      expect([next, commands]).toEqual([{ ...syncing, next: _tag }, []]);
       expect(step(next, { _tag })).toEqual([next, []]);
-      expect(step(next, finished({ _tag: "Done", problems: [], unsynced: 0 }))).toEqual([syncing, ["RunRound"]]);
+      expect(step(next, done)).toEqual([syncing, ["RunRound"]]);
     },
   );
+
+  it("waits for a pause before it sends what is written", () => {
+    expect(step(idle, { _tag: "LocalChange" })).toEqual([pending, ["AwaitPause", "StartLimit"]]);
+    // Each keystroke begins the pause anew, but not the limit.
+    expect(step(pending, { _tag: "LocalChange" })).toEqual([pending, ["AwaitPause"]]);
+    for (const _tag of ["TimerFired", "LimitReached", "Requested"] as const) {
+      expect(step(pending, { _tag })).toEqual([syncing, ["RunRound"]]);
+    }
+    expect(step(idle, { _tag: "LimitReached" })).toEqual([idle, []]);
+  });
+
+  it("does not let the echo of a round start the next one while somebody types", () => {
+    const orders = [
+      ["LocalChange", "RemoteChange"],
+      ["RemoteChange", "LocalChange"],
+    ] as const;
+    for (const order of orders) {
+      const [state] = order.reduce(([now], _tag) => step(now, { _tag }), step(syncing, { _tag: "TimerFired" }));
+      expect(step(state, done)).toEqual([pending, ["AwaitPause", "StartLimit"]]);
+    }
+    expect(step(pending, { _tag: "RemoteChange" })).toEqual([pending, []]);
+  });
+
+  it("does what was asked for at once, whatever is written meanwhile", () => {
+    for (const _tag of ["LocalChange", "RemoteChange"] as const) {
+      const [asked] = step(step(syncing, { _tag })[0], { _tag: "Requested" });
+      const [state] = step(asked, { _tag });
+      expect(step(state, done)).toEqual([syncing, ["RunRound"]]);
+    }
+  });
 
   it("ignores a timer that fires during a round", () => {
     expect(step(syncing, { _tag: "TimerFired" })).toEqual([syncing, []]);

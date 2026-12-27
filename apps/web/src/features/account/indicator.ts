@@ -76,6 +76,12 @@ function describeEngine(sync: SyncState | null): Indicator {
         detail:
           "Another tab of this browser does the syncing. Look there to see whether all is synced, or close it to sync here.",
       };
+    case "Pending":
+      return {
+        label: "Saved",
+        tone: "Plain",
+        detail: "What you write is saved on this device. It is synced as soon as you pause.",
+      };
     case "Syncing":
       return { label: "Syncing...", tone: "Busy", detail: "Your notes are being synced." };
     case "Waiting":

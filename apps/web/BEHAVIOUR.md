@@ -292,7 +292,10 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
 - [x] **Differs:** signing in asks before it adds notes that are already on the device,
       and signing out says first how many notes are not synced. Pinned habits come along
       with the notes. They are not synced: each device has a list of its own.
-- [x] **Differs:** the header says "Not synced" where it said "Saved" or "Sync error",
+- [x] What is written is sent after three seconds without a keystroke, after half a minute
+      of typing without a pause, or when the page is hidden. Until then the header says
+      "Saved".
+- [x] **Differs:** the header says "Not synced" where it said "Sync error",
       and a click then explains what to do. "Other tab" means that another tab syncs.
       "Saving..." and "Decrypting..." are gone.
 - [x] Moving existing notes over.

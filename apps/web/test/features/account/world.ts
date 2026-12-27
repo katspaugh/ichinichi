@@ -220,6 +220,7 @@ export const life = <A, E>(
     Effect.gen(function* () {
       const reloaded = yield* Deferred.make<void>();
       const wake = yield* SubscriptionRef.make(0);
+      const started = yield* Deferred.make<Accounts["Service"]>();
       const base = Layer.mergeAll(
         Layer.succeed(
           Page,
@@ -227,6 +228,15 @@ export const life = <A, E>(
             link,
             settled: Effect.sync(() => profile.canStore),
             reload: Effect.asVoid(Deferred.succeed(reloaded, undefined)),
+            // Nobody types here, so nothing is gained by waiting for a pause.
+            hides: Stream.unwrap(
+              Effect.map(Deferred.await(started), ({ state }) =>
+                SubscriptionRef.changes(state).pipe(
+                  Stream.filter(({ sync }) => sync?._tag === "Pending"),
+                  Stream.map(() => undefined),
+                ),
+              ),
+            ),
             wakes: SubscriptionRef.changes(wake).pipe(Stream.drop(1), Stream.map(() => undefined)),
           }),
         ),
@@ -244,6 +254,7 @@ export const life = <A, E>(
         ),
       );
       const actor = Context.get(context, Accounts);
+      yield* Deferred.succeed(started, actor);
       const notes = Context.get(context, Journal);
       // As the app does at every start, for what arrived just before it was closed.
       yield* notes.absorb;
