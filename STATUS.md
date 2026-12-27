@@ -1,0 +1,88 @@
+# Status of the rewrite
+
+State of the epic branch (draft PR #93), updated after each merge. Nothing here has
+touched `main`, production or stored notes. What was decided, and how to undo it, is
+in [docs/rewrite/DECISIONS.md](docs/rewrite/DECISIONS.md). The complete list of
+behaviour is in [apps/web/BEHAVIOUR.md](apps/web/BEHAVIOUR.md).
+
+## Read this first
+
+- **Do not connect the new app to the production Supabase project yet.** The current
+  app signs in with the password itself, the new one with a secret derived from it. An
+  existing account therefore cannot sign in to the new app, and "Forgot password?"
+  there would lock it out of the current app. How accounts move is your decision.
+- **The password model needs your confirmation** (decisions 3 to 6): one password for
+  sign-in and encryption, plus a recovery key. It was chosen during the night.
+- **The privacy text in the settings is new** and needs your approval
+  (`apps/web/src/features/settings/PageDialog.tsx`).
+- The migration `supabase/migrations/20261226_encrypted_journals.sql` has not been
+  applied to any real project. It only adds new objects.
+
+## Try it
+
+```sh
+yarn install
+yarn workspace @ichinichi/web dev      # http://127.0.0.1:5174
+```
+
+The built app, which also works offline:
+
+```sh
+yarn workspace @ichinichi/web build && yarn workspace @ichinichi/web preview   # http://127.0.0.1:5175
+```
+
+It keeps its notes in databases of its own, so notes of the current app are neither
+shown nor changed.
+
+## What works
+
+- Writing and editing the entries of a day, with formats, undo and clean pasting.
+- Year, month and day views, in the look of the current app, light and dark.
+- Notes are encrypted before they are stored on the device.
+- Text that was not stored yet when a page closes is kept and stored at the next start.
+- Today's weather, saved once with the note, with settings for place and unit.
+- Export of notes and images as Markdown. It lists what it could not read.
+- Several tabs at once, use without a connection, and an offer to update.
+
+## In progress
+
+| Part | State |
+|---|---|
+| Account, recovery key, sync | written, before review |
+| Search, pinned habits | in review; activity tags follow |
+| Section headers, links, images, Restore | being written |
+| Import of existing notes | the import itself is merged and tested, its screen is being written |
+
+## Known gaps
+
+Sync:
+
+- If the server is restored from a backup, notes it lost are kept on the device, but not
+  sent again by themselves.
+- A note may arrive on another device before an image that the server refused.
+- Only tested against a local Supabase, not a hosted one.
+- Two existing migrations share the version `20260306`, so the Supabase CLI refuses them.
+  The tests number copies of them instead.
+
+Privacy:
+
+- The first load of a day's address sends `?date=` to the host of the app. Supabase does
+  not see it. `#date=` would close this.
+- Signing out keeps the notes and their key in the browser, so it does not protect them
+  from somebody who uses the same browser profile.
+
+Elsewhere:
+
+- Served from the web address of the current app, the new app replaces the exact location
+  that the current app stored with one rounded to about 10 km. Notes are not touched.
+- If a damaged row held an edit that was not synced, only the log says so.
+- The desktop shell compiles (`yarn tauri:rewrite:build`), but nobody has opened it yet.
+- Pasting has not been tested in Safari.
+- Sharing pictures to the installed app is missing. Debug mode is not planned.
+
+## Found in the current app, not changed
+
+- `public/_headers` turns geolocation off, so "Use current location" is probably always
+  refused on the web.
+- The address of the open day goes to the app's own host with every file it loads
+  (`Referrer-Policy`).

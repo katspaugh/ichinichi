@@ -1,6 +1,9 @@
+import { exporting } from "../features/export";
 import { Messages } from "../features/notices";
 import { Intro } from "../features/intro";
+import { links } from "../features/settings";
 import { updates } from "../features/updates";
+import { weather } from "../features/weather";
 import type { Feature } from "../ui/feature";
 
 /**
@@ -11,4 +14,7 @@ export const features: ReadonlyArray<Feature> = [
   { name: "intro", Overlay: Intro },
   { name: "messages", Overlay: Messages },
   updates,
+  weather,
+  exporting,
+  links,
 ];
