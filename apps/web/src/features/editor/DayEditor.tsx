@@ -1,6 +1,6 @@
 import type { Day, Note } from "@ichinichi/core";
-import { Check } from "lucide-react";
-import { useCallback, useMemo, type KeyboardEvent, type ReactNode } from "react";
+import { Check, ImagePlus } from "lucide-react";
+import { useCallback, useMemo, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { useConnection, useOnShow, useVisit, useWindowEvent } from "../../platform/hooks";
 import { useActor, useService } from "../../platform/runtime";
 import { Button } from "../../ui/Button";
@@ -14,20 +14,85 @@ import { emptyMessage } from "./emptyDays";
 import { blocksOf, entriesOf, ruleFor, type Blocks, type Entry } from "./entries";
 import list from "./Entries.module.css";
 import card from "./Entry.module.css";
-import { modeOf, type EditorEvent, type Open, type Region } from "./machine";
+import { modeOf, type EditorEvent, type Open, type Place, type Region } from "./machine";
 import { moonOn } from "./moon";
-import { connectRegion } from "./region";
+import { connectRegion, isOwnDrag, type Region as TextRegion } from "./region";
 import { Editors } from "./service";
 
 type Send = (event: EditorEvent) => void;
 
-/** An element whose text the user edits. `region` says which part of the note it is. */
-function useText(blocks: Blocks, seen: number, region: () => Region, send: Send) {
+/**
+ * An element whose text the user edits. `region` says which part of the note it is.
+ * Returns also what adds images where the caret was when it is called.
+ */
+function useText(day: Day, blocks: Blocks, seen: number, region: () => Region, send: Send) {
   const value = useMemo(() => ({ blocks, seen }), [blocks, seen]);
+  const { addImages, watchImage } = useService(Editors);
   return useConnection(
     (element: HTMLDivElement) =>
-      connectRegion(element, (edit) => send({ _tag: "Edited", region: region(), ...edit })),
+      connectRegion(element, (edit) => send({ _tag: "Edited", region: region(), ...edit }), {
+        watch: watchImage,
+        onFiles: (files, place) => addImages(day, region(), place, files),
+      }),
     value,
+  );
+}
+
+/** A text that the user may be writing in. */
+interface TextOnPage {
+  readonly region: () => Region;
+  readonly connection: { readonly current: TextRegion | null };
+}
+
+/**
+ * Lets the user choose images. They go where the caret was when the button was pressed.
+ * If it was in none of the texts that `texts` returns, they go to the end of the first.
+ */
+function ImageButton({
+  day,
+  texts,
+}: {
+  readonly day: Day;
+  readonly texts: () => readonly [TextOnPage, ...TextOnPage[]];
+}) {
+  const { addImages } = useService(Editors);
+  const input = useRef<HTMLInputElement>(null);
+  const target = useRef<{ readonly region: Region; readonly place: Place | null }>(null);
+  return (
+    <div className={list.toolbar}>
+      <button
+        type="button"
+        className={list.toolbarButton}
+        aria-label="Insert image"
+        title="Insert image"
+        // Leaves the caret in the text, and the keyboard of a phone open.
+        onPointerDown={(event) => event.preventDefault()}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => {
+          const all = texts();
+          const places = all.map(({ connection }) => connection.current?.place() ?? null);
+          const at = Math.max(0, places.findIndex(Boolean));
+          target.current = { region: all[at].region(), place: places[at] };
+          input.current?.click();
+        }}
+      >
+        <ImagePlus size={18} />
+      </button>
+      <input
+        ref={input}
+        type="file"
+        accept="image/*"
+        multiple
+        hidden
+        onChange={({ currentTarget }) => {
+          const files = [...(currentTarget.files ?? [])];
+          // Or the same file could not be chosen a second time.
+          currentTarget.value = "";
+          if (files.length === 0 || !target.current) return;
+          addImages(day, target.current.region, target.current.place, files);
+        }}
+      />
+    </div>
   );
 }
 
@@ -94,20 +159,25 @@ function Composer({
 }
 
 function EntryCard({
+  day,
   entry,
   seen,
   isNew,
   canRemove,
+  onFocus,
   send,
 }: {
+  readonly day: Day;
   readonly entry: Entry;
   readonly seen: number;
   readonly isNew: boolean;
   readonly canRemove: boolean;
+  readonly onFocus: (text: TextOnPage) => void;
   readonly send: Send;
 }) {
   const { id, label, blocks } = entry;
-  const [connect] = useText(blocks, seen, () => ({ _tag: "Entry", id }), send);
+  const region = (): Region => ({ _tag: "Entry", id });
+  const [connect, connection] = useText(day, blocks, seen, region, send);
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const element = event.currentTarget;
     if (isSubmit(event) || event.key === "Escape") {
@@ -131,6 +201,7 @@ function EntryCard({
         ref={connect}
         className={`${content.content} ${card.cardContent}`}
         aria-label={label ? `Entry at ${label}` : "Entry"}
+        onFocus={() => onFocus({ region, connection })}
         onKeyDown={onKeyDown}
       />
     </div>
@@ -146,15 +217,18 @@ function Entries({
   readonly send: Send;
   readonly extras: (addToNewEntry: AddToNewEntry) => ReactNode;
 }) {
+  const region = (): Region => ({ _tag: "Composer", rule: ruleFor(new Date()) });
   const [connect, box] = useText(
+    state.day,
     useMemo(
       () => (state.composer === null ? [] : blocksOf(state.text, state.composer)),
       [state.text, state.composer],
     ),
     state.seen,
-    () => ({ _tag: "Composer", rule: ruleFor(new Date()) }),
+    region,
     send,
   );
+  const focused = useRef<TextOnPage | null>(null);
   const addToNewEntry = useCallback<AddToNewEntry>((blocks) => box.current?.append(blocks), [box]);
   const entries = entriesOf(state.text).filter(({ id }) => id !== state.composer);
   return (
@@ -166,23 +240,35 @@ function Entries({
         {entries.reverse().map((entry) => (
           <EntryCard
             key={entry.id}
+            day={state.day}
             entry={entry}
             seen={state.seen}
             isNew={entry.id === state.finished}
             canRemove={entries.length > 1}
+            onFocus={(text) => void (focused.current = text)}
             send={send}
           />
         ))}
       </div>
+      <ImageButton
+        day={state.day}
+        texts={() => [{ region, connection: box }, ...(focused.current ? [focused.current] : [])]}
+      />
     </>
   );
 }
 
 /** Text that is only shown. Goes through the same cleaning as text that is edited. */
-function ReadOnlyText({ blocks }: { readonly blocks: Blocks }) {
+function ReadOnlyText({ day, blocks }: { readonly day: Day; readonly blocks: Blocks }) {
   const value = useMemo(() => ({ blocks, seen: 0 }), [blocks]);
+  const { addImages, watchImage } = useService(Editors);
   const [connect] = useConnection(
-    (element: HTMLDivElement) => connectRegion(element, () => undefined),
+    (element: HTMLDivElement) =>
+      connectRegion(element, () => undefined, {
+        watch: watchImage,
+        // Says that the day is closed.
+        onFiles: (files) => addImages(day, { _tag: "Note" }, null, files),
+      }),
     value,
   );
   return (
@@ -190,7 +276,7 @@ function ReadOnlyText({ blocks }: { readonly blocks: Blocks }) {
   );
 }
 
-function ClosedDay({ text }: { readonly text: Blocks }) {
+function ClosedDay({ day, text }: { readonly day: Day; readonly text: Blocks }) {
   const entries = entriesOf(text);
   if (entries.length === 0) return <div className={list.emptyState}>Nothing written on this day.</div>;
   return (
@@ -198,7 +284,7 @@ function ClosedDay({ text }: { readonly text: Blocks }) {
       {entries.reverse().map(({ id, label, blocks }) => (
         <div key={id} className={card.card}>
           {label && <div className={card.timestamp}>{label}</div>}
-          <ReadOnlyText blocks={blocks} />
+          <ReadOnlyText day={day} blocks={blocks} />
         </div>
       ))}
     </div>
@@ -206,7 +292,8 @@ function ClosedDay({ text }: { readonly text: Blocks }) {
 }
 
 function Page({ state, send }: { readonly state: Open; readonly send: Send }) {
-  const [connect] = useText(state.text, state.seen, () => ({ _tag: "Note" }), send);
+  const region = (): Region => ({ _tag: "Note" });
+  const [connect, text] = useText(state.day, state.text, state.seen, region, send);
   return (
     <div className={styles.body}>
       <div
@@ -216,6 +303,7 @@ function Page({ state, send }: { readonly state: Open; readonly send: Send }) {
         aria-label="Note"
         data-placeholder={emptyMessage(state.day)}
       />
+      <ImageButton day={state.day} texts={() => [{ region, connection: text }]} />
     </div>
   );
 }
@@ -238,7 +326,8 @@ export interface DayParts {
 }
 
 export function DayEditor({ day, header, extras }: DayParts & { readonly day: Day }) {
-  const [state, send] = useActor(useService(Editors).open(day));
+  const editors = useService(Editors);
+  const [state, send] = useActor(editors.open(day));
   const [{ today }, navigate] = useActor(useService(Navigation));
   useVisit(
     () => send({ _tag: "Entered" }),
@@ -246,6 +335,24 @@ export function DayEditor({ day, header, extras }: DayParts & { readonly day: Da
   );
 
   const mode = state._tag === "Open" ? modeOf(state) : null;
+  // A file that misses the text would replace the app in this tab.
+  useWindowEvent("dragover", (event) => {
+    if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
+  });
+  useWindowEvent("drop", (event) => {
+    const files = [...(event.dataTransfer?.files ?? [])];
+    if (event.defaultPrevented || files.length === 0) return;
+    if (isOwnDrag(event.dataTransfer)) {
+      const isOnText = event.target instanceof Element && event.target.closest("[contenteditable]");
+      // There the browser moves it.
+      if (!isOnText) event.preventDefault();
+      return;
+    }
+    event.preventDefault();
+    const region: Region =
+      mode === "entries" ? { _tag: "Composer", rule: ruleFor(new Date()) } : { _tag: "Note" };
+    editors.addImages(day, region, null, files);
+  });
   const moon = moonOn(dateOf(day));
   return (
     <div
@@ -296,7 +403,7 @@ export function DayEditor({ day, header, extras }: DayParts & { readonly day: Da
       )}
       {state._tag === "Open" && mode === "closed" && (
         <>
-          <ClosedDay text={state.text} />
+          <ClosedDay day={day} text={state.text} />
           {extras(state.base, null)}
         </>
       )}

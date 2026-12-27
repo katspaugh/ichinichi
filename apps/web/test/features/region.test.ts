@@ -1,10 +1,21 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { connectRegion, type Region, type RegionEdit } from "../../src/features/editor/region";
+import type { Shown } from "../../src/features/editor/images";
+import type { Place } from "../../src/features/editor/machine";
+import { connectRegion, type Media, type Region, type RegionEdit } from "../../src/features/editor/region";
 
 let element: HTMLDivElement;
 let edits: RegionEdit[];
 let region: Region;
+let files: Array<[names: string[], place: Place | null]>;
+const watching = new Map<string, (shown: Shown) => void>();
+const media: Media = {
+  onFiles: (added, place) => void files.push([added.map(({ name }) => name), place]),
+  watch: (id, _, show) => {
+    watching.set(id, show);
+    return () => void watching.delete(id);
+  },
+};
 const p = (text: string) => `<div>${text}</div>`;
 
 beforeEach(() => {
@@ -12,7 +23,8 @@ beforeEach(() => {
   element.contentEditable = "true";
   document.body.append(element);
   edits = [];
-  region = connectRegion(element, (edit) => void edits.push(edit));
+  files = [];
+  region = connectRegion(element, (edit) => void edits.push(edit), media);
 });
 afterEach(() => {
   region.disconnect();
@@ -66,6 +78,24 @@ it("reports what was typed even if making a link fails, with the caret behind it
   expect(edits.map(({ after }) => after)).toEqual([[p("https://a.example ")]]);
   expect(getSelection()?.isCollapsed).toBe(true);
   expect(caretAt()).toEqual([text, 18]);
+});
+
+it("reports what was typed even if a picture cannot be looked for", () => {
+  const reported = vi.fn((event: Event) => event.preventDefault());
+  window.addEventListener("error", reported);
+  region.show({ blocks: [p("a")], seen: 0 });
+  vi.spyOn(media, "watch").mockImplementationOnce(() => {
+    throw new Error("broken");
+  });
+  region.disconnect();
+  region = connectRegion(element, (edit) => void edits.push(edit), media);
+  const image = document.createElement("img");
+  image.dataset.imageId = "i";
+  element.children[0].append(image);
+  type(textOf(0), "ab");
+  window.removeEventListener("error", reported);
+  expect(reported).toHaveBeenCalled();
+  expect(edits.at(-1)?.after).toEqual([p('ab<img data-image-id="i">')]);
 });
 
 it("leaves headers alone that the user does not change, whatever they say", () => {
@@ -226,8 +256,133 @@ it("says when it is empty, for the placeholder", () => {
 it("stops listening when it is disconnected", () => {
   const listener = vi.fn();
   const other = document.createElement("div");
-  connectRegion(other, listener).disconnect();
+  connectRegion(other, listener, media).disconnect();
   other.append("x");
   other.dispatchEvent(new Event("input"));
   expect(listener).not.toHaveBeenCalled();
+});
+
+it("takes no marks away elsewhere if the browser has replaced the line that became code", () => {
+  const original = document.execCommand;
+  const commands: string[] = [];
+  document.execCommand = vi.fn((command: string, _: boolean, html: string) => {
+    commands.push(command);
+    // The old line, with its code, is no longer in the note.
+    element.innerHTML = p(html);
+    return true;
+  });
+  region.show({ blocks: [p("<code>a</code>")], seen: 0 });
+  getSelection()?.selectAllChildren(element.querySelector("code") as Element);
+  const keys = { key: "m", shiftKey: true, ctrlKey: true, bubbles: true, cancelable: true };
+  element.dispatchEvent(new KeyboardEvent("keydown", keys));
+  document.execCommand = original;
+  expect(commands).toEqual(["insertHTML"]);
+  expect(element.innerHTML).toBe(p("a"));
+});
+
+describe("images", () => {
+  // Not in the order in which the page would write it, as in notes from elsewhere.
+  const image = `<div><img alt="a" data-image-id="i" width="40" height="30" class="old"></div>`;
+  const picture = (): Shown => ({
+    _tag: "Picture",
+    blob: new Blob(["x"], { type: "image/png" }),
+    notKept: null,
+  });
+  const onPage = () => element.querySelector("img") as HTMLImageElement;
+  beforeEach(() => {
+    URL.createObjectURL = vi.fn(() => "blob:one");
+    URL.revokeObjectURL = vi.fn();
+  });
+
+  it("keep their space until the picture is there", () => {
+    region.show({ blocks: [image], seen: 0 });
+    expect(onPage().dataset.state).toBe("Loading");
+    expect(decodeURIComponent(onPage().src)).toContain('width="40" height="30"');
+    watching.get("i")?.({ _tag: "Missing" });
+    expect(onPage().title).toBe("Not on this device yet");
+    watching.get("i")?.(picture());
+    expect(onPage().getAttribute("src")).toBe("blob:one");
+    expect(onPage().hasAttribute("title")).toBe(false);
+  });
+
+  it("are stored without the picture, and exactly as before", () => {
+    region.show({ blocks: [image, p("a")], seen: 0 });
+    watching.get("i")?.(picture());
+    type(textOf(1), "ab");
+    expect(edits).toEqual([
+      { before: [image, p("a")], after: [image, p("ab")], seq: expect.any(Number) },
+    ]);
+  });
+
+  it("stay on the page when something else changes", () => {
+    region.show({ blocks: [image], seen: 0 });
+    watching.get("i")?.(picture());
+    const before = onPage();
+    region.show({ blocks: [p("new"), image], seen: 0 });
+    expect(onPage()).toBe(before);
+    expect(before.getAttribute("src")).toBe("blob:one");
+  });
+
+  // A pull to another note, and Backspace in an entry, go by this.
+  it("are text to the rest of the app, also without a word beside them", () => {
+    region.show({ blocks: [image], seen: 0 });
+    expect(element.hasAttribute("data-empty")).toBe(false);
+    region.show({ blocks: [p("<br>")], seen: 0 });
+    expect(element.hasAttribute("data-empty")).toBe(true);
+  });
+
+  it("say so if the browser cannot show them", () => {
+    region.show({ blocks: [image], seen: 0 });
+    watching.get("i")?.(picture());
+    onPage().dispatchEvent(new Event("error"));
+    expect(onPage().title).toBe("Failed to load image");
+    expect(edits).toEqual([]);
+  });
+
+  it("are let go of with the region", () => {
+    region.show({ blocks: [image], seen: 0 });
+    watching.get("i")?.(picture());
+    region.disconnect();
+    expect(watching.size).toBe(0);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:one");
+  });
+
+  const paste = (html: string, names: string[]) => {
+    const event = new Event("paste", { bubbles: true, cancelable: true });
+    const added = names.map((name) => new File(["x"], name));
+    Object.assign(event, { clipboardData: { files: added, getData: (type: string) => (type === "text/html" ? html : "") } });
+    element.dispatchEvent(event);
+  };
+
+  it("are taken from pasted files, with the place of the caret", () => {
+    document.execCommand = vi.fn();
+    region.show({ blocks: [p("a"), p("b")], seen: 0 });
+    caret(textOf(1), 1);
+    paste("", ["photo.png"]);
+    // A browser gives a copied picture both ways. A copied table is text first.
+    paste('<img src="https://a.example/x.png">', ["x.png"]);
+    // Word and Excel add a picture of the text itself.
+    paste("<p>cell</p>", ["table.png"]);
+    const place = { index: 1, block: p("b") };
+    expect(files).toEqual([[["photo.png"], place], [["x.png"], place]]);
+    expect(document.execCommand).toHaveBeenCalledExactlyOnceWith("insertHTML", false, "<p>cell</p>");
+  });
+
+  it("are taken together with the text around them", () => {
+    document.execCommand = vi.fn();
+    region.show({ blocks: [p("a")], seen: 0 });
+    caret(textOf(0), 1);
+    paste('<p>caption</p><img src="https://a.example/x.png">', ["x.png"]);
+    expect(document.execCommand).toHaveBeenCalledExactlyOnceWith("insertHTML", false, "<p>caption</p>");
+    expect(files).toEqual([[["x.png"], { index: 0, block: p("a") }]]);
+  });
+
+  it("with an odd id do no harm, and one without an id is not looked for", () => {
+    const odd = ['<div><img data-image-id=""></div>', '<div><img data-image-id="../x y"></div>'];
+    region.show({ blocks: [...odd, p("a")], seen: 0 });
+    expect([...watching.keys()]).toEqual(["../x y"]);
+    expect(onPage().title).toBe("Failed to load image");
+    type(textOf(2), "ab");
+    expect(edits.at(-1)?.after).toEqual([...odd, p("ab")]);
+  });
 });

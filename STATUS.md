@@ -61,12 +61,15 @@ two devices. Use the dev server: the security policy of the built app only allow
 - An optional account: sign-up with a recovery key, sign-in on another device, password
   reset and change, and sync in both directions. Text, dates, passwords and the recovery
   key never leave the device readable. Two devices were tested with a real local
-  Supabase: live edits, edits made offline on both, and deleting.
+  Supabase: live edits, edits made offline on both, deleting, and images.
 - Search over all notes and by section type (Cmd/Ctrl+K), and pinned habits with streaks
   and dots in the calendar. The list of habits is stored encrypted.
 - Activity tags: a model on the device finds activities in notes, and they count as
   section types. Off until you agree in the settings; then about 90 MB are downloaded from
   Hugging Face. No text leaves the device.
+- Images in notes, by button, pasting or dropping. They are stored and sent encrypted, and
+  appear on other devices. Big ones are made smaller. A file that cannot be added is named
+  with the reason.
 - Restore for a deleted note, also from another device of the account.
 - A preview of the calendar and a note in the introduction and in "About".
 - On touch screens, pulling past the top or bottom of a day leads to the next note, and
@@ -81,8 +84,6 @@ two devices. Use the dev server: the security policy of the built app only allow
 
 | Part | State |
 |---|---|
-| Images in the editor | reviewed, findings are being fixed |
-| Images from another device | built with images in the editor, passed a first test with two devices |
 | Tests in Firefox and WebKit | built, being checked |
 
 ## Known gaps

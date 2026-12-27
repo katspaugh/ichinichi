@@ -1,12 +1,13 @@
 import { JournalCrypto, JournalId, RecordStore, StoreFull } from "@ichinichi/contracts";
 import { dayFromDate, previousDay, type Day } from "@ichinichi/core";
 import { Journal, layer as journalLayer } from "@ichinichi/journal";
-import { FakeCrypto, makeMemoryServer, MemoryRecordStore, runTest, syncOnce } from "@ichinichi/testing";
+import { FakeCrypto, makeMemoryServer, MemoryBlobStore, MemoryRecordStore, runTest, syncOnce } from "@ichinichi/testing";
 import { Context, Effect, Layer, SubscriptionRef } from "effect";
 import { expect, it, vi } from "vitest";
 import { Calendar } from "../../src/features/calendar";
 import { Editors } from "../../src/features/editor";
 import { Notices } from "../../src/features/notices";
+import { RemoteImages } from "../../src/platform/remoteImages";
 import { Today } from "../../src/platform/today";
 
 const today = dayFromDate(new Date());
@@ -14,9 +15,11 @@ const p = (text: string) => `<div>${text}</div>`;
 const edit = (before: string[], after: string[], seq = 1) =>
   ({ _tag: "Edited", region: { _tag: "Note" }, before, after, seq }) as const;
 
+const images = Layer.mergeAll(MemoryBlobStore.layer, RemoteImages.layer);
 const services = Layer.mergeAll(Calendar.layer, Editors.layer).pipe(
   Layer.provideMerge(Layer.mergeAll(Notices.layer, Today.layer)),
   Layer.provideMerge(journalLayer),
+  Layer.provideMerge(images),
   Layer.provideMerge(Layer.mergeAll(MemoryRecordStore.layer, FakeCrypto.layer())),
 );
 
@@ -108,6 +111,7 @@ it("keeps the text and tries again when the device is full", () => {
         Editors.layer.pipe(
           Layer.provideMerge(Layer.mergeAll(Notices.layer, Today.layer)),
           Layer.provideMerge(journalLayer),
+          Layer.provideMerge(images),
           Layer.provide(Layer.mergeAll(flaky, FakeCrypto.layer())),
         ),
       );
@@ -136,6 +140,7 @@ it("stores everything before the app closes its journal", () =>
           Editors.layer.pipe(
             Layer.provideMerge(Layer.mergeAll(Notices.layer, Today.layer)),
             Layer.provideMerge(journalLayer),
+            Layer.provideMerge(images),
             Layer.provide(Layer.mergeAll(Layer.succeedContext(disk), FakeCrypto.layer())),
           ),
         );
@@ -169,6 +174,7 @@ it("can be asked to store everything now, and names the days it could not store"
         Editors.layer.pipe(
           Layer.provideMerge(Layer.mergeAll(Notices.layer, Today.layer)),
           Layer.provideMerge(journalLayer),
+          Layer.provideMerge(images),
           Layer.provide(Layer.mergeAll(flaky, FakeCrypto.layer())),
         ),
       );
@@ -211,6 +217,7 @@ it("closes although storage never answers, and keeps the text for the next start
         Editors.layer.pipe(
           Layer.provideMerge(Layer.mergeAll(Notices.layer, Today.layer)),
           Layer.provideMerge(journalLayer),
+          Layer.provideMerge(images),
           Layer.provide(Layer.mergeAll(stalling, FakeCrypto.layer())),
         ),
       );

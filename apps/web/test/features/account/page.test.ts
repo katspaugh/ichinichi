@@ -12,7 +12,15 @@ const pageWith = (storeAll: Effect.Effect<ReadonlyArray<Day>>) =>
   Layer.build(
     Layer.provide(
       layer(null),
-      Layer.succeed(Editors, Editors.of({ storeAll, open: () => { throw new StoreFull(); } })),
+      Layer.succeed(
+        Editors,
+        Editors.of({
+          storeAll,
+          open: () => { throw new StoreFull(); },
+          addImages: () => undefined,
+          watchImage: () => () => undefined,
+        }),
+      ),
     ),
   ).pipe(Effect.map((context) => Context.get(context, Page)));
 
