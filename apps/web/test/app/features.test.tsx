@@ -50,6 +50,8 @@ const run = async (
 
 beforeEach(() => {
   vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  // The app's own features ask for the weather. No test may reach the network.
+  vi.stubGlobal("fetch", () => Promise.reject(new TypeError("offline")));
   localStorage.setItem("dailynote_intro_seen_v1", "1");
 });
 afterEach(async () => {

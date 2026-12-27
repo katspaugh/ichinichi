@@ -22,6 +22,13 @@ test("the built app stores notes, but nothing of them in the clear", async ({ pa
   await composer(page).pressSequentially("precious");
   await page.reload();
   await expect(entries(page)).toHaveText("precious");
+  // The answer of the test, also when the page has a service worker.
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  await page.reload();
+  expect(await page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
+  await page.getByRole("button", { name: "Open settings" }).click();
+  await page.getByRole("button", { name: "°F" }).click();
+  await expect(page.getByText("Berlin, 3–9°F 🌧️")).toBeVisible();
   const stored = await page.evaluate(everythingStored);
   // The day's name is not in the clear either.
   expect(stored).toContain("wrappedKey");
