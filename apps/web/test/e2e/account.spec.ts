@@ -202,3 +202,27 @@ test("a reset link asks for a new password, then for the recovery key", async ({
   await second.goto(`${BUILT}/?date=${TODAY}`);
   await expect(second.getByText("Worth keeping")).toBeVisible();
 });
+
+test("the form says what is wrong, and sends nothing that is no address", async ({ page, cloud }) => {
+  await page.goto(`${BUILT}/?date=${TODAY}`);
+  await openSignIn(page);
+  const dialog = page.getByRole("dialog", { name: "Account" });
+  await expect(dialog.getByRole("heading", { name: "Sign in to Ichinichi" })).toBeVisible();
+  await button(page, "Sign up").click();
+  await expect(dialog.getByRole("heading", { name: "Create an account" })).toBeVisible();
+  await button(page, "Sign in").last().click();
+
+  const submit = dialog.getByRole("button", { name: "Sign in", exact: true }).first();
+  await page.getByLabel("Email").fill("no address");
+  await page.getByLabel("Password").fill(PASSWORD);
+  await submit.click();
+  await expect(page.getByLabel("Email")).toBeFocused();
+  expect(cloud.sent.filter(({ what }) => what.includes("/auth/"))).toEqual([]);
+
+  await page.getByLabel("Email").fill(EMAIL);
+  await submit.click();
+  await expect(dialog.getByRole("alert")).toHaveText(/password/i, { timeout: 20_000 });
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(indicator(page, "Sign in")).toBeVisible();
+});

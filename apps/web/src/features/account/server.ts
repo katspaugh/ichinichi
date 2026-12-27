@@ -1,8 +1,7 @@
-import { Offline, RemoteJournal, Unauthorized } from "@ichinichi/contracts";
-import { JournalDirectory, SupabaseDirectory, SupabaseRemote } from "@ichinichi/remote-supabase";
-import { Context, Effect, Layer, Scope } from "effect";
-import { makeAuth, type Auth } from "./auth";
-import { buildApart } from "./journals";
+import { Offline, Unauthorized, type RemoteJournal } from "@ichinichi/contracts";
+import type { JournalDirectory } from "@ichinichi/remote-supabase";
+import { Context, Effect, Layer, Scope, Semaphore } from "effect";
+import type { Auth } from "./auth";
 import type { Account } from "./registry";
 
 export interface Connection {
@@ -53,38 +52,23 @@ export function readSettings(env: Record<string, unknown>): ServerSettings | nul
   return typeof url === "string" && url && typeof key === "string" && key ? { url, key } : null;
 }
 
-/** Unlike the current app's, whose session this app must neither use nor end. */
-export const SESSION_KEY = "ichinichi-sealed-session";
-
-export const layer = ({ url, key }: ServerSettings): Layer.Layer<Server> =>
+export const layer = (settings: ServerSettings): Layer.Layer<Server> =>
   Layer.effect(
     Server,
     Effect.gen(function* () {
       const scope = yield* Effect.scope;
+      // One at a time: two clients would fight over the session.
+      const turn = yield* Semaphore.make(1);
       let known: Connection | null = null;
       const load = Effect.gen(function* () {
-        const { createClient } = yield* Effect.tryPromise({
-          try: () => import("@supabase/supabase-js"),
+        if (known) return known;
+        const { connectSupabase } = yield* Effect.tryPromise({
+          try: () => import("./supabase"),
           catch: () => new Offline(),
         });
-        // Another call may have been faster. Two clients would fight over the session.
-        if (known) return known;
-        const client = createClient(url, key, {
-          auth: { storageKey: SESSION_KEY, detectSessionInUrl: false, flowType: "implicit" },
-        });
-        known = {
-          auth: makeAuth(client, SESSION_KEY, location.origin + location.pathname),
-          directory: Context.get(
-            yield* buildApart(SupabaseDirectory.layer(client)).pipe(Scope.provide(scope)),
-            JournalDirectory,
-          ),
-          remote: Context.get(
-            yield* buildApart(SupabaseRemote.layer(client)).pipe(Scope.provide(scope)),
-            RemoteJournal,
-          ),
-        };
+        known = yield* connectSupabase(settings).pipe(Scope.provide(scope));
         return known;
       });
-      return Server.of({ connect: Effect.suspend(() => (known ? Effect.succeed(known) : load)) });
+      return Server.of({ connect: turn.withPermit(load) });
     }),
   );

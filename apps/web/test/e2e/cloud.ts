@@ -89,7 +89,7 @@ export class Cloud {
       case "POST /auth/v1/signup": {
         const { email, password } = input() as { email: string; password: string };
         if (this.users.some((one) => one.email === email)) {
-          return { status: 422, body: { code: "user_already_exists", message: "exists" } };
+          return { status: 422, body: { error_code: "user_already_exists", message: "exists" } };
         }
         const made: User = { id: crypto.randomUUID(), email, password, journals: [] };
         this.users.push(made);
@@ -104,7 +104,7 @@ export class Cloud {
         );
         return known
           ? { body: this.session(known) }
-          : { status: 400, body: { code: "invalid_credentials", message: "no" } };
+          : { status: 400, body: { error_code: "invalid_credentials", message: "no" } };
       }
       case "POST /auth/v1/recover":
         return {};
