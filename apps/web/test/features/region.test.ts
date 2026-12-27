@@ -46,6 +46,64 @@ describe("adding text", () => {
   });
 });
 
+it("reports what was typed even if making a link fails, with the caret behind it", () => {
+  const original = document.execCommand;
+  document.execCommand = vi.fn(() => {
+    throw new Error("broken");
+  });
+  // The browser reports it, and it must not be lost either.
+  const reported = vi.fn((event: Event) => event.preventDefault());
+  window.addEventListener("error", reported);
+  region.show({ blocks: [p("a")], seen: 0 });
+  const text = textOf(0);
+  text.data = "https://a.example ";
+  caret(text, 18);
+  const event = { bubbles: true, inputType: "insertText", data: " " };
+  element.dispatchEvent(new InputEvent("input", event));
+  window.removeEventListener("error", reported);
+  document.execCommand = original;
+  expect(reported).toHaveBeenCalled();
+  expect(edits.map(({ after }) => after)).toEqual([[p("https://a.example ")]]);
+  expect(getSelection()?.isCollapsed).toBe(true);
+  expect(caretAt()).toEqual([text, 18]);
+});
+
+it("leaves headers alone that the user does not change, whatever they say", () => {
+  const imported = '<div data-section-type="run">Morning run</div>';
+  region.show({ blocks: [imported, p("a")], seen: 0 });
+  type(textOf(1), "ab");
+  expect(edits.at(-1)?.after).toEqual([imported, p("ab")]);
+  type(textOf(0), "Morning runs");
+  expect(edits.at(-1)?.after).toEqual([p("Morning runs"), p("ab")]);
+});
+
+it.each(['<img data-image-id="i">', "<br>"])("keeps code that holds only %s", (held) => {
+  region.show({ blocks: [`<div>a<code>${held}</code></div>`], seen: 0 });
+  type(textOf(0), "ab");
+  expect(edits.at(-1)?.after).toEqual([`<div>ab<code>${held}</code></div>`]);
+});
+
+it("does not store code that nothing was typed into", () => {
+  region.show({ blocks: [p("a")], seen: 0 });
+  const code = document.createElement("code");
+  code.append("\u200b");
+  element.children[0].append(code);
+  type(textOf(0), "ab");
+  expect(edits.at(-1)?.after).toEqual([p("ab")]);
+});
+
+it("does not take the whole note for one line when marking code", () => {
+  const original = document.execCommand;
+  document.execCommand = vi.fn(() => true);
+  region.show({ blocks: [p("a"), p("b")], seen: 0 });
+  caret(element, 1);
+  const key = { key: "M", ctrlKey: true, shiftKey: true, bubbles: true };
+  element.dispatchEvent(new KeyboardEvent("keydown", key));
+  const { calls } = vi.mocked(document.execCommand).mock;
+  document.execCommand = original;
+  expect(calls).toEqual([]);
+});
+
 describe("showing a note", () => {
   it("puts its blocks on the page, sanitised", () => {
     region.show({ blocks: [p("a"), `<div onclick="x()">b</div>`, "<script>x()</script>"], seen: 0 });
