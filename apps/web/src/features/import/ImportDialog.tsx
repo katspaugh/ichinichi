@@ -84,25 +84,21 @@ function Opening({
   readonly offer: NonNullable<Choosing["offer"]>;
   readonly hasCloud: boolean;
 }) {
-  const isStuck = offer === "Account" && !hasCloud;
-  return (
-    <>
+  if (offer === "Notes") {
+    return (
       <p className={styles.text}>
-        This is the new Ichinichi.{" "}
-        {offer === "Notes"
-          ? "The notes that the old app kept in this browser have not been copied yet."
-          : "An account of the old app was used in this browser."}{" "}
-        {offer === "Account" &&
-          (hasCloud
-            ? "To bring its notes over, sign in to it here."
-            : "This version cannot reach the server of the old app, so it cannot copy notes that are only there.")}
+        This is the new Ichinichi. The notes that the old app kept in this browser have not been
+        copied yet.
       </p>
-      {!isStuck && (
-        <p className={styles.text}>
-          You can also do this later: “Copy notes from the old app” stays in the settings.
-        </p>
-      )}
-    </>
+    );
+  }
+  return (
+    <p className={styles.text}>
+      This is the new Ichinichi. An account of the old app was used in this browser.{" "}
+      {hasCloud
+        ? "To bring its notes over, sign in to it here."
+        : "This version cannot reach the server of the old app, so it cannot copy notes that are only there."}
+    </p>
   );
 }
 
@@ -119,16 +115,17 @@ function Choices({
   const choices = choicesOf(state);
   const isEmpty = choices.length === 0;
   const amounts = found(choices.flatMap(({ copies }) => copies));
-  /** Nothing was looked for but the account, and the opening says so. */
+  /** The opening has said that there is only an account. */
   const isExpected = offer === "Account" && !cloud;
+  /** There is nothing here that could be done later. */
+  const isStuck = offer === "Account" && !hasCloud;
   const places = [device && "on this device", cloud && "in your old account"].filter(Boolean);
   return (
     <>
       {offer && (offer === "Notes" || isExpected) && <Opening offer={offer} hasCloud={hasCloud} />}
       {!device && problem !== "Crashed" && (
         <p className={styles.text}>
-          This browser does not show what the old app stored on this device. It is still
-          there.
+          This browser does not show what the old app stored on this device. It is still there.
         </p>
       )}
       {isEmpty && !isExpected && (device || cloud) && (
@@ -200,10 +197,13 @@ function Choices({
           onSubmit={(email, password) => send({ _tag: "SignInAsked", signIn: { email, password } })}
         />
       )}
+      {offer && !isStuck && (
+        <p className={styles.text}>
+          You can also do this later: “Copy notes from the old app” stays in the settings.
+        </p>
+      )}
       <div className={styles.actions}>
-        <Button onClick={() => send({ _tag: "Declined" })}>
-          {offer === "Account" && !hasCloud ? "OK" : "Not now"}
-        </Button>
+        <Button onClick={() => send({ _tag: "Declined" })}>{isStuck ? "OK" : "Not now"}</Button>
         {!isEmpty && (
           <Button
             variant="primary"
