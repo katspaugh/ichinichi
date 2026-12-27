@@ -27,7 +27,8 @@ export const stored = (page: Page, day: string, text: string) =>
 /** Lets no request leave this computer, and answers in place of the weather services. */
 export const stayLocal = async (context: BrowserContext, onEscape: (address: string) => void) => {
   await context.route(
-    ({ hostname }) => hostname !== "127.0.0.1",
+    // A blob is in the memory of the page. WebKit asks for it like for any other address.
+    ({ hostname, protocol }) => hostname !== "127.0.0.1" && protocol !== "blob:",
     (route) => {
       onEscape(route.request().url());
       return route.abort();

@@ -36,7 +36,10 @@ test("follows an address that is typed by hand, and keeps it over a reload", asy
   await expect(page.getByText("2024", { exact: true })).toBeVisible();
   await page.evaluate(() => void (location.hash = "#date=01-01-2030"));
   await expect(page).toHaveURL(`/#date=${TODAY}`);
-  await page.reload();
+  // As the user does it. In Firefox, `page.reload` adds an entry to the history.
+  const loaded = page.waitForEvent("load");
+  await page.evaluate(() => void setTimeout(() => location.reload()));
+  await loaded;
   await expect(composer(page)).toBeVisible();
   await expect(page).toHaveURL(`/#date=${TODAY}`);
   await page.goBack();
