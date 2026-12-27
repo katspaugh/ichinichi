@@ -1,0 +1,270 @@
+// @vitest-environment jsdom
+import { Offline, StoreFull } from "@ichinichi/contracts";
+import { parseDay, type Day } from "@ichinichi/core";
+import {
+  WrongSignIn,
+  type OldDevice,
+  type OldJournal,
+  type OldNote,
+  type Report,
+} from "@ichinichi/legacy-import";
+import { Effect, Redacted } from "effect";
+import { describe, expect, it } from "vitest";
+import {
+  found,
+  machine,
+  type Choosing,
+  type ImportEvent,
+  type ImportState,
+} from "../../src/features/import/machine";
+import { describe as explain, textOf } from "../../src/features/import/texts";
+
+const day = parseDay("01-03-2026") as Day;
+const password = Redacted.make("secret");
+const signIn = { email: "a@example.com", password };
+const journal = (more: Partial<OldJournal> = {}): OldJournal => ({
+  id: "local",
+  notes: [],
+  images: [],
+  unreadNotes: [{ date: day, reason: "NoKey", place: "device" }],
+  unreadDatabases: [],
+  ...more,
+});
+const device = (isLocked = false, journals = [journal()]): OldDevice => ({
+  journals,
+  isLocked,
+  keys: new Map(),
+});
+const report: Report = {
+  imported: [day],
+  alreadyImported: [],
+  keptBoth: [],
+  deleted: [],
+  newImages: 0,
+  problems: [],
+};
+
+const after = (...events: ImportEvent[]) =>
+  events.reduce<ReturnType<typeof machine.transition>>(
+    ([state], event) => machine.transition(state, event),
+    machine.initial,
+  );
+const opened = (found: OldDevice | null = device()): ImportEvent[] => [
+  { _tag: "Opened" },
+  { _tag: "DeviceRead", device: found },
+];
+
+describe("the import", () => {
+  it("looks at this device when it is opened", () => {
+    expect(after({ _tag: "Opened" })).toEqual([
+      { _tag: "Looking" },
+      [{ _tag: "ReadDevice", key: "read", password: null }],
+    ]);
+  });
+
+  it("offers the account when the device cannot be read", () => {
+    const next = (event: ImportEvent) => after({ _tag: "Opened" }, event)[0];
+    const nothing = { _tag: "Choosing", device: null };
+    expect(next({ _tag: "DeviceRead", device: null })).toMatchObject({ ...nothing, problem: null });
+    expect(next({ _tag: "StepCrashed" })).toMatchObject({ ...nothing, problem: "Crashed" });
+  });
+
+  it("copies the device and the account together", () => {
+    const cloud = journal({ id: "account" });
+    const [state, commands] = after(
+      ...opened(),
+      { _tag: "SignInAsked", signIn },
+      { _tag: "SignedIn", cloud },
+      { _tag: "ImportAsked" },
+    );
+    expect(state._tag).toBe("Importing");
+    expect(commands).toEqual([{ _tag: "Import", journals: [journal(), cloud] }]);
+  });
+
+  it("does one thing at a time", () => {
+    const busy = after(...opened(device(true)), { _tag: "SignInAsked", signIn })[0];
+    for (const event of [
+      { _tag: "SignInAsked", signIn },
+      { _tag: "UnlockAsked", password },
+      { _tag: "ImportAsked" },
+    ] as const) {
+      expect(machine.transition(busy, event)).toEqual([busy]);
+    }
+  });
+
+  it("does not start with nothing to copy", () => {
+    const [state, commands] = after(...opened(device(false, [])), { _tag: "ImportAsked" });
+    expect(state._tag).toBe("Choosing");
+    expect(commands).toBeUndefined();
+  });
+
+  it("says why signing in or unlocking failed, and lets the user try again", () => {
+    const failed = (error: WrongSignIn | Offline) =>
+      after(...opened(), { _tag: "SignInAsked", signIn }, { _tag: "SignInFailed", error })[0];
+    expect(failed(new WrongSignIn())).toMatchObject({ busy: null, problem: "WrongSignIn" });
+    expect(failed(new Offline())).toMatchObject({ busy: null, problem: "Offline" });
+    const locked = [
+      ...opened(device(true)),
+      { _tag: "UnlockAsked", password },
+      { _tag: "DeviceRead", device: device(true) },
+    ] satisfies ImportEvent[];
+    expect(after(...locked)[0]).toMatchObject({ busy: null, problem: "WrongLocalPassword" });
+    expect(
+      after(
+        ...locked,
+        { _tag: "UnlockAsked", password },
+        { _tag: "DeviceRead", device: device() },
+      )[0],
+    ).toMatchObject({ busy: null, problem: null, device: { isLocked: false } });
+  });
+
+  it("asks to sign in again if the unlocked keys may open more of the account", () => {
+    const unlocked = (cloud: OldJournal) =>
+      after(
+        ...opened(device(true)),
+        { _tag: "SignInAsked", signIn },
+        { _tag: "SignedIn", cloud },
+        { _tag: "UnlockAsked", password },
+        { _tag: "DeviceRead", device: device() },
+      )[0] as Choosing;
+    expect(unlocked(journal()).cloud).toBeNull();
+    expect(unlocked(journal({ unreadNotes: [] })).cloud).not.toBeNull();
+  });
+
+  it("cannot be closed while it copies, and always ends", () => {
+    const importing = after(...opened(), { _tag: "ImportAsked" })[0];
+    expect(machine.transition(importing, { _tag: "Closed" })).toEqual([importing]);
+    const progress = { done: 1, total: 2 };
+    expect(machine.transition(importing, { _tag: "Progressed", progress })[0]).toMatchObject({
+      progress,
+    });
+    const [finished] = machine.transition(importing, { _tag: "Imported", report });
+    expect(finished).toEqual({ _tag: "Finished", report });
+    const [crashed] = machine.transition(importing, { _tag: "StepCrashed" });
+    expect(crashed).toEqual({ _tag: "Crashed" });
+    for (const state of [finished, crashed]) {
+      expect(machine.transition(state, { _tag: "Closed" })).toEqual([{ _tag: "Closed" }]);
+    }
+  });
+
+  it("never keeps a password in its state", () => {
+    const states: ImportState[] = [
+      after(...opened(device(true)), { _tag: "UnlockAsked", password })[0],
+      after(...opened(), { _tag: "SignInAsked", signIn })[0],
+    ];
+    for (const state of states) {
+      expect(state).toMatchObject({ _tag: "Choosing" });
+      expect(JSON.stringify(state)).not.toMatch(/password|example\.com/);
+    }
+  });
+
+  it("ignores an answer that comes after it was closed", () => {
+    expect(after({ _tag: "Opened" }, { _tag: "Closed" }, opened()[1])[0]).toEqual({
+      _tag: "Closed",
+    });
+  });
+});
+
+describe("what was found", () => {
+  const note = (date: string, more: Partial<OldNote> = {}): OldNote => ({
+    day: parseDay(date) as Day,
+    blocks: ["<p>a</p>"],
+    weather: null,
+    updatedAt: 1,
+    isDeleted: false,
+    place: "device",
+    ...more,
+  });
+  const image = (id: string, isDeleted = false): OldJournal["images"][number] => ({
+    id,
+    name: "",
+    type: "image/png",
+    width: 1,
+    height: 1,
+    date: day,
+    isDeleted,
+    place: "device",
+    bytes: Effect.succeed(new Uint8Array(1)),
+  });
+  const choosing = (journals: OldJournal[], cloud: OldJournal | null = null): Choosing => ({
+    _tag: "Choosing",
+    device: device(false, journals),
+    cloud,
+    busy: null,
+    problem: null,
+  });
+
+  it("counts every day and image once, however many copies there are", () => {
+    const copies = journal({
+      notes: [
+        note("01-03-2026"),
+        note("02-03-2026"),
+        note("02-03-2026", { isDeleted: true }),
+        note("03-03-2026", { isDeleted: true }),
+        note("04-03-2026", { blocks: ["<p><br></p>"] }),
+      ],
+      images: [image("a"), image("b"), image("c", true)],
+      unreadNotes: [],
+    });
+    expect(found(choosing([copies, copies], copies))).toEqual({
+      days: 2,
+      deleted: 1,
+      images: 2,
+      unread: 0,
+      onlyInCloud: 0,
+      databases: 0,
+    });
+  });
+
+  it("counts what cannot be read, unless another copy can", () => {
+    const unread = (date: string, reason: "NoKey" | "OnlyInCloud") =>
+      ({ date, reason, place: "device" }) as const;
+    const one = journal({
+      notes: [note("01-03-2026")],
+      unreadNotes: [
+        unread("01-03-2026", "NoKey"),
+        unread("02-03-2026", "NoKey"),
+        unread("?", "NoKey"),
+        unread("?", "NoKey"),
+        unread("03-03-2026", "OnlyInCloud"),
+      ],
+      unreadDatabases: ["x"],
+    });
+    expect(found(choosing([one]))).toMatchObject({
+      days: 1,
+      unread: 3,
+      onlyInCloud: 1,
+      databases: 1,
+    });
+  });
+
+  it("starts for images alone, so that they are listed", () => {
+    const state = choosing([journal({ images: [image("a")], unreadNotes: [] })]);
+    expect(machine.transition(state, { _tag: "ImportAsked" })[0]._tag).toBe("Importing");
+  });
+});
+
+describe("the report", () => {
+  it("names the day and the reason", () => {
+    const base = { _tag: "NoteNotRead", reason: "NoKey", place: "cloud" } as const;
+    expect(explain({ ...base, date: day, hasOtherCopy: false })).toBe(
+      "Sunday, March 1, 2026: not brought over, because it is encrypted with a key that was not found.",
+    );
+    expect(explain({ ...base, date: day, hasOtherCopy: true })).toMatch(
+      /^Sunday.*brought over, but/,
+    );
+    expect(explain({ ...base, date: "31-02-2026", hasOtherCopy: false })).toMatch(/^"31-02-2026"/);
+    expect(explain({ ...base, date: "?", hasOtherCopy: false })).toMatch(/^An unknown day/);
+    expect(explain({ _tag: "NoteNotSaved", day, error: new StoreFull() })).toMatch(/out of space/);
+  });
+
+  it("shows the words of text that was left out, and runs nothing in it", () => {
+    const html = [
+      "<p>a &amp; b<br>c</p>",
+      '<img src="x" onerror="globalThis.hacked = 1">',
+      "<div>d</div>",
+    ];
+    expect(textOf(html)).toBe("a & b\nc\n\nd");
+    expect(globalThis).not.toHaveProperty("hacked");
+  });
+});

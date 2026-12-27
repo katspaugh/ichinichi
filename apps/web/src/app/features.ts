@@ -1,3 +1,4 @@
+import { importNotes, oldServer } from "../features/import";
 import { Messages } from "../features/notices";
 import { Intro } from "../features/intro";
 import { updates } from "../features/updates";
@@ -10,5 +11,6 @@ import type { Feature } from "../ui/feature";
 export const features: ReadonlyArray<Feature> = [
   { name: "intro", Overlay: Intro },
   { name: "messages", Overlay: Messages },
+  importNotes(oldServer),
   updates,
 ];
