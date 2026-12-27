@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import { test, expect, getComposer, getEntries } from './fixtures';
 
 test.describe('Note Editing', () => {
@@ -27,6 +28,24 @@ test.describe('Note Editing', () => {
     await helpers.openNoteWithReload(todayDate);
     await expect(getEntries(page).first()).toContainText('Hello, this is my daily note!');
   });
+
+  for (const [name, leave] of [
+    ['pressing Back', (page: Page) => page.goBack()],
+    ['switching to another day', (_: Page, helpers: { openNote: (date: string) => Promise<void> }) => helpers.openNote('01-01-2020')],
+  ] as const) {
+    test(`keeps an unsaved entry after ${name}`, async ({ page, helpers }) => {
+      const today = helpers.getTodayDate();
+      await helpers.openNote(today);
+      await getComposer(page).click();
+      await page.keyboard.type('Not saved yet');
+      await leave(page, helpers);
+      await expect(getComposer(page)).toHaveCount(0);
+
+      await helpers.openNote(today);
+      await expect(getEntries(page).first()).toContainText('Not saved yet');
+      await expect(getComposer(page)).toHaveText('');
+    });
+  }
 
   // Known bug, expected to fail: emptied notes are no longer deleted since the
   // RxDB migration (#68). Nothing calls NoteRepository.delete, so the day keeps
