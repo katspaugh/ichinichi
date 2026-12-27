@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const load = async () => (await import("../../../src/features/account")).account;
+const load = async () => (await import("../../../src/features/account")).account(false);
 
 beforeEach(() => {
   vi.resetModules();
