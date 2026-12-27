@@ -1,8 +1,8 @@
-import type { Day, Note } from "@ichinichi/core";
+import type { Day } from "@ichinichi/core";
 import { Menu } from "lucide-react";
 import type { ReactNode } from "react";
 import { DayLayout, YearSwitch, YearView } from "../features/calendar";
-import { DayEditor } from "../features/editor";
+import { DayEditor, type DayParts } from "../features/editor";
 import { Navigation } from "../features/navigation";
 import { Preferences, SettingsPanel } from "../features/preferences";
 import { useActor, useService } from "../platform/runtime";
@@ -95,18 +95,26 @@ function DayScreen({ day, features, marksFor }: {
   readonly features: Features;
   readonly marksFor: MarksFor;
 }) {
-  const extras = (part: "DayHeader" | "DayExtra") => (note: Note | null) =>
-    features.map(({ name, [part]: Extra }) =>
-      Extra ? (
+  const header: DayParts["header"] = (note) =>
+    features.map(({ name, DayHeader }) =>
+      DayHeader ? (
         <ErrorBoundary key={name} title="Not available">
-          <Extra day={day} note={note} />
+          <DayHeader day={day} note={note} />
+        </ErrorBoundary>
+      ) : null,
+    );
+  const extras: DayParts["extras"] = (note, addToNewEntry) =>
+    features.map(({ name, DayExtra }) =>
+      DayExtra ? (
+        <ErrorBoundary key={name} title="Not available">
+          <DayExtra day={day} note={note} addToNewEntry={addToNewEntry} />
         </ErrorBoundary>
       ) : null,
     );
   return (
     <DayLayout day={day} marksFor={marksFor}>
       <ErrorBoundary key={day} title="This day could not be shown">
-        <DayEditor day={day} header={extras("DayHeader")} extras={extras("DayExtra")} />
+        <DayEditor day={day} header={header} extras={extras} />
       </ErrorBoundary>
     </DayLayout>
   );

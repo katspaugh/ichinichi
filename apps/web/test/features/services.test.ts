@@ -3,7 +3,7 @@ import { dayFromDate, previousDay, type Day } from "@ichinichi/core";
 import { Journal, layer as journalLayer } from "@ichinichi/journal";
 import { FakeCrypto, makeMemoryServer, MemoryRecordStore, runTest, syncOnce } from "@ichinichi/testing";
 import { Context, Effect, Layer, SubscriptionRef } from "effect";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { Calendar } from "../../src/features/calendar";
 import { Editors } from "../../src/features/editor";
 import { Notices } from "../../src/features/notices";
@@ -125,4 +125,121 @@ it("keeps the text and tries again when the device is full", () => {
       expect((yield* Context.get(context, Journal).read(today))?.blocks).toEqual([p("hi")]);
     }),
   );
+});
+
+it("stores everything before the app closes its journal", () =>
+  runTest(
+    Effect.gen(function* () {
+      const disk = Context.make(RecordStore, yield* Effect.map(device, ({ store }) => store));
+      const run = Effect.gen(function* () {
+        const context = yield* Layer.build(
+          Editors.layer.pipe(
+            Layer.provideMerge(Layer.mergeAll(Notices.layer, Today.layer)),
+            Layer.provideMerge(journalLayer),
+            Layer.provide(Layer.mergeAll(Layer.succeedContext(disk), FakeCrypto.layer())),
+          ),
+        );
+        return { editors: Context.get(context, Editors), journal: Context.get(context, Journal) };
+      });
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const editor = (yield* run).editors.open(today);
+          yield* until(editor.state, (state) => state._tag === "Open");
+          yield* editor.send(edit([], [p("a")]));
+          yield* editor.send(edit([p("a")], [p("ab")], 2));
+        }),
+      );
+      expect((yield* (yield* run).journal.read(today))?.blocks).toEqual([p("ab")]);
+    }),
+  ));
+
+it("can be asked to store everything now, and names the days it could not store", () => {
+  let isFull = true;
+  const flaky = Layer.effect(
+    RecordStore,
+    Effect.map(RecordStore, (store) => ({
+      ...store,
+      writeLocal: (...args: Parameters<typeof store.writeLocal>) =>
+        Effect.suspend(() => (isFull ? Effect.fail(new StoreFull()) : store.writeLocal(...args))),
+    })),
+  ).pipe(Layer.provide(MemoryRecordStore.layer));
+  return runTest(
+    Effect.gen(function* () {
+      const context = yield* Layer.build(
+        Editors.layer.pipe(
+          Layer.provideMerge(Layer.mergeAll(Notices.layer, Today.layer)),
+          Layer.provideMerge(journalLayer),
+          Layer.provide(Layer.mergeAll(flaky, FakeCrypto.layer())),
+        ),
+      );
+      const editors = Context.get(context, Editors);
+      const editor = editors.open(today);
+      editors.open(previousDay(today) as Day);
+      yield* until(editor.state, (state) => state._tag === "Open");
+      yield* editor.send(edit([], [p("a")]));
+      expect(yield* editors.storeAll).toEqual([today]);
+      isFull = false;
+      yield* editor.send(edit([p("a")], [p("ab")], 2));
+      expect(yield* editors.storeAll).toEqual([]);
+      expect((yield* Context.get(context, Journal).read(today))?.blocks).toEqual([p("ab")]);
+    }),
+  );
+});
+
+it("closes although storage never answers, and keeps the text for the next start", () => {
+  const kept = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    get length() {
+      return kept.size;
+    },
+    key: (index: number) => [...kept.keys()][index] ?? null,
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => void kept.set(key, value),
+    removeItem: (key: string) => void kept.delete(key),
+  });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  let isStalled = true;
+  return runTest(
+    Effect.gen(function* () {
+      const store = yield* Effect.map(device, (one) => one.store);
+      const stalling = Layer.succeed(RecordStore, {
+        ...store,
+        writeLocal: (...args: Parameters<typeof store.writeLocal>) =>
+          Effect.suspend(() => (isStalled ? Effect.never : store.writeLocal(...args))),
+      });
+      const app = Layer.build(
+        Editors.layer.pipe(
+          Layer.provideMerge(Layer.mergeAll(Notices.layer, Today.layer)),
+          Layer.provideMerge(journalLayer),
+          Layer.provide(Layer.mergeAll(stalling, FakeCrypto.layer())),
+        ),
+      );
+      const advance = (time: number) => Effect.promise(() => vi.advanceTimersByTimeAsync(time));
+      let isClosed = false;
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const editor = Context.get(yield* app, Editors).open(today);
+          while ((yield* SubscriptionRef.get(editor.state))._tag !== "Open") yield* advance(5);
+          yield* editor.send(edit([], [p("precious")]));
+        }),
+      ).pipe(
+        Effect.andThen(Effect.sync(() => (isClosed = true))),
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      yield* advance(4_000);
+      expect(isClosed).toBe(false);
+      yield* advance(2_000);
+      expect(isClosed).toBe(true);
+      expect(kept.size).toBe(1);
+
+      isStalled = false;
+      const journal = Context.get(yield* app, Journal);
+      while (kept.size > 0) yield* advance(5);
+      expect((yield* journal.read(today))?.blocks).toEqual([p("precious")]);
+    }),
+    { seconds: 60 },
+  ).finally(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
 });

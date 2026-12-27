@@ -1,4 +1,5 @@
-import { Context, Effect, Layer, Queue, Stream } from "effect";
+import { Context, Effect, Layer, Option, Queue, Stream } from "effect";
+import { Editors } from "../editor";
 import type { EmailLink } from "./link";
 
 /** The browser tab, as far as the account needs it. */
@@ -7,7 +8,7 @@ export class Page extends Context.Service<
   {
     /** The link that opened the page, if it came from an email. */
     readonly link: EmailLink | null;
-    /** Waits until all text is stored. False if that fails. */
+    /** Waits until all text is stored. False if that fails or takes too long. */
     readonly settled: Effect.Effect<boolean>;
     /** Starts the app anew, so that everything in it belongs to the journal to show. */
     readonly reload: Effect.Effect<void>;
@@ -35,12 +36,21 @@ const wakes = Stream.callback<void>((queue) =>
   }),
 );
 
+/** Storage that does not answer must not keep the user waiting for ever. */
+const PATIENCE = "3 seconds";
+
 export const layer = (link: EmailLink | null) =>
-  Layer.succeed(Page, Page.of({
-      link,
-      // TODO: wait for the editors, once the shell offers a way.
-      settled: Effect.succeed(true),
-      reload: Effect.sync(() => location.reload()),
-      wakes,
-    }),
+  Layer.effect(
+    Page,
+    Effect.map(Editors, ({ storeAll }) =>
+      Page.of({
+        link,
+        settled: storeAll.pipe(
+          Effect.timeoutOption(PATIENCE),
+          Effect.map((unstored) => Option.isSome(unstored) && unstored.value.length === 0),
+        ),
+        reload: Effect.sync(() => location.reload()),
+        wakes,
+      }),
+    ),
   );

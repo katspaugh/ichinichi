@@ -4,8 +4,7 @@ import { runTest } from "@ichinichi/testing";
 import { Context, Effect, Layer } from "effect";
 import { IDBFactory } from "fake-indexeddb";
 import { beforeEach, expect, it } from "vitest";
-import { storage } from "../../src/app/storage";
-import { ActiveJournal } from "../../src/features/account/journals";
+import { ActiveJournal, storage } from "../../src/features/account/journals";
 
 const id = RecordId.make("r");
 /** What one tab gets. */

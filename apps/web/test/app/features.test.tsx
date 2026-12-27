@@ -1,16 +1,19 @@
 // @vitest-environment jsdom
 import "fake-indexeddb/auto";
 import { RecordStore, StoreFull } from "@ichinichi/contracts";
+import { dayFromDate, sectionTypes } from "@ichinichi/core";
 import { Journal } from "@ichinichi/journal";
 import { FakeCrypto, MemoryBlobStore, MemoryRecordStore } from "@ichinichi/testing";
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { Context, Effect, Layer } from "effect";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { features as shipped } from "../../src/app/features";
+import { Editors } from "../../src/features/editor";
 import { start } from "../../src/app/start";
-import { storage as realStorage } from "../../src/app/storage";
+import { storage as realStorage } from "../../src/features/account";
 import { useService } from "../../src/platform/runtime";
 import type { Feature } from "../../src/ui/feature";
+import { newSection } from "../../src/ui/sections";
 
 class Greeting extends Context.Service<Greeting, string>()("test/Greeting") {}
 
@@ -168,4 +171,55 @@ it("does not blame a feature's dots for a page that crashes, and lets the user t
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   await waitFor(() => screen.getByText("Nothing written on this day."));
   expect(screen.getAllByLabelText(/, fine$/).length).toBeGreaterThan(0);
+});
+
+it("lets a feature begin a section in the box for a new entry, on today only", async () => {
+  const chips: Feature = {
+    name: "chips",
+    DayExtra: ({ addToNewEntry }) => (
+      <button disabled={!addToNewEntry} onClick={() => addToNewEntry?.(newSection("run"))}>
+        run
+      </button>
+    ),
+  };
+  const today = dayFromDate(new Date());
+  const app = await run(`/?date=${today}`, [chips]);
+  fireEvent.click(await waitFor(() => screen.getByRole("button", { name: "run" })));
+  const box = screen.getByRole("textbox", { name: "New entry" });
+  expect(box.innerHTML).toBe(`<div data-section-type="run">+run</div><div><br></div>`);
+  expect(document.activeElement).toBe(box);
+  // In the card of the box, not under it.
+  expect(box.parentElement?.contains(screen.getByRole("button", { name: "run" }))).toBe(true);
+  await waitFor(async () => {
+    const note = await app.runPromise(Effect.flatMap(Journal, (journal) => journal.read(today)));
+    expect(sectionTypes(note?.blocks ?? [])).toEqual(["run"]);
+  });
+  cleanup();
+  await run("/?date=01-01-2020", [chips]);
+  const button = await waitFor(() => screen.getByRole("button", { name: "run" }));
+  expect(button.hasAttribute("disabled")).toBe(true);
+});
+
+it("lets a feature's services store everything, for example to sign out", async () => {
+  let signOut = Effect.succeed("no layer");
+  const today = dayFromDate(new Date());
+  const app = await run(`/?date=${today}`, [
+    {
+      name: "account",
+      layer: Layer.effectDiscard(
+        Effect.gen(function* () {
+          const [editors, journal] = [yield* Editors, yield* Journal];
+          signOut = editors.storeAll.pipe(
+            Effect.andThen(journal.read(today)),
+            Effect.map((note) => note?.blocks.at(-1) ?? "nothing"),
+            Effect.orDie,
+          );
+        }),
+      ),
+    },
+  ]);
+  const box = await waitFor(() => screen.getByRole("textbox", { name: "New entry" }));
+  box.innerHTML = "<div>precious</div>";
+  fireEvent.input(box);
+  expect(await app.runPromise(signOut)).toBe("<div>precious</div>");
 });

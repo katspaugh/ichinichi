@@ -1,8 +1,7 @@
 import type { BlobStore, JournalCrypto, RecordStore, StoreError } from "@ichinichi/contracts";
 import { Journal, layer as journalLayer } from "@ichinichi/journal";
 import { Effect, Layer } from "effect";
-import type { ActiveJournal, DeviceJournals } from "../features/account/journals";
-import type { DeviceRegistry } from "../features/account/registry";
+import type { ActiveJournal, DeviceJournals, DeviceRegistry } from "../features/account";
 import { Calendar } from "../features/calendar";
 import { Editors } from "../features/editor";
 import { Navigation } from "../features/navigation";
@@ -35,7 +34,8 @@ export function appLayer(features: ReadonlyArray<Feature>) {
   // Runs last, when everyone who listens to the journal has subscribed.
   const absorb = Layer.effectDiscard(Effect.flatMap(Journal, (journal) => journal.absorb));
   return absorb.pipe(
-    Layer.provideMerge(Layer.mergeAll(Calendar.layer, Editors.layer, Preferences.layer, ...extra)),
+    Layer.provideMerge(Layer.mergeAll(Calendar.layer, Preferences.layer, ...extra)),
+    Layer.provideMerge(Editors.layer),
     Layer.provideMerge(Layer.mergeAll(Navigation.layer, Notices.layer)),
     Layer.provideMerge(Layer.mergeAll(Today.layer, RemoteImages.layer)),
     Layer.provideMerge(journalLayer),

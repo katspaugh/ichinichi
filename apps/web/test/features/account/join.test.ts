@@ -1,8 +1,9 @@
-import { BlobId, type JournalId } from "@ichinichi/contracts";
+import { BlobId, JournalCrypto, RecordStore, type JournalId } from "@ichinichi/contracts";
 import { createJournalKey } from "@ichinichi/crypto";
+import { layer as journalLayer } from "@ichinichi/journal";
 import { runTest } from "@ichinichi/testing";
-import { Effect, Exit, type Scope } from "effect";
-import { describe, expect, it } from "vitest";
+import { Context, Effect, Exit, Layer, type Scope } from "effect";
+import { describe, expect, it, vi } from "vitest";
 import {
   catchUp,
   copyJournal,
@@ -17,7 +18,25 @@ import {
   openActive,
 } from "../../../src/features/account/journals";
 import { DeviceRegistry, infoOf, withInfo } from "../../../src/features/account/registry";
+import { LastWords } from "../../../src/features/editor/lastWords";
+import { Notices } from "../../../src/features/notices";
 import { day, makeDevice, openJournal, p, textsOf, write, type Device } from "./device";
+
+/** As the editor names them. */
+const LAST_WORDS = "ichinichi_unsaved_v1:";
+
+const memoryStorage = () => {
+  const kept = new Map<string, string>();
+  return {
+    get length() {
+      return kept.size;
+    },
+    key: (index: number) => [...kept.keys()][index] ?? null,
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => void kept.set(key, value),
+    removeItem: (key: string) => void kept.delete(key),
+  };
+};
 
 const account = { id: "user-1", email: "ann@example.org" };
 const other = { id: "user-2", email: "bob@example.org" };
@@ -149,8 +168,7 @@ describe("joining the notes on this device with those of an account", () => {
           yield* device.run(join({ local, cloud }));
           yield* expectWhole(device, cloud);
         }
-      }),
-    ), 30_000);
+      }), { seconds: 25 }), 30_000);
 
   it("leaves the old journal as it was", () =>
     runTest(
@@ -191,6 +209,67 @@ describe("joining the notes on this device with those of an account", () => {
           const texts = yield* device.run(Effect.flatMap(openActive, textsOf));
           expect(texts[late]).toBe(p("late words"));
         }
+      }),
+    ));
+
+  it("brings over the last words of a page that closed while the notes moved", () =>
+    runTest(
+      Effect.gen(function* () {
+        vi.stubGlobal("localStorage", memoryStorage());
+        yield* Effect.addFinalizer(() => Effect.sync(() => vi.unstubAllGlobals()));
+        const device = yield* makeDevice;
+        const { local, cloud } = yield* prepare(device);
+        const note = day("07-03-2024");
+        const keepWords = Effect.fnUntraced(function* (blocks: ReadonlyArray<string>) {
+          const { records, crypto } = yield* openJournal(local);
+          const context = yield* Layer.build(
+            LastWords.layer.pipe(
+              Layer.provide(Notices.layer),
+              Layer.provide(journalLayer),
+              Layer.provide([Layer.succeed(RecordStore, records), Layer.succeed(JournalCrypto, crypto)]),
+            ),
+          );
+          const unsaved = { day: note, blocks, base: null, sent: null };
+          expect(Context.get(context, LastWords).keep([unsaved])).toBe(true);
+        });
+        const start = device.run(
+          Effect.gen(function* () {
+            const active = yield* openActive;
+            expect(active.id).toBe(cloud);
+            const left = yield* catchUp(active, yield* notesOf(active));
+            return { left, texts: yield* textsOf(active) };
+          }),
+        );
+
+        yield* device.run(keepWords([p("last words")]));
+        yield* device.run(join({ local, cloud }));
+        const { left, texts } = yield* start;
+        expect(left).toBe(0);
+        expect(texts["07-03-2024"]).toBe(p("last words"));
+        expect(localStorage.length).toBe(0);
+      }),
+    ));
+
+  it("counts last words that cannot be read, and keeps them", () =>
+    runTest(
+      Effect.gen(function* () {
+        vi.stubGlobal("localStorage", memoryStorage());
+        yield* Effect.addFinalizer(() => Effect.sync(() => vi.unstubAllGlobals()));
+        const device = yield* makeDevice;
+        const { local, cloud } = yield* prepare(device);
+        yield* device.run(join({ local, cloud }));
+        const prefix = yield* device.run(
+          Effect.flatMap(openJournal(local), ({ crypto }) => crypto.recordIdFor("last-words")),
+        );
+        localStorage.setItem(`${LAST_WORDS}${prefix}:x`, "damaged");
+        const left = yield* device.run(
+          Effect.gen(function* () {
+            const active = yield* openActive;
+            return yield* catchUp(active, yield* notesOf(active));
+          }),
+        );
+        expect(left).toBe(1);
+        expect(localStorage.length).toBe(1);
       }),
     ));
 

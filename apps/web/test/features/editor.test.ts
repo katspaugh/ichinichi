@@ -212,6 +212,29 @@ describe("a save that fails", () => {
   });
 });
 
+describe("being asked to store everything", () => {
+  const answer = () => undefined;
+  const storeNow = { _tag: "StoreNow", answer } as const;
+
+  it("answers after everything that was sent before, in every state", () => {
+    const e = run();
+    expect(e.send(storeNow)).toEqual([{ _tag: "Answer", answer }]);
+    e.load(null);
+    expect(e.send(storeNow)).toEqual([{ _tag: "Answer", answer }]);
+  });
+
+  it("tries a failed save again at once", () => {
+    const e = run();
+    e.load(null);
+    e.type([], [p("a")]);
+    e.send({ _tag: "SaveFailed", error: new NewerFormat() });
+    expect(e.send(storeNow)).toEqual([
+      { _tag: "Save", blocks: [p("a")], base: null },
+      { _tag: "Answer", answer },
+    ]);
+  });
+});
+
 describe("a change from elsewhere", () => {
   it("is shown when nothing is unsaved", () => {
     const e = run();

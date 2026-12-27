@@ -10,6 +10,7 @@ import {
 import { decodeNote, includes, isBlank, type MalformedNote, type NewerFormat, type Note } from "@ichinichi/core";
 import type { Journal, JournalError } from "@ichinichi/journal";
 import { Effect, type Scope } from "effect";
+import { restoreLastWords } from "../editor";
 import { DeviceJournals, notesOf, type OpenJournal } from "./journals";
 import {
   claim,
@@ -235,8 +236,10 @@ export const catchUp = Effect.fn("catchUp")(function* (
       Effect.gen(function* () {
         const from = yield* journals.open(id);
         if (!from) return;
+        // Words of a page that closed in the middle of the move belong to it as well.
+        const unread = yield* restoreLastWords(yield* notesOf(from), from.crypto);
         const result = yield* copyJournal(from, active, notes, before);
-        left += result.left.length;
+        left += result.left.length + unread.length;
         const isNews = Object.entries(result.copied).some(([key, at]) => before[key] !== at);
         if (!isNews && joinedTo === active.id) return;
         const change = { joinedTo: active.id, copied: result.copied };

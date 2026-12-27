@@ -20,7 +20,7 @@ import {
 import { Journal, layer as journalLayer } from "@ichinichi/journal";
 import { KeyStore, layer as storeLayer } from "@ichinichi/store";
 import { Context, Effect, Layer, Schema, type Scope } from "effect";
-import { DeviceRegistry, withInfo } from "./registry";
+import { DeviceRegistry, layer as registryLayer, withInfo } from "./registry";
 
 /** A journal whose key is on this device. */
 export interface OpenJournal {
@@ -167,4 +167,12 @@ export const activeJournalLayer = Layer.effectContext(
       Context.add(JournalCrypto, journal.crypto),
     ),
   ),
+);
+
+/**
+ * The journals of this device, and the open one with its notes, images and keys. The
+ * account decides which one is open. Opening another needs a reload.
+ */
+export const storage = activeJournalLayer.pipe(
+  Layer.provideMerge(Layer.mergeAll(DeviceJournals.layer, registryLayer)),
 );

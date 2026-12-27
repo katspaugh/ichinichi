@@ -48,8 +48,6 @@ type Needs =
 
 /** How long signing out waits for a last sync. */
 const LAST_SYNC = "5 seconds";
-/** A page that closes keeps text that is not stored, so it need not wait for long. */
-const LAST_SAVE = "3 seconds";
 const RECONNECT = Schedule.spaced("30 seconds");
 
 /** The sync engine of the journal on screen. There is at most one, until the page goes. */
@@ -280,7 +278,8 @@ const make = Effect.gen(function* () {
         } as const);
       case "Reload":
         // Another tab may have moved on while something was typed in this one.
-        return Effect.andThen(Effect.timeoutOption(page.settled, LAST_SAVE), page.reload);
+        // What cannot be stored now is kept, and stored at the next start.
+        return Effect.andThen(page.settled, page.reload);
       case "StartSync":
         return sync.start(command.permit);
       case "SyncNow":

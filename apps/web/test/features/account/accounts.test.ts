@@ -147,8 +147,7 @@ describe("setting up sync", () => {
           );
           expect(cloud.users.get(EMAIL)?.entries).toHaveLength(1);
         }
-      }),
-    ), 30_000);
+      }), { seconds: 25 }), 30_000);
 
   it("syncs again after a reload, even without a connection at first", () =>
     live(
@@ -503,8 +502,7 @@ describe("changing the password", () => {
           expect(Object.keys(yield* joinEmptyDevice(yield* makeProfile, cloud, works))).toHaveLength(1);
           expect(Array.isArray(cloud.users.get(EMAIL)?.entries[0].passwordSlot)).toBe(false);
         }
-      }),
-    ), 30_000);
+      }), { seconds: 25 }), 30_000);
 });
 
 describe("another tab that signed in as somebody else", () => {

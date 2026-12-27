@@ -376,14 +376,28 @@ test("a word dragged within a note moves", async ({ page }) => {
 
 test("keeps the text on screen when a newer version took over the storage", async ({ page }) => {
   await open(page, `/?date=${TODAY}`);
-  await page.evaluate(
-    () =>
-      new Promise((resolve) => {
-        const request = indexedDB.open("sealed-journal/dev", 99);
-        request.onsuccess = resolve;
-      }),
-  );
+  await page.evaluate(async () => {
+    const all = await indexedDB.databases();
+    const journal = all.find(({ name }) => name?.startsWith("sealed-journal/journal-"));
+    if (!journal?.name) throw new Error("No journal");
+    const request = indexedDB.open(journal.name, 99);
+    await new Promise((resolve) => (request.onsuccess = resolve));
+  });
   await composer(page).pressSequentially("still here");
   await expect(page.getByText(/newer version of the app/)).toBeVisible();
   await expect(composer(page)).toHaveText("still here");
+});
+
+test("a feature begins a section, and typing goes on in it", async ({ page }) => {
+  await open(page, `/?date=${TODAY}`);
+  await composer(page).pressSequentially("first");
+  await page.getByRole("button", { name: "Open settings" }).focus();
+  await page.evaluate(() =>
+    window.harness.addToNewEntry([
+      '<div data-section-type="run">+run</div>',
+      "<div><br></div>",
+    ]),
+  );
+  await page.keyboard.type("5 km");
+  await stored(page, TODAY, '<div>first</div><div data-section-type="run">+run</div><div>5 km</div>');
 });

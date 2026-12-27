@@ -136,6 +136,7 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
 - [x] **Differs:** if the page goes away within the few milliseconds that storing takes,
       or while storing fails, the unsaved text is kept in `localStorage`, encrypted.
       The next start stores it. If that is full too, the browser asks before closing.
+- [x] Closing the journal, for example at sign-out, waits for running saves.
 - [x] Editing text keeps the day's weather. *(Listed as a bug by the revamp stream.)*
 - [x] A note that cannot be read says so, cannot be overwritten, and is tried again when
       it changes. *(Rows that cannot be decrypted are skipped for good today.)*

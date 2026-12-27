@@ -10,6 +10,9 @@ import { layer as pageLayer } from "./page";
 import { layer as passwordsLayer } from "./passwords";
 import { layer as serverLayer, readSettings } from "./server";
 
+export { ActiveJournal, DeviceJournals, storage } from "./journals";
+export { DeviceRegistry } from "./registry";
+
 const settings = readSettings(import.meta.env);
 
 /** Sign-in and sync. In a build that has no server there is nothing to see of it. */

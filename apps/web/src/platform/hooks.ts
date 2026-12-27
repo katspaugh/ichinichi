@@ -47,11 +47,11 @@ export interface Connection<Value> {
  * Hands an element over to code that manages its contents, and keeps that code
  * up to date with `value`. React must not render children into the element.
  */
-export function useConnection<E extends HTMLElement, Value>(
-  connect: (element: E) => Connection<Value>,
+export function useConnection<E extends HTMLElement, Value, C extends Connection<Value>>(
+  connect: (element: E) => C,
   value: Value,
-) {
-  const connection = useRef<Connection<Value> | null>(null);
+): readonly [ref: (element: E) => () => void, connection: { readonly current: C | null }] {
+  const connection = useRef<C | null>(null);
   const latestConnect = useRef(connect);
   const latestValue = useRef(value);
   useLayoutEffect(() => {
@@ -59,7 +59,7 @@ export function useConnection<E extends HTMLElement, Value>(
     latestValue.current = value;
     connection.current?.show(value);
   });
-  return useCallback((element: E) => {
+  const ref = useCallback((element: E) => {
     const made = latestConnect.current(element);
     connection.current = made;
     made.show(latestValue.current);
@@ -68,4 +68,5 @@ export function useConnection<E extends HTMLElement, Value>(
       made.disconnect();
     };
   }, []);
+  return [ref, connection];
 }
