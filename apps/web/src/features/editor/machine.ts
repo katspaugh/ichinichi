@@ -385,6 +385,9 @@ function rebased(
 ): { readonly state: Open; readonly commands: ReadonlyArray<EditorCommand> } {
   const theirs = note?.blocks ?? [];
   if (sameNote(from, theirs)) return { state: { ...state, base: note }, commands: [] };
+  // The user changed nothing, so there is nothing to merge. An empty line that is left on
+  // a cleared page would become part of the note.
+  if (sameNote(state.text, from)) return { state: { ...state, base: note, text: theirs }, commands: [] };
   const { blocks, keptBoth } = merge(from, state.text, theirs);
   return {
     state: { ...state, base: note, text: blocks },

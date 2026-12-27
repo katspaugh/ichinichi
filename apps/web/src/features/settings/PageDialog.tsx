@@ -2,6 +2,7 @@ import { Github } from "lucide-react";
 import { useActor, useService } from "../../platform/runtime";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
+import { Preview } from "../intro";
 import type { Page } from "./machine";
 import styles from "./PageDialog.module.css";
 import { Pages } from "./service";
@@ -39,6 +40,11 @@ export function PageDialog() {
       <div className={styles.content}>
         <h2 className={styles.title}>{title}</h2>
         <p className={styles.subtitle}>{subtitle}</p>
+        {page === "About" && (
+          <div className={styles.preview}>
+            <Preview />
+          </div>
+        )}
         <ul className={styles.list}>
           {points.map((point) => (
             <li key={point}>{point}</li>
