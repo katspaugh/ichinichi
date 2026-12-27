@@ -16,8 +16,8 @@ behaviour is in [apps/web/BEHAVIOUR.md](apps/web/BEHAVIOUR.md).
   sign-in and encryption, plus a recovery key. It was chosen during the night.
 - **The privacy text in the settings is new** and needs your approval
   (`apps/web/src/features/settings/PageDialog.tsx`).
-- The migration `supabase/migrations/20261226_encrypted_journals.sql` has not been
-  applied to any real project. It only adds new objects.
+- The migration `supabase/migrations/20261226_encrypted_journals.sql` is applied to the new
+  app's project and nowhere else. The project of the current app was not touched.
 
 ## Try it
 

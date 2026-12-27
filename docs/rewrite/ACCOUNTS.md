@@ -44,6 +44,9 @@ Steps, each only after the owner's word:
    automatic grants on new tables, as the second project is set up. Until it has an email
    server of its own (SMTP), Supabase only writes to members of the project's team, and
    twice an hour at most.
+   Done on 27 December 2026: the project and the migration, which its history lists as
+   `20261227073255`. Do not run `supabase db push` there: it would apply this one again,
+   and those of the current app. Left: the addresses for email links.
 2. Put a trial build on another address, with `VITE_SUPABASE_URL` and
    `VITE_SUPABASE_PUB_KEY` of the new project and `VITE_OLD_SUPABASE_URL` and
    `VITE_OLD_SUPABASE_PUB_KEY` of the current one. Move one account and compare
