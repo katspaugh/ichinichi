@@ -94,6 +94,9 @@ export type EditorEvent =
   | { readonly _tag: "SaveFailed"; readonly error: EditorError }
   | { readonly _tag: "RetryDue" }
   | { readonly _tag: "Retry" }
+  /** Someone waits until everything is stored. `answer` is called once all earlier
+      events are taken in and a save has started, if there is anything to save. */
+  | { readonly _tag: "StoreNow"; readonly answer: () => void }
   /** The stored note changed, here or elsewhere. */
   | { readonly _tag: "Changed" }
   | { readonly _tag: "DayPassed"; readonly today: Day };
@@ -105,6 +108,7 @@ export type EditorCommand = Command &
     | { readonly _tag: "Save"; readonly blocks: Blocks; readonly base: Note | null }
     | { readonly _tag: "RetryLater" | "FinishLater"; readonly seconds: number }
     | { readonly _tag: "TellKeptBoth" }
+    | { readonly _tag: "Answer"; readonly answer: () => void }
     /** A failed save, or null once there is nothing unsaved any more. */
     | { readonly _tag: "TellSave"; readonly error: EditorError | null }
   );
@@ -195,6 +199,8 @@ function beforeOpen(state: Exclude<EditorState, Open>, event: EditorEvent): Next
       return state._tag === "Unreadable" ? [{ _tag: "Loading", day, today }, [read(0)]] : [state];
     case "DayPassed":
       return [{ ...state, today: event.today }];
+    case "StoreNow":
+      return [state, [{ _tag: "Answer", answer: event.answer }]];
     default:
       return [state];
   }
@@ -281,6 +287,10 @@ function whileOpen(state: Open, event: EditorEvent): Next {
     case "RetryDue":
     case "Retry":
       return save._tag === "Failed" ? saveIfNeeded(state) : [state];
+    case "StoreNow": {
+      const [next, commands = []] = saveIfNeeded(state);
+      return [next, [...commands, { _tag: "Answer", answer: event.answer }]];
+    }
 
     // The text on screen is still the last known one. A save will report trouble.
     case "ReadFailed":
@@ -325,7 +335,6 @@ function applied(
   { region, before, seq }: Extract<EditorEvent, { _tag: "Edited" }>,
   blocks: Blocks,
 ): NextOpen {
-
   if (region._tag === "Note") {
     return saveIfNeeded({ ...state, seen: seq, text: blocks });
   }
