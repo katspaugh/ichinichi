@@ -18,6 +18,40 @@ export function format(event: KeyboardEvent) {
   mark();
 }
 
+/** The browser's commands, and the elements that show their marks. */
+const marks = [
+  ["bold", "b, strong", "b"],
+  ["italic", "i, em", "i"],
+  ["underline", "u", "u"],
+  ["strikeThrough", "s, strike, del", "strike"],
+] as const;
+
+/**
+ * Before text is typed. At the end of a mark that was switched off, Firefox would write
+ * it inside that mark if another one is on. As HTML it gets the right marks, and undoing
+ * it never shows the wrong ones.
+ */
+export function typeMarked(event: InputEvent) {
+  const { data, inputType } = event;
+  if (inputType !== "insertText" || !data || !navigator.userAgent.includes("Firefox/")) return;
+  const selection = getSelection();
+  const node = selection?.focusNode;
+  if (!node || !selection.isCollapsed) return;
+  const around = node instanceof Element ? node : node.parentElement;
+  const isOn = ([command]: (typeof marks)[number]) => document.queryCommandState(command);
+  const on = marks.filter(isOn);
+  const isInsideOther = marks.some((mark) => !isOn(mark) && around?.closest(mark[1]));
+  if (on.length === 0 || !isInsideOther) return;
+  event.preventDefault();
+  const box = document.createElement("div");
+  let inner: Element = box;
+  for (const [, , name] of on) {
+    inner = inner.appendChild(document.createElement(name));
+  }
+  inner.textContent = data;
+  document.execCommand("insertHTML", false, box.innerHTML);
+}
+
 const LINES = "div, p, h1, h2, h3, h4, h5, h6, blockquote";
 /** A caret cannot stand in an empty element, so new code begins with this. It has no width. */
 export const FILLER = "\u200b";

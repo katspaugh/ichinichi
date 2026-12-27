@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, open, test, TODAY, YESTERDAY } from "./app";
 
+test.skip(({ browserName }) => browserName !== "chromium", "Only Chromium can simulate a finger");
 test.use({ viewport: { width: 375, height: 667 }, hasTouch: true, isMobile: true });
 
 const day = (page: Page, name: string) => page.getByRole("heading", { name });

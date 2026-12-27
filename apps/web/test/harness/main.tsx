@@ -31,6 +31,8 @@ declare global {
       setDeaf: (isDeaf: boolean) => void;
       /** Lets every attempt to store something fail. */
       setFull: (isFull: boolean) => void;
+      /** How many attempts failed for that reason. */
+      refused: () => number;
       /** Lets images wait before they are stored, until it is called with false. */
       holdImages: (isHeld: boolean) => void;
       /** Puts images on the server, by id, as base64. Turns sync of images on. */
@@ -41,13 +43,15 @@ declare global {
   }
 }
 
-const trouble = { isDeaf: false, isFull: false };
+const trouble = { isDeaf: false, isFull: false, refused: 0 };
 let imagesMayPass = Promise.resolve();
 let letImagesPass = () => {};
 const orFull = <A, E>(write: Effect.Effect<A, E>): Effect.Effect<A, E | StoreFull> =>
-  Effect.suspend((): Effect.Effect<A, E | StoreFull> =>
-    trouble.isFull ? Effect.fail(new StoreFull()) : write,
-  );
+  Effect.suspend((): Effect.Effect<A, E | StoreFull> => {
+    if (!trouble.isFull) return write;
+    trouble.refused++;
+    return Effect.fail(new StoreFull());
+  });
 /** The app's own storage, except for the trouble that a test asks for. */
 const records = Layer.effect(
   RecordStore,
@@ -107,6 +111,7 @@ window.harness = {
   addToNewEntry: (blocks) => addToNewEntry?.(blocks),
   setDeaf: (isDeaf) => void (trouble.isDeaf = isDeaf),
   setFull: (isFull) => void (trouble.isFull = isFull),
+  refused: () => trouble.refused,
   holdImages: (isHeld) => {
     letImagesPass();
     if (isHeld) imagesMayPass = new Promise((resolve) => (letImagesPass = resolve));
