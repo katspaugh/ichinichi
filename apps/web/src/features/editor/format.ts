@@ -16,6 +16,48 @@ export function format(event: KeyboardEvent) {
   if (!mark) return;
   event.preventDefault();
   mark();
+  isPressed = getSelection()?.isCollapsed ?? false;
+}
+
+/** The browser's commands, and the elements that show their marks. */
+const marks = [
+  ["bold", "b, strong"],
+  ["italic", "i, em"],
+  ["underline", "u"],
+  ["strikeThrough", "s, strike, del"],
+] as const;
+/** Whether the keys for a mark were pressed and nothing was typed since. */
+let isPressed = false;
+let unwanted: ReadonlyArray<(typeof marks)[number]> = [];
+
+/** Before an input: remembers which marks the browser says the next text will not have. */
+export function expectMarks(inputType: string) {
+  const isText = inputType === "insertText" || inputType === "insertCompositionText";
+  if (isText && isPressed) {
+    unwanted = marks.filter(([command]) => !document.queryCommandState(command));
+  } else if (inputType !== "insertCompositionText") {
+    // An input method replaces its text several times until it is done.
+    unwanted = [];
+  }
+  isPressed = false;
+}
+
+/**
+ * Takes such marks off the text that was typed. In Firefox, one that was switched off
+ * comes back if another is switched on before anything is typed.
+ */
+export function removeUnwantedMarks(typed: string | null) {
+  const candidates = unwanted;
+  unwanted = [];
+  const selection = getSelection();
+  if (!typed || !selection?.isCollapsed) return;
+  const { focusNode, focusOffset } = selection;
+  if (!(focusNode instanceof Text) || focusOffset < typed.length) return;
+  const wrong = candidates.filter(([, elements]) => focusNode.parentElement?.closest(elements));
+  if (wrong.length === 0) return;
+  selection.setBaseAndExtent(focusNode, focusOffset - typed.length, focusNode, focusOffset);
+  for (const [command] of wrong) document.execCommand(command);
+  selection.collapseToEnd();
 }
 
 const LINES = "div, p, h1, h2, h3, h4, h5, h6, blockquote";

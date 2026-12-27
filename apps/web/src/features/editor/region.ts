@@ -1,7 +1,7 @@
 import { isBlank } from "@ichinichi/core";
 import { charactersBefore, placeAfter } from "./caret";
 import type { Blocks } from "./entries";
-import { FILLER, format } from "./format";
+import { expectMarks, FILLER, format, removeUnwantedMarks } from "./format";
 import { sanitize } from "./html";
 import { linkAddresses, openLink } from "./links";
 import { match } from "./match";
@@ -220,6 +220,7 @@ export function connectRegion(element: HTMLElement, onEdit: (edit: RegionEdit) =
   const tidy = (inputType: string, typed: string | null) => {
     isTidying = true;
     try {
+      removeUnwantedMarks(typed);
       wrapLooseText(element);
       renameSections(element);
       linkAddresses(element, inputType, typed);
@@ -243,6 +244,7 @@ export function connectRegion(element: HTMLElement, onEdit: (edit: RegionEdit) =
   };
   const beforeInput = (event: InputEvent) => {
     if (isTidying) return;
+    expectMarks(event.inputType);
     if (event.inputType !== "insertParagraph" && event.inputType !== "insertLineBreak") return;
     wrapLooseText(element);
     isTidying = true;

@@ -246,7 +246,28 @@ test("a save that fails after the day was left is shown on every screen", async 
   await stored(page, YESTERDAY, "precious");
 });
 
-test("keys: n goes to the box, Shift+Enter breaks a line, Escape leaves an entry", async ({ page }) => {
+test("a mark that was switched off stays off when another begins", async ({ page }) => {
+  await open(page, `/?date=${YESTERDAY}`);
+  const text = page.getByRole("textbox", { name: "Note" });
+  await text.click();
+  const type = async (...steps: string[]) => {
+    for (const step of steps) {
+      if (step.startsWith("^")) await page.keyboard.press(`ControlOrMeta+${step.slice(1)}`);
+      else await page.keyboard.type(step);
+    }
+  };
+  await type("a ", "^b", "bold", "^b", "^i", "slanted", "^i", "^b", "again", "^b", " end");
+  const line = "<div>a <b>bold</b><i>slanted</i><b>again</b> end</div>";
+  await stored(page, YESTERDAY, line);
+  await type("^u", "under", "^u", "^Shift+x", "struck", "^Shift+x", " none");
+  const more = "<u>under</u><strike>struck</strike> none</div>";
+  await stored(page, YESTERDAY, line.replace("</div>", more));
+});
+
+test("keys: n goes to the box, Shift+Enter breaks a line, Escape leaves an entry", async ({
+  page,
+  browserName,
+}) => {
   await open(page, `/?date=${TODAY}`);
   await expect(composer(page)).toBeFocused();
   await composer(page).blur();
@@ -263,7 +284,13 @@ test("keys: n goes to the box, Shift+Enter breaks a line, Escape leaves an entry
   await page.keyboard.press("ControlOrMeta+i");
   await page.keyboard.press("ControlOrMeta+u");
   await page.keyboard.type("lined");
-  await stored(page, TODAY, "<div>one\ntwo <b>bold</b><i>slanted</i><u>lined</u></div>");
+  // Both look the same, and every browser shows what another has written.
+  const lineBreak = browserName === "firefox" ? "<br>" : "\n";
+  await stored(
+    page,
+    TODAY,
+    `<div>one${lineBreak}two <b>bold</b><i>slanted</i><u>lined</u></div>`,
+  );
   await page.keyboard.press("ControlOrMeta+Enter");
   await entries(page).click();
   await expect(entries(page)).toBeFocused();
@@ -299,25 +326,36 @@ test("hostile HTML in a stored note does not run", async ({ page }) => {
   expect(requests.filter((url) => url.includes("evil.example"))).toEqual([]);
 });
 
-test("pasted HTML is cleaned", async ({ page }) => {
+test("pasted HTML is cleaned", async ({ page, browserName }) => {
+  const html = '<b style="color:red" onclick="x()">bold</b><img src="https://evil.example/y.png">';
   const requests: string[] = [];
   await open(page, `/?date=${YESTERDAY}`);
-  await page.evaluate(() => {
-    const other = document.createElement("iframe");
-    other.style.cssText = "position:fixed;top:0;left:0;width:200px;height:60px;z-index:9999";
-    other.srcdoc = `<body><script>document.oncopy = (event) => {
-      event.preventDefault();
-      event.clipboardData.setData("text/html",
-        '<b style="color:red" onclick="x()">bold</b><img src="https://evil.example/y.png">');
-    }</script><p>copy me</p>`;
-    document.body.append(other);
-  });
   page.on("request", (request) => requests.push(request.url()));
-  await page.frameLocator("iframe").getByText("copy me").dblclick();
-  await page.keyboard.press("ControlOrMeta+c");
   const text = page.getByRole("textbox", { name: "Note" });
-  await text.click();
-  await page.keyboard.press("ControlOrMeta+v");
+  if (browserName === "webkit") {
+    // Its clipboard is always empty for a page in Playwright, so nothing is really copied.
+    await text.click();
+    await text.evaluate((element, copied) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData("text/html", copied);
+      const paste = new Event("paste", { bubbles: true, cancelable: true });
+      element.dispatchEvent(Object.defineProperty(paste, "clipboardData", { value: clipboardData }));
+    }, html);
+  } else {
+    await page.evaluate((copied) => {
+      const other = document.createElement("iframe");
+      other.style.cssText = "position:fixed;top:0;left:0;width:200px;height:60px;z-index:9999";
+      other.srcdoc = `<body><script>document.oncopy = (event) => {
+        event.preventDefault();
+        event.clipboardData.setData("text/html", ${JSON.stringify(copied)});
+      }</script><p>copy me</p>`;
+      document.body.append(other);
+    }, html);
+    await page.frameLocator("iframe").getByText("copy me").dblclick();
+    await page.keyboard.press("ControlOrMeta+c");
+    await text.click();
+    await page.keyboard.press("ControlOrMeta+v");
+  }
   await expect(text.locator("b")).toHaveText("bold");
   await expect(text.locator("img")).toHaveCount(0);
   await stored(page, YESTERDAY, "<b>bold</b>");
