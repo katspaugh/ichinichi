@@ -13,8 +13,10 @@ behaviour is in [apps/web/BEHAVIOUR.md](apps/web/BEHAVIOUR.md).
   there would lock it out of the current app. How accounts move is your decision.
 - **The password model needs your confirmation** (decisions 3 to 6): one password for
   sign-in and encryption, plus a recovery key. It was chosen during the night.
+- **The privacy text in the settings is new** and needs your approval
+  (`apps/web/src/features/settings/PageDialog.tsx`).
 - The migration `supabase/migrations/20261226_encrypted_journals.sql` has not been
-  applied to any real project. It only adds tables and functions.
+  applied to any real project. It only adds new objects.
 
 ## Try it
 
@@ -32,12 +34,18 @@ yarn workspace @ichinichi/web build && yarn workspace @ichinichi/web preview   #
 It keeps its notes in databases of its own, so notes of the current app are neither
 shown nor changed.
 
+**Only try it with notes you can lose for now.** When the account part is merged, the app
+opens a new, empty journal. Notes written in a build before that stay in the browser's
+database `sealed-journal/local`, but are no longer shown.
+
 ## What works
 
 - Writing and editing the entries of a day, with formats, undo and clean pasting.
 - Year, month and day views, in the look of the current app, light and dark.
 - Notes are encrypted before they are stored on the device.
 - Text that was not stored yet when a page closes is kept and stored at the next start.
+- Today's weather, saved once with the note, with settings for place and unit.
+- Export of notes and images as Markdown. It lists what it could not read.
 - Several tabs at once, use without a connection, and an offer to update.
 
 ## In progress
@@ -46,9 +54,8 @@ shown nor changed.
 |---|---|
 | Account, recovery key, sync | written, before review |
 | Search, pinned habits | in review; activity tags follow |
-| Weather, location, export, about | in review |
 | Section headers, links, images, Restore | being written |
-| Import of existing notes | the import itself is merged and tested, its screen is not started |
+| Import of existing notes | the import itself is merged and tested, its screen is being written |
 
 ## Known gaps
 
@@ -70,6 +77,8 @@ Privacy:
 
 Elsewhere:
 
+- Served from the web address of the current app, the new app replaces the exact location
+  that the current app stored with one rounded to about 10 km. Notes are not touched.
 - If a damaged row held an edit that was not synced, only the log says so.
 - The desktop shell compiles (`yarn tauri:rewrite:build`), but nobody has opened it yet.
 - Pasting has not been tested in Safari.

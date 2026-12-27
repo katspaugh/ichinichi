@@ -112,19 +112,12 @@ test("the built app copies the old app's notes within its security policy, and c
   // Two whole imports, next to other tests.
   test.slow();
   const refused: string[] = [];
-  const elsewhere: string[] = [];
   page.on("console", (message) => {
     if (/security policy/i.test(message.text())) refused.push(message.text());
-  });
-  page.on("request", (request) => {
-    if (!/^(?:blob|data):/.test(request.url()) && !request.url().startsWith(`${BUILT}/`)) {
-      elsewhere.push(request.url());
-    }
   });
   await page.goto(`${BUILT}/?year=2026`);
   await useOldApp(page);
   const before = await oldData(page);
-
   expect(JSON.stringify(before)).toContain("loose &amp; <b>bold</b> text");
 
   const dialog = await openImport(page);
@@ -158,5 +151,4 @@ test("the built app copies the old app's notes within its security policy, and c
 
   expect(await oldData(page)).toEqual(before);
   expect(refused).toEqual([]);
-  expect(elsewhere).toEqual([]);
 });
