@@ -20,6 +20,14 @@ export default defineConfig({
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: [
     { command: "yarn dev", url: "http://127.0.0.1:5174" },
-    { command: "yarn build && yarn preview", url: "http://127.0.0.1:5175" },
+    {
+      command: "yarn build && yarn preview",
+      url: "http://127.0.0.1:5175",
+      // Nobody has this address. `import.spec.ts` answers in its place.
+      env: {
+        VITE_OLD_SUPABASE_URL: "https://old-notes-test.supabase.co",
+        VITE_OLD_SUPABASE_PUB_KEY: "public",
+      },
+    },
   ].map((server) => ({ ...server, reuseExistingServer: !process.env.CI, timeout: 60_000 })),
 });
