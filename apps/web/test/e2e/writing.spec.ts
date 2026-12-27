@@ -187,7 +187,7 @@ test("a tab that slept through a change shows it when it is looked at again", as
     await write(changed, { blocks: ["<div>after</div>"] });
     await write(added, { blocks: ["<div>new</div>"] });
     await read(added);
-    window.harness.setDeaf(false);
+    // It stays deaf: the app may still have to take these changes from its queue.
   }, [YESTERDAY, "20-12-2026"] as const);
   await expect(text).toHaveText("before");
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
