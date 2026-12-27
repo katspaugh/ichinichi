@@ -75,6 +75,16 @@ describe("unsaved edits", () => {
     expect(entries()).toHaveLength(1);
   });
 
+  it("do not stop the journal from opening if the browser blocks localStorage", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubGlobal("localStorage", new Proxy({}, {
+      ownKeys: () => { throw new Error("denied"); },
+    }));
+    await expect(restoreUnsavedEdits("j", async () => true)).resolves.toBeUndefined();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
   it("are stored even if another one is damaged", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const edits = createUnsavedEdits("j");

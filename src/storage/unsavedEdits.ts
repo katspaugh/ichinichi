@@ -64,7 +64,12 @@ export async function restoreUnsavedEdits(
   journal: string,
   save: (edit: UnsavedEdit) => Promise<boolean>,
 ): Promise<void> {
-  const keys = Object.keys(localStorage).filter((key) => key.startsWith(prefixOf(journal)));
+  let keys: string[] = [];
+  try {
+    keys = Object.keys(localStorage).filter((key) => key.startsWith(prefixOf(journal)));
+  } catch (error) {
+    reportError("unsavedEdits.list", error);
+  }
   for (const key of keys) {
     try {
       const edit = parseUnsavedEdit(JSON.parse(localStorage.getItem(key) ?? "null"));

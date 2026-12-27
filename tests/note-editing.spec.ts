@@ -86,6 +86,15 @@ test.describe('Note Editing', () => {
     await expect(getEntries(page)).toHaveText(['Entry edited']);
   });
 
+  test('keeps text typed on a past day just before a reload', async ({ page, helpers }) => {
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    await helpers.openNote(helpers.formatDate(yesterday));
+    await helpers.typeInEditor('Written the morning after');
+    await page.reload();
+    await expect(page.locator('[data-note-editor="content"]')).toHaveText('Written the morning after');
+  });
+
   // Known bug, expected to fail: emptied notes are no longer deleted since the
   // RxDB migration (#68). Nothing calls NoteRepository.delete, so the day keeps
   // its "has note" mark. Remove test.fail() with the fix.
