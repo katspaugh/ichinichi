@@ -77,8 +77,8 @@ export const installOldApp = (page: Page) =>
 
 export const openImport = async (page: Page) => {
   await page.getByRole("button", { name: "Open settings" }).click();
-  await page.getByRole("button", { name: "Copy notes from the old app" }).click();
-  return page.getByRole("dialog", { name: "Copy your old notes" });
+  await page.getByRole("button", { name: "Copy earlier notes" }).click();
+  return page.getByRole("dialog", { name: "Copy your earlier notes" });
 };
 
 export const unlock = async (dialog: Locator, password: string) => {

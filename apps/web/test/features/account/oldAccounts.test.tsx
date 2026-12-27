@@ -38,7 +38,7 @@ it("tells people of the old app to sign in as before, also those who begin to si
   expect(screen.getByText(hint)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Sign up" }));
   await screen.findByRole("heading", { name: "Create an account" });
-  expect(screen.getByText(/with your old email and password instead/)).toBeTruthy();
+  expect(screen.getByText(/with the same email and password instead/)).toBeTruthy();
   const dialog = screen.getByRole("dialog", { name: "Account" });
   fireEvent.click(within(dialog).getAllByRole("button", { name: "Sign in" })[0]);
   await screen.findByText(hint);
@@ -51,7 +51,7 @@ it("says that no link comes for an old account, after Forgot password", async ()
   type("Email", "ann@example.org");
   fireEvent.click(screen.getByRole("button", { name: "Forgot password?" }));
   await screen.findByRole("heading", { name: "Check your email" });
-  expect(screen.getByText(/No link comes for an account that you only used in the old/)).toBeTruthy();
+  expect(screen.getByText(/No link comes for an account from before December 27, 2026/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Create a new account" }));
   await screen.findByRole("heading", { name: "Create an account" });
   // The address is known by now.

@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import { useVisit } from "../../platform/hooks";
 import { useActor, useService } from "../../platform/runtime";
 import { Button } from "../../ui/Button";
+import { CHANGEOVER } from "../../ui/changeover";
 import { dayName } from "../../ui/dates";
 import { Dialog } from "../../ui/Dialog";
 import type { UseSignIn } from "../account";
@@ -26,10 +27,10 @@ const problems: Record<NonNullable<Choosing["problem"]>, string> = {
   WrongLocalPassword: "This password does not open the notes on this device.",
   DeviceNotRead: "The notes on this device could not be read just now. Try again.",
   WrongSignIn: "The email or the password is wrong.",
-  Offline: "The old server does not answer. Check your connection and try again.",
-  Unauthorized: "The old server refused this account.",
-  Rejected: "The old server could not answer this request.",
-  Crashed: "Something went wrong in the app. Nothing in the old app has changed.",
+  Offline: "The previous server does not answer. Check your connection and try again.",
+  Unauthorized: "The previous server refused this account.",
+  Rejected: "The previous server could not answer this request.",
+  Crashed: "Something went wrong in the app. Your earlier notes have not changed.",
 };
 
 /** The fields are read once and never kept in React's state. */
@@ -91,8 +92,8 @@ function SignInFirst({
   return (
     <>
       <p className={styles.text}>
-        This is the new Ichinichi. Sign in with the email and password you already use, and your
-        notes come along. The old ones stay as they are.
+        Ichinichi has been rebuilt. Sign in with the email and password you already use, and your
+        notes come along. The earlier copies stay as they are.
       </p>
       <div className={styles.actions}>
         <Button onClick={() => send({ _tag: "Declined" })}>Not now</Button>
@@ -125,17 +126,17 @@ function Opening({
   if (hasNotes) {
     return (
       <p className={styles.text}>
-        This is the new Ichinichi. It does not show the notes that the old app kept in this browser
-        until you copy them.
+        Ichinichi has been rebuilt. It does not show the notes that you wrote in this browser before{" "}
+        {CHANGEOVER} until you copy them.
       </p>
     );
   }
   return (
     <p className={styles.text}>
-      This is the new Ichinichi. An account of the old app was used in this browser.{" "}
+      Ichinichi has been rebuilt. An account from before {CHANGEOVER} was used in this browser.{" "}
       {hasCloud
         ? "To bring its notes over, sign in to it here."
-        : "This version cannot reach the server of the old app, so it cannot copy notes that are only there."}
+        : "This version cannot reach the previous server, so it cannot copy notes that are only there."}
     </p>
   );
 }
@@ -157,19 +158,20 @@ function Choices({
   const isExpected = offer === "Account" && isEmpty && !cloud;
   /** There is nothing to copy now, and no way to sign in. */
   const isStuck = offer === "Account" && isEmpty && !hasCloud;
-  const places = [device && "on this device", cloud && "in your old account"].filter(Boolean);
+  const places = [device && "on this device", cloud && "in your earlier account"].filter(Boolean);
   return (
     <>
       {offer && (!isEmpty || isExpected) && <Opening hasNotes={!isEmpty} hasCloud={hasCloud} />}
       {!device && problem !== "Crashed" && (
         <p className={styles.text}>
-          This browser does not show what the old app stored on this device. Nothing there was changed.
+          This browser does not show what was stored on this device before {CHANGEOVER}. Nothing there
+          was changed.
         </p>
       )}
       {isEmpty && !isExpected && (device || cloud) && (
         <p className={styles.text}>
-          There are no notes of the old app here. They can only be found in the browser and at the
-          web address where they were written. This is {location.host}.
+          There are no notes from before {CHANGEOVER} here. They can only be found in the browser and
+          at the web address where they were written. This is {location.host}.
         </p>
       )}
       {!isEmpty && (
@@ -184,7 +186,7 @@ function Choices({
       ))}
       {!isEmpty && (
         <p className={styles.text}>
-          Notes are copied into this app. The old ones stay as they are.
+          Notes are copied. The earlier ones stay as they are.
         </p>
       )}
       {/* One journal is enough to ask, if it may be somebody else's. */}
@@ -215,7 +217,7 @@ function Choices({
       {device?.isLocked && (
         <PasswordForm
           title="Some notes on this device are locked"
-          text="Enter the password that the old app asked for on this device. Without it, these notes are listed but not brought over."
+          text={`Enter the password that you used on this device before ${CHANGEOVER}. Without it, these notes are listed but not brought over.`}
           action="Unlock"
           isBusy={busy === "Unlocking"}
           onSubmit={(_, password) => send({ _tag: "UnlockAsked", password })}
@@ -223,11 +225,11 @@ function Choices({
       )}
       {hasCloud && !cloud && (
         <PasswordForm
-          title="Did you sign in to the old app?"
+          title={`Did you have an account before ${CHANGEOVER}?`}
           text={
             isEmpty
-              ? "Use the email and the password of the old app. Nothing in your old account is changed."
-              : "Sign in to copy what is in your old account too. It may differ from this device."
+              ? "Use the email and the password from then. Nothing in that account is changed."
+              : "Sign in to copy what is in that account too. It may differ from this device."
           }
           action="Sign in"
           hasEmail
@@ -238,8 +240,8 @@ function Choices({
       {offer && (
         <p className={styles.text}>
           {isStuck
-            ? "“Copy notes from the old app” stays in the settings, for notes on this device."
-            : "You can also do this later: “Copy notes from the old app” stays in the settings."}
+            ? "“Copy earlier notes” stays in the settings, for notes on this device."
+            : "You can also do this later: “Copy earlier notes” stays in the settings."}
         </p>
       )}
       <div className={styles.actions}>
@@ -282,7 +284,7 @@ function Result({
           <ul className={styles.list} aria-label="Worth a look">
             {keptBoth.map((day) => (
               <li key={day}>
-                {dayName(day)}: the old app had two different texts for this day. Both are kept.
+                {dayName(day)}: there were two different texts for this day. Both are kept.
               </li>
             ))}
             {left.map((problem, index) => (
@@ -300,8 +302,8 @@ function Result({
         </>
       )}
       <p className={styles.text}>
-        The old notes are still in the old app, and nothing there was changed. You can copy again at
-        any time: nothing is added twice.
+        The earlier notes are still where they were, and nothing there was changed. You can copy again
+        at any time: nothing is added twice.
       </p>
       <div className={styles.actions}>
         <Button variant="primary" onClick={() => send({ _tag: "Closed" })}>
@@ -363,7 +365,7 @@ function Content({
     case "Crashed":
       return (
         <p className={styles.problem} role="alert">
-          The copy stopped because something went wrong in the app. The old notes are as they were.
+          The copy stopped because something went wrong in the app. The earlier notes are as they were.
           You can start again: nothing is added twice.
         </p>
       );
@@ -381,7 +383,7 @@ export function ImportDialog({ useSignIn }: { readonly useSignIn: UseSignIn }) {
   if (!isVisible(state)) return null;
   const isLed = hasCloud && state._tag === "Choosing" && state.offer === "Account";
   const onSignIn = isLed ? signIn : null;
-  const title = onSignIn ? "Welcome back" : "Copy your old notes";
+  const title = onSignIn ? "Welcome back" : "Copy your earlier notes";
   return (
     <Dialog
       label={title}
@@ -401,7 +403,7 @@ export function ImportSettings() {
   const [, prefer] = useActor(useService(Preferences));
   return (
     <div className={styles.settings}>
-      <p className={styles.settingsLabel}>Old app</p>
+      <p className={styles.settingsLabel}>Earlier notes</p>
       <Button
         className={styles.settingsButton}
         onClick={() => {
@@ -409,7 +411,7 @@ export function ImportSettings() {
           send({ _tag: "Opened" });
         }}
       >
-        Copy notes from the old app
+        Copy earlier notes
       </Button>
     </div>
   );

@@ -20,11 +20,11 @@ const why: Record<Unreadable, string> = {
   NoKey: "it is encrypted with a key that was not found",
   Damaged: "it is damaged",
   Missing: "it is not stored anywhere that was searched",
-  OnlyInCloud: "its text is only in your old account",
+  OnlyInCloud: "its text is only in your earlier account",
   Unreachable: "it could not be loaded. Try again later",
 };
 
-const from = { device: "on this device", cloud: "in your old account" };
+const from = { device: "on this device", cloud: "in your earlier account" };
 
 const imageName = (name: string) => (name ? `the image "${name}"` : "an image");
 
@@ -33,7 +33,7 @@ export function journalName({ id, isSignedIn }: JournalChoice): string {
   if (id === WITHOUT_ACCOUNT) return "Written without an account";
   if (isSignedIn) return "The account you signed in to";
   // An id is all that the old app kept of an account, and sometimes only a number.
-  return id.startsWith("account ") ? `Old ${id}` : `Old account ${id.slice(0, 8)}`;
+  return id.startsWith("account ") ? `Earlier ${id}` : `Earlier account ${id.slice(0, 8)}`;
 }
 
 /** What there is to copy. */
@@ -51,9 +51,9 @@ export function obstacles({ unread, onlyInCloud, databases }: Found): string[] {
   return [
     unread > 0 && `${count(unread, "note")} cannot be read.`,
     onlyInCloud > 0 &&
-      `${count(onlyInCloud, "note is", "notes are")} only in your old account, not on this device.`,
+      `${count(onlyInCloud, "note is", "notes are")} only in your earlier account, not on this device.`,
     databases > 0 &&
-      `${count(databases, "part")} of the old app's storage on this device cannot be opened.`,
+      `${count(databases, "part")} of the earlier storage on this device cannot be opened.`,
   ].filter((line) => line !== false);
 }
 
@@ -74,7 +74,7 @@ export function outcome({ imported, alreadyImported, deleted, newImages }: Repor
 export function describe(problem: Problem): string {
   switch (problem._tag) {
     case "DatabaseNotRead":
-      return `Part of the old app's storage on this device could not be opened (${problem.name}).`;
+      return `Part of the earlier storage on this device could not be opened (${problem.name}).`;
     case "NoteNotRead":
       return problem.hasOtherCopy
         ? `${nameOf(problem.date)}: brought over, but there is another copy ${from[problem.place]} that cannot be read, because ${why[problem.reason]}.`
@@ -88,7 +88,7 @@ export function describe(problem: Problem): string {
     case "NoteNotSaved":
       return `${dayName(problem.day)}: not saved. ${explain(problem.error)}`;
     case "NoteDiffers":
-      return `${dayName(problem.day)}: compare this day with the old app. It was not stored exactly as it was.`;
+      return `${dayName(problem.day)}: compare this day with your earlier note. It was not stored exactly as it was.`;
     case "ImageNotRead":
       return problem.hasOtherCopy
         ? `${dayName(problem.day)}: ${imageName(problem.name)} is there, but its copy ${from[problem.place]} cannot be read, because ${why[problem.reason]}.`
@@ -96,7 +96,7 @@ export function describe(problem: Problem): string {
     case "ImageNotSaved":
       return `${dayName(problem.day)}: ${imageName(problem.name)} was not saved. ${explain(problem.error)}`;
     case "ImageDiffers":
-      return `${dayName(problem.day)}: compare ${imageName(problem.name)} with the old app. It is not the same.`;
+      return `${dayName(problem.day)}: compare ${imageName(problem.name)} with the earlier one. It is not the same.`;
     case "ImageNotUsed":
       return `${nameOf(problem.date)}: ${imageName(problem.name)} was left out, because no note shows it.`;
   }

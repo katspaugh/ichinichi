@@ -13,6 +13,7 @@ import { Schema } from "effect";
 import type { Crashed } from "../../platform/crashed";
 import { explain } from "../../ui/problems";
 import type { OwnedByOther } from "./registry";
+import { CHANGEOVER } from "../../ui/changeover";
 
 export class WrongCredentials extends Schema.TaggedError<WrongCredentials>()("WrongCredentials", {}) {}
 export class AccountExists extends Schema.TaggedError<AccountExists>()("AccountExists", {}) {}
@@ -74,11 +75,11 @@ export function explainAccountError(error: AccountError): string {
     case "WrongCredentials":
       return "Invalid email or password.";
     case "UnknownToOld":
-      return "Invalid email or password. The old Ichinichi does not know them either.";
+      return `Invalid email or password. No account from before ${CHANGEOVER} has them either.`;
     case "AlreadyMoved":
-      return "You have moved to the new Ichinichi before. Sign in with the password you chose then.";
+      return "Your account has moved already. Sign in with the password you chose then.";
     case "PasswordReused":
-      return "The old server has seen this password. Choose another one.";
+      return "The previous server has seen this password. Choose another one.";
     case "AccountExists":
       return "An account with this email already exists.";
     case "EmailNotConfirmed":

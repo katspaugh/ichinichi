@@ -113,7 +113,7 @@ two devices. Use the dev server: the security policy of the built app only allow
 - On touch screens, pulling past the top or bottom of a day leads to the next note, and
   the app stays above the iPhone keyboard (not yet tried on a real iPhone).
 - Copying the notes of the current app that are stored in the same browser: settings,
-  "Copy notes from the old app". It only reads the old data, can be repeated without
+  "Copy earlier notes". It only reads the old data, can be repeated without
   adding anything twice, and lists what it could not read.
 - Where the current app was used, the first start offers this by itself, after the
   introduction. If an account was used, the offer leads to the sign-in. "Not now" and a

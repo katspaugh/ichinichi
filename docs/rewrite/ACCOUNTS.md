@@ -66,6 +66,7 @@ Steps, each only after the owner's word:
 4. Replace the app **at the same address**. A browser keeps notes for each address, so
    elsewhere the new app cannot find notes that were written without an account. Try
    beforehand that an installed copy of the current app updates, and that it can go back.
+   Set `CHANGEOVER` in `apps/web/src/ui/changeover.ts` to that day: the screens name it.
 
 ## What happens to the old data
 

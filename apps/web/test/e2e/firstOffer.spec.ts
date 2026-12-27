@@ -49,7 +49,7 @@ const oldData = (page: Page) =>
     };
   }, NOTES);
 
-const offer = (page: Page) => page.getByRole("dialog", { name: "Copy your old notes" });
+const offer = (page: Page) => page.getByRole("dialog", { name: "Copy your earlier notes" });
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const inHeader = (page: Page, name: string) =>
   page.locator("header").getByRole("button", { name, exact: true });
@@ -132,7 +132,7 @@ test("offers the old notes at the first start, copies them, and leaves them as t
   const before = await oldData(page);
   expect(before.rows).toHaveLength(2);
   await page.reload();
-  await expect(offer(page)).toContainText("This is the new Ichinichi.");
+  await expect(offer(page)).toContainText("Ichinichi has been rebuilt.");
   await expect(offer(page)).toContainText("Found on this device: 2 days with notes.");
   await expect(offer(page)).toContainText("stays in the settings");
   expect(await hasReader()).toBe(true);
@@ -155,7 +155,7 @@ test("begins at the top in a window that is too small for all of it", async ({ p
   await leaveOldNotes(page);
   await page.reload();
   await expect(offer(page)).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Copy your old notes" })).toBeInViewport();
+  await expect(page.getByRole("heading", { name: "Copy your earlier notes" })).toBeInViewport();
   await offer(page).getByRole("button", { name: "Copy notes" }).click();
   await expect(offer(page)).toContainText("copied and checked");
 });
@@ -214,7 +214,7 @@ test("does not come back after Not now, and the import stays in the settings", a
   await expect(offer(page)).toHaveCount(0);
 
   await button(page, "Open settings").click();
-  await button(page, "Copy notes from the old app").click();
+  await button(page, "Copy earlier notes").click();
   await expect(offer(page)).toContainText("Found on this device: 2 days with notes.");
   expect(await oldData(page)).toEqual(before);
 });
@@ -267,7 +267,7 @@ test("leads to the sign-in where somebody had an account, and asks the old serve
   await welcome.getByRole("button", { name: "Sign in" }).click();
   await signIn(page, "not the password");
   await expect(accountDialog(page).getByRole("alert")).toHaveText(
-    "Invalid email or password. The old Ichinichi does not know them either.",
+    "Invalid email or password. No account from before December 27, 2026 has them either.",
     { timeout: 20_000 },
   );
   expect(asked).toEqual(["POST /auth/v1/token"]);
@@ -277,7 +277,7 @@ test("a build that does not know the old server does not offer to sign in there"
   await page.goto(`${NO_SERVER}/?year=2026`);
   await page.evaluate((flag) => localStorage.setItem(flag, "1"), HAS_SIGNED_IN);
   await page.reload();
-  await expect(offer(page)).toContainText("cannot reach the server of the old app");
+  await expect(offer(page)).toContainText("cannot reach the previous server");
   await expect(offer(page).getByLabel("Email")).toHaveCount(0);
   await offer(page).getByRole("button", { name: "OK" }).click();
   await expect(offer(page)).toHaveCount(0);
@@ -298,22 +298,22 @@ test("sends the password to the old server only when told to, where the old app 
   await inHeader(page, "Sign in").click();
   await signIn(page, password);
   const dialog = accountDialog(page);
-  await expect(dialog.getByRole("alert")).toContainText("has no account with this email", {
+  await expect(dialog.getByRole("alert")).toContainText("No account here has this email", {
     timeout: 20_000,
   });
   expect(cloud.sentWith(password)).toEqual([]);
   expect(asked).toEqual([]);
 
   await dialog.getByRole("button", { name: "Yes, bring my notes" }).click();
-  await expect(dialog.getByRole("alert")).toContainText("The old Ichinichi does not know them");
+  await expect(dialog.getByRole("alert")).toContainText("No account from before December 27, 2026 has them");
   expect(asked).toEqual(["POST /auth/v1/token"]);
   expect(cloud.sentWith(password)).toEqual([`POST ${OLD_SERVER}/auth/v1/token?grant_type=password`]);
 
   await dialog.getByRole("button", { name: "Forgot password?" }).click();
-  await expect(dialog).toContainText("No link comes for an account that you only used in the old");
+  await expect(dialog).toContainText("No link comes for an account from before December 27, 2026");
   await dialog.getByRole("button", { name: "Create a new account" }).click();
   await expect(button(page, "Create account")).toBeVisible();
-  await expect(dialog).toContainText("with your old email and password instead");
+  await expect(dialog).toContainText("with the same email and password instead");
 });
 
 test("does not take an account of this app for one of the old app", async ({ page }) => {

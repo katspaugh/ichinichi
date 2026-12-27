@@ -35,11 +35,11 @@ const run = async (
     );
   });
   fireEvent.click(screen.getByRole("button", { name: "Open settings" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Copy notes from the old app" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Copy earlier notes" }));
   await screen.findByRole("button", { name: "Not now" });
 };
 const copy = () => screen.getByRole<HTMLButtonElement>("button", { name: "Copy notes" });
-const oldNotesStay = /The old notes are still in the old app/;
+const oldNotesStay = /The earlier notes are still where they were/;
 
 beforeEach(() => {
   vi.stubGlobal("matchMedia", () => ({ matches: false }));
@@ -76,10 +76,10 @@ it("copies what is on this device, says what is wrong, and adds nothing the seco
 
   fireEvent.click(screen.getByRole("button", { name: "Done" }));
   await waitFor(() =>
-    expect(screen.queryByRole("dialog", { name: "Copy your old notes" })).toBeNull(),
+    expect(screen.queryByRole("dialog", { name: "Copy your earlier notes" })).toBeNull(),
   );
   fireEvent.click(
-    screen.getByRole("button", { name: "Copy notes from the old app", hidden: true }),
+    screen.getByRole("button", { name: "Copy earlier notes", hidden: true }),
   );
   fireEvent.click(await screen.findByRole("button", { name: "Copy notes" }));
   await screen.findByText("Nothing new was copied. 1 day was here already.");
@@ -101,7 +101,7 @@ it("shows text that was left out", async () => {
 
 it("says plainly that nothing was found, and where to look, instead of reporting success", async () => {
   await run([importNotes(null).feature]);
-  expect(screen.getByText(/^There are no notes of the old app here\./)).toBeTruthy();
+  expect(screen.getByText(/^There are no notes from before December 27, 2026 here\./)).toBeTruthy();
   expect(screen.getByText(new RegExp(`This is ${location.host}\\.`))).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Copy notes" })).toBeNull();
 });
@@ -109,7 +109,7 @@ it("says plainly that nothing was found, and where to look, instead of reporting
 it("says that the browser hides the old notes, which is not the same as having none", async () => {
   vi.spyOn(indexedDB, "databases").mockRejectedValue(new Error("refused"));
   await run([importNotes(null).feature]);
-  expect(screen.getByText(/does not show what the old app stored/)).toBeTruthy();
+  expect(screen.getByText(/does not show what was stored on this device before December 27, 2026/)).toBeTruthy();
   expect(screen.queryByText(/There are no notes/)).toBeNull();
   expect(screen.queryByRole("button", { name: "Copy notes" })).toBeNull();
 });
@@ -162,7 +162,7 @@ it("lets the user choose whose notes to copy when several people used this brows
   await installOldNotes([note("02-03-2026", "<p>somebody else's</p>")], "bbbbbbbb-2");
   await run([importNotes(null).feature]);
   expect(copy().disabled).toBe(true);
-  fireEvent.click(screen.getByRole("checkbox", { name: /^Old account aaaaaaaa.*1 day/ }));
+  fireEvent.click(screen.getByRole("checkbox", { name: /^Earlier account aaaaaaaa.*1 day/ }));
   await waitFor(() => expect(copy().disabled).toBe(false));
   fireEvent.click(copy());
   await screen.findByText("1 day and 0 images copied and checked.");
@@ -171,14 +171,14 @@ it("lets the user choose whose notes to copy when several people used this brows
   expect((await read("01-03-2026"))?.blocks).toEqual(["<p>mine</p>"]);
   expect(await read("02-03-2026")).toBeNull();
   expect(
-    screen.getByText("Not copied, because not chosen: Old account bbbbbbbb (1 day with notes)."),
+    screen.getByText("Not copied, because not chosen: Earlier account bbbbbbbb (1 day with notes)."),
   ).toBeTruthy();
 });
 
 it("names the only account in this browser, so that nobody copies another person's notes unknowingly", async () => {
   await installOldNotes([note("01-03-2026", "<p>whose?</p>")], "aaaaaaaa-1");
   await run([importNotes(null).feature]);
-  const choice = screen.getByRole<HTMLInputElement>("checkbox", { name: /^Old account aaaaaaaa/ });
+  const choice = screen.getByRole<HTMLInputElement>("checkbox", { name: /^Earlier account aaaaaaaa/ });
   expect(choice.checked).toBe(true);
   fireEvent.click(choice);
   await waitFor(() => expect(copy().disabled).toBe(true));

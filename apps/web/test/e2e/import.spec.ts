@@ -37,7 +37,7 @@ const oldData = (page: Page) =>
 
 const EMAIL = "somebody@example.com";
 const signIn = async (dialog: Locator) => {
-  const form = dialog.getByRole("form", { name: "Did you sign in to the old app?" });
+  const form = dialog.getByRole("form", { name: "Did you have an account before December 27, 2026?" });
   await form.getByLabel("Email").fill(EMAIL);
   await form.getByLabel("Password").fill("old cloud password");
   await form.getByRole("button", { name: "Sign in" }).click();
@@ -125,7 +125,7 @@ test.describe("with images that the old app left in the browser", () => {
     await dialog.getByRole("button", { name: "Copy notes" }).click();
     await expect(dialog).toContainText("7 days and 2 images copied and checked.");
     await expect(dialog.getByRole("listitem")).toHaveText([/March 5, 2026: not brought over/]);
-    await expect(dialog).toContainText("The old notes are still in the old app");
+    await expect(dialog).toContainText("The earlier notes are still where they were");
     expect(await oldData(page)).toEqual(before);
 
     await expectOnce(page, "10-03-2026", "5 km", "loose & bold text");
@@ -147,7 +147,7 @@ test.describe("with images that the old app left in the browser", () => {
     const { refused, before } = await openBuilt(page);
     const dialog = await openImport(page);
     await signIn(dialog);
-    await expect(dialog).toContainText("Found on this device and in your old account:");
+    await expect(dialog).toContainText("Found on this device and in your earlier account:");
     await dialog.getByRole("button", { name: "Copy notes" }).click();
     await expect(dialog).toContainText("5 days and 3 images copied and checked.");
     await expect(dialog.getByRole("listitem").first()).toHaveText(/March 24, 2026.*Both are kept/);
@@ -155,7 +155,7 @@ test.describe("with images that the old app left in the browser", () => {
     await expectOnce(page, "21-03-2026", "from the cloud");
     await openImport(page);
     await signIn(dialog);
-    await expect(dialog).toContainText("Found on this device and in your old account:");
+    await expect(dialog).toContainText("Found on this device and in your earlier account:");
     await dialog.getByRole("button", { name: "Copy notes" }).click();
     await expect(dialog).toContainText("Nothing new was copied.");
     await expectOnce(page, "21-03-2026", "from the cloud");
@@ -198,7 +198,7 @@ test.describe("where the old app had an account", () => {
     await dialog.getByLabel("New password").fill(oldPassword);
     await dialog.getByLabel("Confirm password").fill(oldPassword);
     await dialog.getByRole("button", { name: "Continue" }).click();
-    await expect(dialog.getByRole("alert")).toHaveText("The old server has seen this password. Choose another one.");
+    await expect(dialog.getByRole("alert")).toHaveText("The previous server has seen this password. Choose another one.");
     expect(cloud.users).toHaveLength(0);
     await dialog.getByLabel("New password").fill(newPassword);
     await dialog.getByLabel("Confirm password").fill(newPassword);
@@ -211,7 +211,7 @@ test.describe("where the old app had an account", () => {
     await dialog.getByRole("button", { name: "Turn on sync" }).click();
 
     // Nothing else to press.
-    const result = page.getByRole("dialog", { name: "Copy your old notes" });
+    const result = page.getByRole("dialog", { name: "Copy your earlier notes" });
     await expect(result).toContainText("copied and checked.", { timeout: 20_000 });
     await expect(result.getByRole("listitem").first()).toBeVisible();
     await result.getByRole("button", { name: "Done" }).click();

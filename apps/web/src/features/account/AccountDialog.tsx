@@ -3,6 +3,7 @@ import { Redacted } from "effect";
 import type { ReactNode } from "react";
 import { OpenDialog } from "../../platform/dialogs";
 import { useActor, useService } from "../../platform/runtime";
+import { CHANGEOVER } from "../../ui/changeover";
 import { Dialog } from "../../ui/Dialog";
 import styles from "./AccountDialog.module.css";
 import { Accounts } from "./accounts";
@@ -19,24 +20,25 @@ type WithOld<Tag> = Props<Tag> & { readonly hasOldAccounts: boolean };
 const plural = (count: number, one: string, many = `${one}s`) =>
   `${count} ${count === 1 ? one : many}`;
 
-/** For people of the old app. */
+/** For people of the old app, who know it only as Ichinichi. */
 function OldAccounts({ scene, send }: Props<"SignedOut">) {
   const { mode, isBusy, error } = scene;
   if (mode === "SignUp") {
     return (
       <Note>
-        Used Ichinichi before?{" "}
+        Used Ichinichi before {CHANGEOVER}?{" "}
         <Link disabled={isBusy} onClick={() => send({ _tag: "ModeChosen", mode: "SignIn" })}>
           Sign in
         </Link>{" "}
-        with your old email and password instead, and your notes come along.
+        with the same email and password instead, and your notes come along.
       </Note>
     );
   }
   if (error?._tag !== "WrongCredentials") {
     return (
       <Note>
-        Used Ichinichi before? Sign in with the same email and password, and your notes come along.
+        Used Ichinichi before {CHANGEOVER}? Sign in with the same email and password, and your notes
+        come along.
       </Note>
     );
   }
@@ -44,8 +46,7 @@ function OldAccounts({ scene, send }: Props<"SignedOut">) {
   return (
     <div className={styles.question}>
       <p role="alert">
-        The new Ichinichi has no account with this email and password. Is it the one you used in
-        the old Ichinichi?
+        No account here has this email and password yet. Did you use them before {CHANGEOVER}?
       </p>
       <Action
         disabled={isBusy}
@@ -63,7 +64,7 @@ function OldAccounts({ scene, send }: Props<"SignedOut">) {
         Yes, bring my notes
       </Action>
       <p className={styles.small}>
-        This sends the password to the old server, as the old app did.
+        This sends the password to the previous server, as signing in did until then.
       </p>
     </div>
   );
@@ -162,7 +163,7 @@ function EmailSent({ scene, send, hasOldAccounts }: WithOld<"EmailSent">) {
       <Action onClick={() => send({ _tag: "ModeChosen", mode: "SignIn" })}>Back to sign in</Action>
       {isReset && hasOldAccounts && (
         <Note>
-          No link comes for an account that you only used in the old Ichinichi.{" "}
+          No link comes for an account from before {CHANGEOVER} that you have not used since.{" "}
           <Link onClick={() => send({ _tag: "ModeChosen", mode: "SignUp" })}>
             Create a new account
           </Link>{" "}
@@ -264,8 +265,8 @@ function Returning({ scene, send }: Props<"Returning">) {
     <>
       <Heading title="Welcome back">
         Your notes are found. From now on they are encrypted so that only you can read them. For
-        that, choose a new password: the old server has seen the old one. Then your notes come along
-        by themselves.
+        that, choose a new password: the previous server has seen the old one. Then your notes come
+        along by themselves.
       </Heading>
       <PasswordForm
         email={email}
@@ -276,7 +277,8 @@ function Returning({ scene, send }: Props<"Returning">) {
         send={send}
       />
       <Note>
-        At least 12 characters. A few unrelated words work well. Nothing changes in the old account.
+        At least 12 characters. A few unrelated words work well. The earlier copies of your notes
+        stay as they are.
       </Note>
     </>
   );
