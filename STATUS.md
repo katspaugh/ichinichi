@@ -31,6 +31,17 @@ The built app, which also works offline:
 yarn workspace @ichinichi/web build && yarn workspace @ichinichi/web preview   # http://127.0.0.1:5175
 ```
 
+If `yarn` is not there, write `npx corepack yarn` instead. If `node` runs in a container,
+the browser only reaches ports that the container opens, and only if the server listens on
+all of its addresses. With a container that opens port 8083, for example:
+
+```sh
+npx corepack yarn workspace @ichinichi/web dev --host 0.0.0.0 --port 8083      # http://127.0.0.1:8083
+npx corepack yarn workspace @ichinichi/web preview --host 0.0.0.0 --port 8083  # the built app
+```
+
+Do this only if the container opens the port for this computer alone.
+
 It keeps its notes in databases of its own, so notes of the current app are neither
 shown nor changed.
 
@@ -45,6 +56,9 @@ and sync with a throwaway Supabase on this computer (needs Docker):
 packages/remote-supabase/scripts/local-supabase.sh start     # prints an address and a key
 VITE_SUPABASE_URL=<address> VITE_SUPABASE_PUB_KEY=<key> yarn workspace @ichinichi/web dev
 ```
+
+Variables before a command may not reach a `node` in a container. They can also stand in
+`apps/web/.env.local`, one in each line, which git ignores.
 
 `local-supabase.sh stop` deletes it with all its data. Two browser profiles then act as
 two devices. Use the dev server: the security policy of the built app only allows
