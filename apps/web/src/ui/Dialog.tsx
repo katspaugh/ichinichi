@@ -12,14 +12,13 @@ export function Dialog({
   children,
 }: {
   readonly label: string;
-  /** Without it the dialog stays, for work that should not be left alone. */
-  readonly onClose?: () => void;
+  readonly onClose: () => void;
   /** Covers the whole screen on phones. */
   readonly fillsPhone?: boolean;
   readonly children: ReactNode;
 }) {
   useWindowEvent("keydown", (event) => {
-    if (event.key === "Escape") onClose?.();
+    if (event.key === "Escape") onClose();
   });
   const dialog = useOnShow<HTMLDivElement>((element) => {
     const before = document.activeElement;
@@ -32,14 +31,12 @@ export function Dialog({
     <div
       className={styles.backdrop}
       onClick={(event) => {
-        if (event.target === event.currentTarget) onClose?.();
+        if (event.target === event.currentTarget) onClose();
       }}
     >
-      {onClose && (
-        <Button className={styles.closeButton} onClick={onClose} aria-label="Close">
-          ✕
-        </Button>
-      )}
+      <Button className={styles.closeButton} onClick={onClose} aria-label="Close">
+        ✕
+      </Button>
       <div className={card.container} data-full-screen-mobile={fillsPhone}>
         <div
           ref={dialog}

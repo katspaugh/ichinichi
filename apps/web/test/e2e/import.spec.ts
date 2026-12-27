@@ -115,7 +115,8 @@ test("the built app copies the old app's notes within its security policy, and c
   page.on("console", (message) => {
     if (/security policy/i.test(message.text())) refused.push(message.text());
   });
-  await page.goto(`${BUILT}/?year=2026`);
+  const reply = await page.goto(`${BUILT}/?year=2026`);
+  expect(reply?.headers()["content-security-policy"]).toContain("default-src 'self'");
   await useOldApp(page);
   const before = await oldData(page);
   expect(JSON.stringify(before)).toContain("loose &amp; <b>bold</b> text");

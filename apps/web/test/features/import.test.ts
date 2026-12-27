@@ -140,7 +140,7 @@ describe("the import", () => {
       progress,
     });
     const [finished] = machine.transition(importing, { _tag: "Imported", report });
-    expect(finished).toEqual({ _tag: "Finished", report });
+    expect(finished).toEqual({ _tag: "Finished", report, leftOut: [] });
     const [crashed] = machine.transition(importing, { _tag: "StepCrashed" });
     expect(crashed).toEqual({ _tag: "Crashed" });
     for (const state of [finished, crashed]) {
@@ -222,6 +222,10 @@ describe("what was found", () => {
     expect(copied(shared)).toEqual(["local"]);
     expect(copied(toggle(shared, "b"))).toEqual(["local", "b"]);
     expect(copied(toggle(toggle(shared, "b"), "b"))).toEqual(["local"]);
+    // The end of the import still says that there is more.
+    const [importing] = machine.transition(shared, { _tag: "ImportAsked" });
+    const [finished] = machine.transition(importing, { _tag: "Imported", report });
+    expect(finished).toMatchObject({ _tag: "Finished", leftOut: [{ id: "a" }, { id: "b" }] });
     // Nothing chosen, nothing to do.
     expect(toggle(shared, "local")).toMatchObject({ _tag: "Choosing" });
     expect(copied(toggle(shared, "local"))).toEqual([]);

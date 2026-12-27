@@ -32,13 +32,16 @@ export interface Choosing {
     | null;
 }
 
+/** Journals that the user did not choose. */
+type LeftOut = ReadonlyArray<JournalChoice>;
+
 export type ImportState =
   | { readonly _tag: "Closed" }
   | { readonly _tag: "Looking" }
   | Choosing
   /** Cannot be closed, so that nobody thinks it has stopped. */
-  | { readonly _tag: "Importing"; readonly progress: Progress }
-  | { readonly _tag: "Finished"; readonly report: Report }
+  | { readonly _tag: "Importing"; readonly progress: Progress; readonly leftOut: LeftOut }
+  | { readonly _tag: "Finished"; readonly report: Report; readonly leftOut: LeftOut }
   | { readonly _tag: "Crashed" };
 
 export type ImportEvent =
@@ -115,6 +118,8 @@ export interface JournalChoice {
   /** From the device and the account. */
   readonly copies: ReadonlyArray<OldJournal>;
   readonly found: Found;
+  /** Of the account that the user signed in to here. */
+  readonly isSignedIn: boolean;
   readonly isChosen: boolean;
 }
 
@@ -138,9 +143,9 @@ export function choicesOf({ device, cloud, picked }: Choosing): ReadonlyArray<Jo
   if (cloud) accounts.add(cloud.id);
   accounts.delete(WITHOUT_ACCOUNT);
   return present.map((journal) => {
-    const isTheirs =
-      journal.id === WITHOUT_ACCOUNT || journal.id === cloud?.id || accounts.size === 1;
-    return { ...journal, isChosen: picked[journal.id] ?? isTheirs };
+    const isSignedIn = journal.id === cloud?.id;
+    const isTheirs = journal.id === WITHOUT_ACCOUNT || isSignedIn || accounts.size === 1;
+    return { ...journal, isSignedIn, isChosen: picked[journal.id] ?? isTheirs };
   });
 }
 
@@ -181,7 +186,11 @@ function choose(state: Choosing, event: ImportEvent): readonly [ImportState, Imp
       const journals = chosenJournals(state);
       if (state.busy || journals.length === 0) return [state];
       return [
-        { _tag: "Importing", progress: { done: 0, total: 0 } },
+        {
+          _tag: "Importing",
+          progress: { done: 0, total: 0 },
+          leftOut: choicesOf(state).filter(({ isChosen }) => !isChosen),
+        },
         [{ _tag: "Import", journals }],
       ];
     }
@@ -219,7 +228,9 @@ export const machine: Machine<ImportState, ImportEvent, ImportCommand> = {
         return choose(state, event);
       case "Importing":
         if (event._tag === "Progressed") return [{ ...state, progress: event.progress }];
-        if (event._tag === "Imported") return [{ _tag: "Finished", report: event.report }];
+        if (event._tag === "Imported") {
+          return [{ _tag: "Finished", report: event.report, leftOut: state.leftOut }];
+        }
         return [event._tag === "StepCrashed" ? { _tag: "Crashed" } : state];
       case "Finished":
       case "Crashed":

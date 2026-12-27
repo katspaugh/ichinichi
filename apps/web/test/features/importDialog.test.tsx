@@ -165,8 +165,9 @@ it("cannot be closed while it copies", async () => {
   await run([importNotes(null)], stuck);
   fireEvent.click(copy());
   await screen.findByRole("progressbar", { name: "Notes copied" });
-  expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
   fireEvent.keyDown(window, { key: "Escape" });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
   expect(screen.getByRole("progressbar")).toBeTruthy();
 });
 
@@ -183,6 +184,9 @@ it("lets the user choose whose notes to copy when several people used this brows
     runtime?.runPromise(Effect.flatMap(Journal, (journal) => journal.read(parseDay(day) as Day)));
   expect((await read("01-03-2026"))?.blocks).toEqual(["<p>mine</p>"]);
   expect(await read("02-03-2026")).toBeNull();
+  expect(
+    screen.getByText("Not copied, because not chosen: Old account bbbbbbbb (1 day with notes)."),
+  ).toBeTruthy();
 });
 
 it("does not ask whose notes they are when there is one journal", async () => {
