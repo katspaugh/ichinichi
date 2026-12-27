@@ -150,3 +150,42 @@ test("a note deleted on one device goes away on the other", async ({ device }) =
   await expect(first.page.getByText("Short lived")).toHaveCount(0, { timeout: 20_000 });
   await synced(first.page);
 });
+
+const pictures = (page: Page) => page.locator("[contenteditable] img[data-state=Picture]");
+const widths = (page: Page) =>
+  pictures(page).evaluateAll((all) => all.map((one) => (one as HTMLImageElement).naturalWidth));
+
+async function addImage({ page }: Device, width: number) {
+  const data = await page.evaluate((size) => {
+    const canvas = Object.assign(document.createElement("canvas"), { width: size, height: 30 });
+    canvas.getContext("2d")?.fillRect(0, 0, size, 30);
+    return canvas.toDataURL("image/png");
+  }, width);
+  const chooser = page.waitForEvent("filechooser");
+  await button(page, "Insert image").click();
+  await (await chooser).setFiles({
+    name: `${width}.png`,
+    mimeType: "image/png",
+    buffer: Buffer.from(data.split(",")[1], "base64"),
+  });
+}
+
+test("images reach the other device, and stay there without a connection", async ({ device }) => {
+  const [first, second] = [await device(), await device()];
+  const email = newEmail();
+  // One from before there was an account, and one that is added while both are open.
+  await composer(first.page).pressSequentially("Look");
+  await addImage(first, 40);
+  await expect.poll(() => widths(first.page)).toEqual([40]);
+  await signUp(first, email);
+  await signIn(second, email);
+  await expect.poll(() => widths(second.page), { timeout: 20_000 }).toEqual([40]);
+  await addImage(first, 50);
+  await expect
+    .poll(async () => (await widths(second.page)).sort(), { timeout: 20_000 })
+    .toEqual([40, 50]);
+
+  second.isOnline = false;
+  await second.page.reload();
+  await expect.poll(async () => (await widths(second.page)).sort()).toEqual([40, 50]);
+});
