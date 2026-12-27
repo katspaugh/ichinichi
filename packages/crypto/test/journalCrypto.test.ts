@@ -1,5 +1,6 @@
 import {
   BlobId,
+  isBlobId,
   JournalCrypto,
   JournalId,
   KeyId,
@@ -264,6 +265,8 @@ describe("randomId", () => {
         const ids = yield* Effect.replicateEffect(crypto.randomId, 1000);
         expect(new Set(ids).size).toBe(1000);
         for (const id of ids) expect(id).toMatch(/^[\w-]{22}$/);
+        // Images get one of these, and those of the old app a keyed hash.
+        expect([...ids, yield* crypto.recordIdFor("old-image:../x")].every(isBlobId)).toBe(true);
       }),
     ));
 });
