@@ -62,6 +62,7 @@ const app = (put: Effect.Effect<void, StoreFull>) =>
     return {
       editors,
       editor,
+      journal: Context.get(context, Journal),
       read: Effect.map(Context.get(context, Journal).read(today), (note) => note?.blocks),
       blobs: Context.get(context, BlobStore),
       notices: Context.get(context, Notices),
@@ -169,6 +170,34 @@ it("says that an image from the server could not be kept", () =>
       yield* settled;
       expect(seen).toEqual(["Missing", "Picture"]);
       expect((yield* SubscriptionRef.get(notices.state)).problem).toMatchObject({ _tag: "StoreFull" });
+      stop();
+    }),
+  ));
+
+it("shows the image again when a deleted note is restored", () =>
+  runTest(
+    Effect.gen(function* () {
+      const { editors, editor, journal, read, blobs } = yield* app(Effect.void);
+      const region = { _tag: "Composer", rule } as const;
+      editors.addImages(today, region, null, files);
+      yield* editors.storeAll;
+      const before = (yield* read) ?? [];
+      expect(before.join("")).toContain("<img");
+      const text = before.slice(1);
+      yield* editor.send({ _tag: "Edited", region, before: text, after: [], seq: 1 });
+      yield* editors.storeAll;
+      expect(yield* read).toBeUndefined();
+
+      const removed = yield* journal.removed(today);
+      expect(removed).toEqual(before);
+      yield* journal.write(today, { blocks: removed ?? [] }, null);
+      yield* settled;
+      expect(yield* SubscriptionRef.get(editor.state)).toMatchObject({ text: before });
+      const [id] = yield* blobs.listPending;
+      const seen: string[] = [];
+      const stop = editors.watchImage(id, "image/png", ({ _tag }) => void seen.push(_tag));
+      yield* settled;
+      expect(seen).toEqual(["Picture"]);
       stop();
     }),
   ));

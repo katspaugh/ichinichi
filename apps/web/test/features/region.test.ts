@@ -323,6 +323,14 @@ describe("images", () => {
     expect(before.getAttribute("src")).toBe("blob:one");
   });
 
+  // A pull to another note, and Backspace in an entry, go by this.
+  it("are text to the rest of the app, also without a word beside them", () => {
+    region.show({ blocks: [image], seen: 0 });
+    expect(element.hasAttribute("data-empty")).toBe(false);
+    region.show({ blocks: [p("<br>")], seen: 0 });
+    expect(element.hasAttribute("data-empty")).toBe(true);
+  });
+
   it("say so if the browser cannot show them", () => {
     region.show({ blocks: [image], seen: 0 });
     watching.get("i")?.(picture());
