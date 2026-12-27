@@ -31,6 +31,17 @@ The built app, which also works offline:
 yarn workspace @ichinichi/web build && yarn workspace @ichinichi/web preview   # http://127.0.0.1:5175
 ```
 
+If `yarn` is not there, write `npx corepack yarn` instead. If `node` runs in a container,
+the browser only reaches ports that the container opens, and only if the server listens on
+all of its addresses. With a container that opens port 8083, for example:
+
+```sh
+npx corepack yarn workspace @ichinichi/web dev --host 0.0.0.0 --port 8083      # http://127.0.0.1:8083
+npx corepack yarn workspace @ichinichi/web preview --host 0.0.0.0 --port 8083  # the built app
+```
+
+Do this only if the container opens the port for this computer alone.
+
 It keeps its notes in databases of its own, so notes of the current app are neither
 shown nor changed.
 
@@ -45,6 +56,23 @@ and sync with a throwaway Supabase on this computer (needs Docker):
 packages/remote-supabase/scripts/local-supabase.sh start     # prints an address and a key
 VITE_SUPABASE_URL=<address> VITE_SUPABASE_PUB_KEY=<key> yarn workspace @ichinichi/web dev
 ```
+
+On a Mac where `node` runs in a Linux container, `yarn install` brings the Supabase
+program for Linux, which the Mac cannot start. Take the one for the Mac, in the version of
+`yarn.lock`, and name it in `SUPABASE_CLI` for `start` and `stop`:
+
+```sh
+mkdir -p ~/supabase-cli && cd ~/supabase-cli
+curl -fsSLO https://github.com/supabase/cli/releases/download/v2.78.1/supabase_darwin_arm64.tar.gz
+curl -fsSL https://github.com/supabase/cli/releases/download/v2.78.1/supabase_2.78.1_checksums.txt \
+  | grep supabase_darwin_arm64.tar.gz | shasum -a 256 -c
+tar xzf supabase_darwin_arm64.tar.gz supabase
+# then in the repository
+SUPABASE_CLI=~/supabase-cli/supabase packages/remote-supabase/scripts/local-supabase.sh start
+```
+
+Variables before a command may not reach a `node` in a container. They can also stand in
+`apps/web/.env.local`, one in each line, which git ignores.
 
 `local-supabase.sh stop` deletes it with all its data. Two browser profiles then act as
 two devices. Use the dev server: the security policy of the built app only allows
@@ -134,7 +162,9 @@ Elsewhere:
 - The address of the open day goes to the app's own host with every file it loads
   (`Referrer-Policy`).
 - Text in the box for a new entry is lost when the page is loaded again before the entry
-  is saved, in 4 of 4 tries. `docs/app-spec.md` says that leaving the page saves it. The
-  new app keeps it.
+  is saved, in 4 of 4 tries. `docs/app-spec.md` says that leaving the page saves it. An
+  unfinished edit of a saved entry is lost in the same way. A fix for the current app is
+  written on the local branch `fix/text-on-reload` and has no pull request yet. The new app
+  keeps the text (`apps/web/test/e2e/unsaved.spec.ts`).
 - With the month hidden, the date covers part of the app's name on a window 1280 pixels
   wide. The new app has the same styles, so it does this as well.
