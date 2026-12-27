@@ -1,6 +1,7 @@
 import { dayParts, type Day } from "@ichinichi/core";
 import { Search as SearchIcon } from "lucide-react";
 import type { KeyboardEvent, UIEvent } from "react";
+import { OpenDialog } from "../../platform/dialogs";
 import { useOnShow, useWindowEvent } from "../../platform/hooks";
 import { useActor, useService } from "../../platform/runtime";
 import { Button } from "../../ui/Button";
@@ -201,6 +202,7 @@ function OpenSearch({ notes, panel, send }: {
         if (event.target === event.currentTarget) send({ _tag: "Closed" });
       }}
     >
+      <OpenDialog />
       <div className={styles.container}>
         <div className={styles.inputWrapper}>
           <SearchIcon className={styles.searchIcon} />

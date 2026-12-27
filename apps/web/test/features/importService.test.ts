@@ -18,6 +18,7 @@ const answer = <A>(request: IDBRequest<A>) =>
     request.onerror = () => reject(request.error);
   });
 
+const SETTLED = "ichinichi_import_settled_v1";
 const kept = new Map<string, string>();
 beforeEach(async () => {
   vi.stubGlobal("DOMParser", new JSDOM("").window.DOMParser);
@@ -130,6 +131,7 @@ it("goes on where it stopped when the app is closed halfway, and adds nothing tw
     writeLocal: (...args) =>
       Effect.suspend(() => (++writes > 1 ? Effect.never : store.writeLocal(...args))),
   };
+  kept.set(SETTLED, "1");
   await withApp(stuck, async ({ send, until }) => {
     await send({ _tag: "Opened" });
     await until("Choosing");
@@ -137,9 +139,16 @@ it("goes on where it stopped when the app is closed halfway, and adds nothing tw
     await until("Importing", ({ progress }) => progress.done === 1);
   });
   expect(await textsOf(store)).toEqual([allTexts[0], undefined, undefined]);
+  // So the next start offers it again, also to somebody who had said "Not now" before.
+  expect(kept.get(SETTLED)).toBe("0");
+  await withApp(store, async ({ send, until }) => {
+    await send({ _tag: "Drawn" });
+    expect((await until("Choosing")).offer).toBe("Notes");
+  });
 
   const report = await withApp(store, importAll);
   expect(report).toMatchObject({ imported: days.slice(1), alreadyImported: days.slice(0, 1) });
+  expect(kept.get(SETTLED)).toBe("1");
   expect(await textsOf(store)).toEqual(allTexts);
 });
 
@@ -151,7 +160,10 @@ it("lists what could not be stored, and copies it the next time", async () => {
   expect(report.problems).toMatchObject(
     days.map((day) => ({ _tag: "NoteNotSaved", day, error: { _tag: "StoreFull" } })),
   );
+  // Not finished, so the next start offers it again.
+  expect(kept.get(SETTLED)).toBe("0");
   expect(await withApp(store, importAll)).toMatchObject({ imported: days, problems: [] });
+  expect(kept.get(SETTLED)).toBe("1");
 });
 
 it("signs in to the old server by itself, and leaves the old app's session alone", async () => {

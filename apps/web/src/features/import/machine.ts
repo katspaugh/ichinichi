@@ -5,9 +5,10 @@ import type {
   OldJournal,
   Progress,
   Report,
+  Traces,
   WrongSignIn,
 } from "@ichinichi/legacy-import";
-import type { Machine } from "@ichinichi/machine";
+import type { Machine, Step } from "@ichinichi/machine";
 import type { Redacted } from "effect";
 
 export interface SignIn {
@@ -33,12 +34,28 @@ export interface Choosing {
     | RemoteError["_tag"]
     | "Crashed"
     | null;
+  /**
+   * What the app offered by itself: to copy this device's notes, or, if it has none, those
+   * of an old account. Null if the user came here through the settings.
+   */
+  readonly offer: "Notes" | "Account" | null;
 }
 
 /** Journals that the user did not choose. */
 type LeftOut = ReadonlyArray<JournalChoice>;
 
+/**
+ * What this browser remembers of earlier starts. Settled: the import was finished or declined.
+ * Begun: it did not reach its end. Null: neither.
+ */
+export type Mark = "Settled" | "Begun" | null;
+type Unsettled = Exclude<Mark, "Settled">;
+
 export type ImportState =
+  /** Nothing is on screen in this state and the next two. No answer is remembered here. */
+  | { readonly _tag: "Unasked"; readonly mark: Unsettled }
+  | { readonly _tag: "Searching"; readonly mark: Unsettled }
+  | { readonly _tag: "Reading"; readonly traces: Traces }
   | { readonly _tag: "Closed" }
   | { readonly _tag: "Looking" }
   | Choosing
@@ -48,8 +65,14 @@ export type ImportState =
   | { readonly _tag: "Crashed" };
 
 export type ImportEvent =
+  /** The app is on screen, so looking for old notes no longer holds it up. */
+  | { readonly _tag: "Drawn" }
+  | { readonly _tag: "TracesFound"; readonly traces: Traces | null }
   | { readonly _tag: "Opened" }
+  /** Closed without an answer, perhaps by accident. */
   | { readonly _tag: "Closed" }
+  /** "Not now". */
+  | { readonly _tag: "Declined" }
   | { readonly _tag: "DeviceRead"; readonly device: OldDevice | null }
   | { readonly _tag: "UnlockAsked"; readonly password: Redacted.Redacted<string> }
   | { readonly _tag: "SignInAsked"; readonly signIn: SignIn }
@@ -62,6 +85,8 @@ export type ImportEvent =
   | { readonly _tag: "StepCrashed" };
 
 export type ImportCommand =
+  | { readonly _tag: "FindTraces" }
+  | { readonly _tag: "Remember"; readonly mark: NonNullable<Mark> }
   | {
       readonly _tag: "ReadDevice";
       readonly key: "read";
@@ -161,7 +186,7 @@ export function choicesOf({
 export const chosenJournals = (state: Choosing): ReadonlyArray<OldJournal> =>
   choicesOf(state).flatMap(({ copies, isChosen }) => (isChosen ? copies : []));
 
-function choose(state: Choosing, event: ImportEvent): readonly [ImportState, ImportCommand[]?] {
+function choose(state: Choosing, event: ImportEvent): Next {
   switch (event._tag) {
     case "DeviceRead": {
       const { device } = event;
@@ -202,9 +227,15 @@ function choose(state: Choosing, event: ImportEvent): readonly [ImportState, Imp
           progress: { done: 0, total: 0 },
           leftOut: choicesOf(state).filter(({ isChosen }) => !isChosen),
         },
-        [{ _tag: "Import", journals }],
+        // If the page closes before the end, the next start offers it again.
+        [
+          { _tag: "Remember", mark: "Begun" },
+          { _tag: "Import", journals },
+        ],
       ];
     }
+    case "Declined":
+      return [{ _tag: "Closed" }, [{ _tag: "Remember", mark: "Settled" }]];
     case "JournalToggled": {
       const choice = choicesOf(state).find(({ id }) => id === event.id);
       if (!choice) return [state];
@@ -215,38 +246,84 @@ function choose(state: Choosing, event: ImportEvent): readonly [ImportState, Imp
   }
 }
 
-export const machine: Machine<ImportState, ImportEvent, ImportCommand> = {
-  initial: [{ _tag: "Closed" }],
-  transition: (state, event) => {
-    if (event._tag === "Closed") return [state._tag === "Importing" ? state : { _tag: "Closed" }];
-    switch (state._tag) {
-      case "Closed":
-        if (event._tag !== "Opened") return [state];
-        return [{ _tag: "Looking" }, [{ _tag: "ReadDevice", key: "read", password: null }]];
-      case "Looking":
-        if (event._tag !== "DeviceRead" && event._tag !== "StepCrashed") return [state];
-        return [
-          {
-            _tag: "Choosing",
-            device: event._tag === "DeviceRead" ? event.device : null,
-            cloud: null,
-            account: null,
-            picked: {},
-            busy: null,
-            problem: event._tag === "StepCrashed" ? "Crashed" : null,
-          },
-        ];
-      case "Choosing":
-        return choose(state, event);
-      case "Importing":
-        if (event._tag === "Progressed") return [{ ...state, progress: event.progress }];
-        if (event._tag === "Imported") {
-          return [{ _tag: "Finished", report: event.report, leftOut: state.leftOut }];
-        }
-        return [event._tag === "StepCrashed" ? { _tag: "Crashed" } : state];
-      case "Finished":
-      case "Crashed":
-        return [state];
-    }
-  },
-};
+type Next = Step<ImportState, ImportCommand>;
+
+const readDevice: ImportCommand = { _tag: "ReadDevice", key: "read", password: null };
+
+const choosing = (device: OldDevice | null, more: Partial<Choosing> = {}): Choosing => ({
+  _tag: "Choosing",
+  device,
+  cloud: null,
+  account: null,
+  picked: {},
+  busy: null,
+  problem: null,
+  offer: null,
+  ...more,
+});
+
+/** Says nothing if there is nothing to copy and no account that may have something. */
+function offer(device: OldDevice | null, { hasSignedIn }: Traces): ImportState {
+  const state = choosing(device);
+  if (choicesOf(state).length > 0) return { ...state, offer: "Notes" };
+  const hadAccount = hasSignedIn || device?.journals.some(({ id }) => id !== WITHOUT_ACCOUNT);
+  return hadAccount ? { ...state, offer: "Account" } : { _tag: "Closed" };
+}
+
+/** Something is missing that another try may bring over. */
+const isUnfinished = ({ problems }: Report): boolean =>
+  problems.some(
+    (problem) =>
+      problem._tag === "NoteNotSaved" ||
+      problem._tag === "ImageNotSaved" ||
+      ("reason" in problem && problem.reason === "Unreachable"),
+  );
+
+export const machine = (mark: Mark): Machine<ImportState, ImportEvent, ImportCommand> => ({
+  initial: [mark === "Settled" ? { _tag: "Closed" } : { _tag: "Unasked", mark }],
+  transition,
+});
+
+function transition(state: ImportState, event: ImportEvent): Next {
+  switch (state._tag) {
+    case "Unasked":
+      if (event._tag === "Drawn") return [{ ...state, _tag: "Searching" }, [{ _tag: "FindTraces" }]];
+      return event._tag === "Opened" ? [{ _tag: "Looking" }, [readDevice]] : [state];
+    case "Searching":
+      if (event._tag === "Opened") return [{ _tag: "Looking" }, [readDevice]];
+      if (event._tag === "StepCrashed") return [{ _tag: "Closed" }];
+      if (event._tag !== "TracesFound") return [state];
+      // An old account can be copied where the old app was never used, so without its traces.
+      if (state.mark === "Begun") {
+        return [{ _tag: "Reading", traces: { hasSignedIn: true } }, [readDevice]];
+      }
+      if (!event.traces) return [{ _tag: "Closed" }];
+      return [{ _tag: "Reading", traces: event.traces }, [readDevice]];
+    case "Reading":
+      // The device is being read already.
+      if (event._tag === "Opened") return [{ _tag: "Looking" }];
+      if (event._tag === "StepCrashed") return [{ _tag: "Closed" }];
+      return [event._tag === "DeviceRead" ? offer(event.device, state.traces) : state];
+    case "Closed":
+      return event._tag === "Opened" ? [{ _tag: "Looking" }, [readDevice]] : [state];
+    case "Looking":
+      if (event._tag === "Closed") return [{ _tag: "Closed" }];
+      if (event._tag === "StepCrashed") return [choosing(null, { problem: "Crashed" })];
+      return [event._tag === "DeviceRead" ? choosing(event.device) : state];
+    case "Choosing":
+      return event._tag === "Closed" ? [{ _tag: "Closed" }] : choose(state, event);
+    case "Importing":
+      if (event._tag === "Progressed") return [{ ...state, progress: event.progress }];
+      if (event._tag === "Imported") {
+        const { report } = event;
+        const finished: ImportState = { _tag: "Finished", report, leftOut: state.leftOut };
+        return isUnfinished(report)
+          ? [finished]
+          : [finished, [{ _tag: "Remember", mark: "Settled" }]];
+      }
+      return [event._tag === "StepCrashed" ? { _tag: "Crashed" } : state];
+    case "Finished":
+    case "Crashed":
+      return [event._tag === "Closed" ? { _tag: "Closed" } : state];
+  }
+}

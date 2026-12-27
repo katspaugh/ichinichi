@@ -10,6 +10,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { start } from "../../src/app/start";
 import { storage } from "../../src/features/account";
 import { importNotes } from "../../src/features/import";
+import { installOldNotes, oldNote as note } from "./oldNotes";
 
 // The code that reads old notes loads with the dialog, which takes time on a busy machine.
 configure({ asyncUtilTimeout: 15_000 });
@@ -17,26 +18,6 @@ vi.setConfig({ testTimeout: 30_000 });
 
 const server = { url: "https://old.example.com", publicKey: "public" };
 let runtime: Awaited<ReturnType<typeof start>> | undefined;
-
-/** What the old app stores for a journal without an account. */
-async function installOldNotes(rows: ReadonlyArray<object>, id = "local") {
-  const request = indexedDB.open(`rxdb-dexie-ichinichi-${id}--1--notes`, 10);
-  request.onupgradeneeded = () => {
-    const docs = request.result.createObjectStore("docs", { keyPath: "date" });
-    for (const row of rows) docs.put(row);
-  };
-  await new Promise((resolve, reject) => {
-    request.onsuccess = resolve;
-    request.onerror = reject;
-  });
-  request.result.close();
-}
-const note = (date: string, content: unknown) => ({
-  date,
-  content,
-  updatedAt: "2026-03-01T10:00:00.000Z",
-  isDeleted: false,
-});
 
 const run = async (
   features = [importNotes(server)],
@@ -65,6 +46,8 @@ beforeEach(() => {
   vi.stubGlobal("indexedDB", new IDBFactory());
   window.history.replaceState(null, "", "/?date=01-01-2020");
   localStorage.setItem("dailynote_intro_seen_v1", "1");
+  // Here the user opens the import. What the app offers by itself has tests of its own.
+  localStorage.setItem("ichinichi_import_settled_v1", "1");
 });
 afterEach(async () => {
   cleanup();

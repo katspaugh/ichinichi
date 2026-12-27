@@ -13,6 +13,7 @@ import {
   type UnreadNote,
 } from "./oldJournal";
 import { decodeWith, openNotes } from "./sealedNotes";
+import { PLAIN, SEALED } from "./traces";
 import { readUnsaved, withUnsaved } from "./unsaved";
 
 /** What the old app left on this device. */
@@ -26,8 +27,6 @@ export interface OldDevice {
 }
 
 const VAULT = "dailynotes-vault";
-const SEALED = /^(?:dailynotes-unified|dailynote-(\d+))$/;
-const PLAIN = /^rxdb-dexie-ichinichi-(.+)--\d+--(notes|images)$/;
 
 const optionalText = Schema.optional(Schema.NullOr(Schema.String));
 

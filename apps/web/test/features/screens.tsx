@@ -36,6 +36,13 @@ export async function run(
   for (const [day, blocks] of Object.entries(notes)) await write(day, blocks);
 }
 
+/** Closes the app. What it has put into `localStorage` and IndexedDB stays. */
+export async function close() {
+  cleanup();
+  await runtime?.dispose();
+  runtime = undefined;
+}
+
 /** Stores a note past the editor, as sync does. */
 export const write = (day: string, blocks: ReadonlyArray<string>, weather?: Weather) =>
   act(async () => {
@@ -58,8 +65,6 @@ beforeEach(() => {
   localStorage.setItem("dailynote_intro_seen_v1", "1");
 });
 afterEach(async () => {
-  cleanup();
-  await runtime?.dispose();
-  runtime = undefined;
+  await close();
   vi.unstubAllGlobals();
 });

@@ -1,6 +1,7 @@
 import { RESET_WARNING } from "@ichinichi/contracts";
 import { Redacted } from "effect";
 import type { ReactNode } from "react";
+import { OpenDialog } from "../../platform/dialogs";
 import { useActor, useService } from "../../platform/runtime";
 import { Dialog } from "../../ui/Dialog";
 import styles from "./AccountDialog.module.css";
@@ -13,11 +14,20 @@ import { Action, EmailForManagers, Field, Form, Heading, Link, Note, Problem } f
 type Send = (event: AccountEvent) => void;
 type SceneOf<Tag> = Extract<Scene, { _tag: Tag }>;
 type Props<Tag> = { readonly scene: SceneOf<Tag>; readonly send: Send };
+type WithOld<Tag> = Props<Tag> & { readonly hasOldAccounts: boolean };
 
 const plural = (count: number, one: string, many = `${one}s`) =>
   `${count} ${count === 1 ? one : many}`;
 
-function SignIn({ scene, send }: Props<"SignedOut">) {
+const copyNotes = "Then copy your notes: “Copy notes from the old app” is in the settings.";
+
+const NewAccount = ({ send, isBusy = false }: { readonly send: Send; readonly isBusy?: boolean }) => (
+  <Link disabled={isBusy} onClick={() => send({ _tag: "ModeChosen", mode: "SignUp" })}>
+    Create an account
+  </Link>
+);
+
+function SignIn({ scene, send, hasOldAccounts }: WithOld<"SignedOut">) {
   const { mode, email, isBusy, error } = scene;
   const isSignIn = mode === "SignIn";
   return (
@@ -57,6 +67,18 @@ function SignIn({ scene, send }: Props<"SignedOut">) {
           <Note>At least 12 characters. A few unrelated words work well.</Note>
         )}
       </Form>
+      {hasOldAccounts && (
+        <Note>
+          {isSignIn ? (
+            <>
+              Used Ichinichi before? Accounts of the old app do not work here.{" "}
+              <NewAccount send={send} isBusy={isBusy} /> with a new password. {copyNotes}
+            </>
+          ) : (
+            <>Coming from the old app? Choose a new password, not your old one. {copyNotes}</>
+          )}
+        </Note>
+      )}
       {isSignIn && <Forgotten send={send} isBusy={isBusy} />}
       <Note>
         {isSignIn ? "Don't have an account? " : "Already have an account? "}
@@ -95,7 +117,7 @@ function Forgotten({ send, isBusy, email }: {
   );
 }
 
-function EmailSent({ scene, send }: Props<"EmailSent">) {
+function EmailSent({ scene, send, hasOldAccounts }: WithOld<"EmailSent">) {
   const isReset = scene.purpose === "Reset";
   return (
     <>
@@ -106,6 +128,12 @@ function EmailSent({ scene, send }: Props<"EmailSent">) {
       </Heading>
       {isReset && <p className={styles.warning}>{RESET_WARNING}</p>}
       <Action onClick={() => send({ _tag: "ModeChosen", mode: "SignIn" })}>Back to sign in</Action>
+      {isReset && hasOldAccounts && (
+        <Note>
+          An account of the old app gets no link, because it does not work here.{" "}
+          <NewAccount send={send} /> with a new password. {copyNotes}
+        </Note>
+      )}
     </>
   );
 }
@@ -474,16 +502,16 @@ function Linked({ scene, state, send }: Props<"Linked"> & { readonly state: Acco
   }
 }
 
-function content(state: AccountState, send: Send): ReactNode {
+function content(state: AccountState, send: Send, hasOldAccounts: boolean): ReactNode {
   const { scene } = state;
   switch (scene._tag) {
     case "Starting":
     case "Leaving":
       return null;
     case "SignedOut":
-      return <SignIn scene={scene} send={send} />;
+      return <SignIn scene={scene} send={send} hasOldAccounts={hasOldAccounts} />;
     case "EmailSent":
-      return <EmailSent scene={scene} send={send} />;
+      return <EmailSent scene={scene} send={send} hasOldAccounts={hasOldAccounts} />;
     case "PasswordNeeded":
       return <PasswordNeeded scene={scene} send={send} />;
     case "NewPassword":
@@ -510,22 +538,25 @@ function content(state: AccountState, send: Send): ReactNode {
   }
 }
 
-/** Everything about the account that needs an answer, one step at a time. */
-export function AccountDialog() {
+/**
+ * Everything about the account that needs an answer, one step at a time. `hasOldAccounts`:
+ * people may come with an account of the old app, which does not work here.
+ */
+export function AccountDialog({ hasOldAccounts }: { readonly hasOldAccounts: boolean }) {
   const [state, send] = useActor(useService(Accounts));
   if (!state.isOpen) return null;
-  const shown = content(state, send);
+  const shown = content(state, send, hasOldAccounts);
+  // Between two steps there may be nothing to draw. The dialog has not ended then.
+  if (!shown) return <OpenDialog />;
   return (
-    shown && (
-      // Each step starts with the focus on it, so that it is read out.
-      <Dialog
-        key={state.scene._tag}
-        label="Account"
-        onClose={() => send({ _tag: "Closed" })}
-        fillsPhone
-      >
-        <div className={styles.step}>{shown}</div>
-      </Dialog>
-    )
+    // Each step starts with the focus on it, so that it is read out.
+    <Dialog
+      key={state.scene._tag}
+      label="Account"
+      onClose={() => send({ _tag: "Closed" })}
+      fillsPhone
+    >
+      <div className={styles.step}>{shown}</div>
+    </Dialog>
   );
 }

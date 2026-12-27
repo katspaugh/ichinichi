@@ -1,7 +1,7 @@
 import { Effect, Redacted } from "effect";
 import { runTest } from "@ichinichi/testing";
 import { describe, expect, it, vi } from "vitest";
-import { readDevice } from "../src/index";
+import { readDevice } from "../src/reader";
 import { golden, installDevice, LOCAL_PASSWORD, rowsOf, type Golden, type Loose } from "./oldApp";
 
 const ACCOUNT = "11111111-2222-4333-8444-555555555555";

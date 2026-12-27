@@ -6,6 +6,8 @@
   -webkit-backdrop-filter: var(--backdrop-blur);
   display: flex;
   justify-content: center;
+  /* Lets a tall dialog grow downwards. Stretched, its top would be out of reach. */
+  align-items: flex-start;
   z-index: 100;
   overflow-y: auto;
 }

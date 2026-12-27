@@ -22,7 +22,7 @@ export const features: ReadonlyArray<Feature> = [
   autotags,
   habits,
   { name: "intro", Overlay: Intro },
-  account,
+  account(oldServer !== null),
   { name: "messages", Overlay: Messages },
   updates,
   weather,

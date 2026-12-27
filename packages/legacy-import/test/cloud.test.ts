@@ -2,7 +2,7 @@ import { Effect, Redacted } from "effect";
 import { runTest } from "@ichinichi/testing";
 import { describe, expect, it } from "vitest";
 import { readOnlyFetch } from "../src/cloud";
-import { readCloud, readDevice } from "../src/index";
+import { readCloud, readDevice } from "../src/reader";
 import {
   CLOUD_PASSWORD,
   EMAIL,

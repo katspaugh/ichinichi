@@ -2,9 +2,7 @@ import { Array, Clock, Effect, Option, Order, Schema } from "effect";
 import { isBlank, mergeContent } from "@ichinichi/core";
 import { toBlocks } from "./html";
 import { makeNote, unreadNote, type OldJournal } from "./oldJournal";
-
-/** One for each day and tab, and one for an entry that was not finished. */
-const KEY = /^dailynote_unsaved_edit_v1_ichinichi-(.+)_([^_]+)_[^_]+$/;
+import { UNSAVED } from "./traces";
 
 const Edit = Schema.Struct({
   date: Schema.String,
@@ -19,7 +17,7 @@ const decodeEdit = Schema.decodeUnknownOption(Schema.fromJsonString(Edit));
 export const readUnsaved = Effect.sync(() => {
   const keys = Array.makeBy(localStorage.length, (index) => localStorage.key(index) ?? "");
   const found = keys.flatMap((key) => {
-    const [, id, name] = KEY.exec(key) ?? [];
+    const [, id, name] = UNSAVED.exec(key) ?? [];
     return id ? [{ id, isDraft: name === "draft", stored: localStorage.getItem(key) }] : [];
   });
   // What is being written was made from the other edits.
