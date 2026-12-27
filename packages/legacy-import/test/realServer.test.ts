@@ -76,14 +76,17 @@ it.skipIf(!url || !publicKey)(
   async () => {
     const server = { url: url!, publicKey: publicKey! };
     const { email, rows, remove } = await newOldAccount(server);
-    const before = await rows();
-    const real = await runImport(read(server, email, CLOUD_PASSWORD));
-    const report = await runImport(importInto(real));
-    expect(await rows()).toEqual(before);
-    expect(await runImport(Effect.flip(read(server, email, "wrong")))).toMatchObject({
-      _tag: "WrongSignIn",
-    });
-    await remove();
+    const copy = async () => {
+      const before = await rows();
+      const real = await runImport(read(server, email, CLOUD_PASSWORD));
+      const report = await runImport(importInto(real));
+      expect(await rows()).toEqual(before);
+      expect(await runImport(Effect.flip(read(server, email, "wrong")))).toMatchObject({
+        _tag: "WrongSignIn",
+      });
+      return { real, report };
+    };
+    const { real, report } = await copy().finally(remove);
 
     installServer(golden().cloud);
     const made = await runImport(read(SERVER, EMAIL, CLOUD_PASSWORD));

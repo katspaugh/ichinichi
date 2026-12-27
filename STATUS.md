@@ -47,6 +47,14 @@ Do this only if the container opens the port for this computer alone.
 It keeps its notes in databases of its own, so notes of the current app are neither
 shown nor changed.
 
+To see the offer to copy old notes here, where the current app never ran, close the
+introduction, enter this in the browser's console and load the page again:
+
+```js
+localStorage.setItem("dailynote_unsaved_edit_v1_ichinichi-local_01-03-2026_tab",
+  JSON.stringify({ date: "01-03-2026", content: "<p>An old note</p>", base: "" }))
+```
+
 **Only try it with notes you can lose for now.** Notes written in a build from before
 accounts were added stay in the browser's database `sealed-journal/local`, but are no
 longer shown.

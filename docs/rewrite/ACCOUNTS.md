@@ -39,8 +39,8 @@ Steps, each only after the owner's word:
 
 1. Create the second project. Apply `supabase/migrations/20261226_encrypted_journals.sql`,
    and set up sign-up emails and the addresses that their links may lead to. The migration
-   needs none of the older ones: applied alone to an empty local Supabase, it passes all
-   database tests.
+   needs none of the older ones: applied alone to an empty local Supabase, the tests of
+   `packages/remote-supabase` and those with two devices pass.
 2. Put a trial build on another address, with `VITE_SUPABASE_URL` and
    `VITE_SUPABASE_PUB_KEY` of the new project and `VITE_OLD_SUPABASE_URL` and
    `VITE_OLD_SUPABASE_PUB_KEY` of the current one. Move one account and compare
