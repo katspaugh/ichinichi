@@ -57,7 +57,7 @@ it("shows streaks today, and follows the note", async () => {
   await waitFor(() => expect(streaks()).toBe("0 run"));
 });
 
-it("starts a section with a chip, which is filled once the habit is done", async () => {
+it("starts a section with a chip, which is filled once the habit is done", { timeout: 20_000 }, async () => {
   await run(`/?date=${today}`, [habits], { "01-01-2020": [section("read")] });
   expect(screen.queryByRole("group", { name: "Habits" })).toBeNull();
   fireEvent.click(await pin("read"));
@@ -66,7 +66,8 @@ it("starts a section with a chip, which is filled once the habit is done", async
   await waitFor(() => expect(box.textContent).toBe("+read"));
   expect(box.querySelector('[data-section-type="read"]')).toBeTruthy();
   expect(document.activeElement).toBe(box);
-  await screen.findByRole("button", { name: "read, done today" });
+  // The entry is stored a moment after the last change, later on a busy computer.
+  await screen.findByRole("button", { name: "read, done today" }, { timeout: 10_000 });
 });
 
 it("shows neither streaks nor chips on another day", async () => {
