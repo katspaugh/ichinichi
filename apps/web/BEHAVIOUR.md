@@ -45,11 +45,13 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
 
 ## Addresses and navigation
 
-- [x] `?date=DD-MM-YYYY` opens a day, `?year=YYYY` opens a year.
+- [x] **Differs:** `#date=DD-MM-YYYY` opens a day, `#year=YYYY` opens a year. Behind
+      `?`, where the current app has them, every load would tell the server which day
+      is read. Such addresses still work, and are replaced at once.
 - [x] An impossible or future date leads to today, and the address is corrected.
 - [x] The old `?month=YYYY-MM` leads to that year.
 - [x] A bad year leads to the current one.
-- [x] With no parameters, the app opens today if a day was viewed last, else the
+- [x] With neither, the app opens today if a day was viewed last, else the
       current year.
 - [x] Back and forward work. Every move adds one history entry.
 - [x] The logo returns from a day to its year.
@@ -59,7 +61,8 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
 - [x] A month sidebar beside the day: other months (this month leads to today,
       others to their latest note), back to the year, and collapse, which is
       remembered.
-- [ ] The day view is closed until sign-in for someone who used sync. [Task 5]
+- [x] **Differs:** the day view is never closed. Signing out puts the account's notes
+      aside on the device and opens a fresh journal; signing in brings them back.
 
 ## A day's entries
 
@@ -237,7 +240,21 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
 
 ## Account and sync
 
-- [ ] Sign-up, sign-in, sign-out, password reset, vault unlock and their messages.
-      [Task 5]
-- [ ] Sync status in the header, and sync on click. [Task 5]
+- [x] Sign-up, sign-in, sign-out and password reset, from the header and the settings.
+- [x] Messages for a wrong password, a known address, an unconfirmed email, too many
+      tries, an old link, and no connection.
+- [x] Without a server in the build settings, nothing of accounts or sync is shown.
+- [x] An ended session leaves the notes open. The header asks to sign in again.
+- [x] Sync status in the header, and sync on click.
+- [x] **Differs:** the first sign-up shows a recovery key that has to be typed back.
+      Nothing is sent before that. The current app has no recovery key.
+- [x] **Differs:** a password needs 12 characters and is checked for strength. A new
+      device asks for it, or for the recovery key; there is no separate vault screen.
+- [x] **Differs:** after a password reset, other devices need the recovery key or the
+      earlier password once.
+- [x] **Differs:** signing in asks before it adds notes that are already on the device,
+      and signing out says first how many notes are not synced.
+- [x] **Differs:** the header says "Not synced" where it said "Saved" or "Sync error",
+      and a click then explains what to do. "Other tab" means that another tab syncs.
+      "Saving..." and "Decrypting..." are gone.
 - [x] Moving existing notes over.

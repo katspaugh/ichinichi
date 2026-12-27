@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import "fake-indexeddb/auto";
 import { RecordStore, StoreFull } from "@ichinichi/contracts";
 import { dayFromDate, sectionTypes } from "@ichinichi/core";
 import { Journal } from "@ichinichi/journal";
@@ -9,6 +10,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { features as shipped } from "../../src/app/features";
 import { Editors } from "../../src/features/editor";
 import { start } from "../../src/app/start";
+import { storage as realStorage } from "../../src/features/account";
 import { useService } from "../../src/platform/runtime";
 import type { Feature } from "../../src/ui/feature";
 import { newSection } from "../../src/ui/sections";
@@ -42,7 +44,9 @@ const run = async (
   const root = document.createElement("div");
   document.body.replaceChildren(root);
   await act(async () => {
-    const storage = Layer.mergeAll(store, MemoryBlobStore.layer, FakeCrypto.layer());
+    const storage = Layer.mergeAll(store, MemoryBlobStore.layer, FakeCrypto.layer()).pipe(
+      Layer.provideMerge(realStorage),
+    );
     runtime = await start(root, storage, features);
   });
   return runtime as NonNullable<typeof runtime>;

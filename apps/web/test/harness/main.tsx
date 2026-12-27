@@ -5,7 +5,7 @@ import { makeMemoryServer, MemoryRecordStore, syncOnce } from "@ichinichi/testin
 import { Effect, Layer, ManagedRuntime, Stream } from "effect";
 import { features } from "../../src/app/features";
 import { start } from "../../src/app/start";
-import { openStorage } from "../../src/app/storage";
+import { storage as realStorage } from "../../src/features/account";
 import type { AddToNewEntry, Feature } from "../../src/ui/feature";
 
 declare global {
@@ -44,7 +44,7 @@ const storage = Layer.effect(
       changes: Stream.filter(store.changes, () => !trouble.isDeaf),
     }),
   ),
-).pipe(Layer.provideMerge(openStorage("dev")));
+).pipe(Layer.provideMerge(realStorage));
 
 let addToNewEntry: AddToNewEntry | null = null;
 const probe: Feature = {
