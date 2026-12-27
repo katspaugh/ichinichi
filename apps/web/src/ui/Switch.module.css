@@ -1,0 +1,35 @@
+.switch {
+  flex-shrink: 0;
+  width: 36px;
+  height: 20px;
+  border-radius: 999px;
+  border: none;
+  background-color: var(--color-control);
+  position: relative;
+  cursor: pointer;
+  transition: background-color var(--transition-fast);
+}
+
+.switch[aria-checked="true"] {
+  background-color: var(--color-primary);
+}
+
+.switch:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background-color: var(--color-surface);
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  transition: transform var(--transition-fast);
+}
+
+.switch[aria-checked="true"] .thumb {
+  transform: translateX(16px);
+}

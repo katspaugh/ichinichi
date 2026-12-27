@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@effect/atom-react": "4.2.2",
+    "@huggingface/transformers": "3.8.1",
     "@ichinichi/contracts": "workspace:*",
     "@ichinichi/core": "workspace:*",
     "@ichinichi/crypto": "workspace:*",

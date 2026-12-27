@@ -11,6 +11,9 @@ export interface SearchNote {
 /** All notes, newest first. */
 export type SearchIndex = ReadonlyArray<SearchNote>;
 
+/** Tags that a day has without a section in its note. */
+export type ExtraTags = ReadonlyMap<Day, ReadonlyArray<string>>;
+
 export interface SearchQuery {
   /** What the user typed. */
   readonly query: string;
@@ -68,13 +71,19 @@ function excerpt(text: string, from: number, length: number): Omit<SearchResult,
   };
 }
 
+const noTags: ExtraTags = new Map();
+
 /** Notes that contain the text and have the tag, newest first. */
-export function find(index: SearchIndex, { query, tag }: SearchQuery): SearchResult[] {
+export function find(
+  index: SearchIndex,
+  { query, tag }: SearchQuery,
+  extra: ExtraTags = noTags,
+): SearchResult[] {
   const wanted = clean(query);
   if (!wanted && tag === null) return [];
   const pattern = wanted ? patternFor(wanted) : null;
   return index.flatMap(({ day, text, types }) => {
-    if (tag !== null && !types.includes(tag)) return [];
+    if (tag !== null && !types.includes(tag) && !extra.get(day)?.includes(tag)) return [];
     if (!pattern) return [{ day, ...excerpt(text, 0, 0) }];
     const found = pattern.exec(text);
     return found ? [{ day, ...excerpt(text, found.index, found[0].length) }] : [];
