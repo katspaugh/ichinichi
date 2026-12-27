@@ -52,3 +52,13 @@ export const marksOf = (
     .filter((type) => types.includes(type))
     .slice(0, MAX_DOTS)
     .map((type) => ({ label: `habit: ${type}`, hue: sectionHue(type) }));
+
+/** Adds tags that were found in notes without a section. */
+export function withTags(days: DayTypes, tags: DayTypes): DayTypes {
+  if (tags.size === 0) return days;
+  const all = new Map(days);
+  for (const [day, found] of tags) {
+    all.set(day, [...new Set([...(days.get(day) ?? []), ...found])]);
+  }
+  return all;
+}

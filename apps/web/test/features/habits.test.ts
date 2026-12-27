@@ -7,6 +7,7 @@ import {
   marksOf,
   MAX_DOTS,
   streakOf,
+  withTags,
   type DayTypes,
 } from "../../src/features/habits/habits";
 import { sectionHue } from "../../src/ui/sections";
@@ -108,6 +109,13 @@ describe("colours and names", () => {
     expect(["run", "book-notes"].every(isHabitName)).toBe(true);
     expect(["Run", "-run", "", "run 2"].some(isHabitName)).toBe(false);
   });
+});
+
+it("adds found tags to the section types of a day, without repeating any", () => {
+  const days = types({ "05-09-2026": ["run"], "04-09-2026": ["read"] });
+  const tags = types({ "05-09-2026": ["run", "yoga"] });
+  expect(withTags(days, tags)).toEqual(types({ "05-09-2026": ["run", "yoga"], "04-09-2026": ["read"] }));
+  expect(withTags(days, new Map())).toBe(days);
 });
 
 describe("pinning", () => {

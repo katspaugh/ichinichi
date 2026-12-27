@@ -3,6 +3,7 @@ import { Button } from "../../ui/Button";
 import type { DayExtraBelowProps, DayExtraProps } from "../../ui/feature";
 import { explain } from "../../ui/problems";
 import { newSection, sectionHue } from "../../ui/sections";
+import { Switch } from "../../ui/Switch";
 import { Navigation } from "../navigation";
 import { Preferences } from "../preferences";
 import { Search } from "../search";
@@ -125,17 +126,12 @@ export function HabitSettings() {
             <span className={styles.name}>{type}</span>
             <span className={styles.count}>{daysText(days)}</span>
           </button>
-          <button
-            type="button"
-            className={styles.switch}
-            role="switch"
-            aria-checked={pinned.includes(type)}
-            aria-label={`Track ${type} as a habit`}
-            disabled={_tag === "Failed"}
-            onClick={() => send({ _tag: "Toggled", type })}
-          >
-            <span className={styles.switchThumb} />
-          </button>
+          <Switch
+            label={`Track ${type} as a habit`}
+            isOn={pinned.includes(type)}
+            isDisabled={_tag === "Failed"}
+            onToggle={() => send({ _tag: "Toggled", type })}
+          />
         </div>
       ))}
     </div>

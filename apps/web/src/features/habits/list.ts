@@ -1,6 +1,6 @@
 import { Option, Schema } from "effect";
+import { sealedSetting } from "../../platform/sealed";
 import { readSetting } from "../../platform/storage";
-import { sealedSetting } from "./sealed";
 
 const Names = Schema.Array(Schema.String);
 
