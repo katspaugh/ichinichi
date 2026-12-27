@@ -3,7 +3,6 @@ import { parseDay, sectionTypes, type Day } from "@ichinichi/core";
 import { describe, expect, it } from "vitest";
 import {
   dayCounts,
-  hueOf,
   isHabitName,
   marksOf,
   MAX_DOTS,
@@ -11,6 +10,7 @@ import {
   withTags,
   type DayTypes,
 } from "../../src/features/habits/habits";
+import { sectionHue } from "../../src/ui/sections";
 import {
   machine,
   type HabitsCommand,
@@ -81,8 +81,8 @@ describe("dots", () => {
 
   it("stand for pinned habits of the day, in the order they were pinned", () => {
     expect(marksOf(["read", "run"], all)).toEqual([
-      { label: "habit: read", hue: hueOf("read") },
-      { label: "habit: run", hue: hueOf("run") },
+      { label: "habit: read", hue: sectionHue("read") },
+      { label: "habit: run", hue: sectionHue("run") },
     ]);
     expect(marksOf(["run"], ["dream"])).toEqual([]);
   });
@@ -95,7 +95,7 @@ describe("dots", () => {
 describe("colours and names", () => {
   // Computed with `sectionHueSlot` of the current app.
   it("has the same colours as section headers", () => {
-    expect(["run", "read", "dream", "yoga", "a"].map(hueOf)).toEqual([5, 0, 5, 4, 2]);
+    expect(["run", "read", "dream", "yoga", "a"].map(sectionHue)).toEqual([5, 0, 5, 4, 2]);
   });
 
   it("accepts exactly the names that core finds in notes", () => {

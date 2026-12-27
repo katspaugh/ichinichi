@@ -2,12 +2,12 @@ import { useActor, useService } from "../../platform/runtime";
 import { Button } from "../../ui/Button";
 import type { DayExtraBelowProps, DayExtraProps } from "../../ui/feature";
 import { explain } from "../../ui/problems";
-import { newSection } from "../../ui/sections";
+import { newSection, sectionHue } from "../../ui/sections";
 import { Switch } from "../../ui/Switch";
 import { Navigation } from "../navigation";
 import { Preferences } from "../preferences";
 import { Search } from "../search";
-import { dayCounts, hueOf, streakOf } from "./habits";
+import { dayCounts, streakOf } from "./habits";
 import styles from "./Habits.module.css";
 import { Habits } from "./service";
 import { useDayTypes } from "./useDayTypes";
@@ -26,7 +26,7 @@ export function Streaks({ day }: DayExtraProps) {
           <span
             key={type}
             className={`${styles.streak} ${styles.hue}`}
-            data-hue-slot={hueOf(type)}
+            data-hue-slot={sectionHue(type)}
             title={`${type}: ${streak} day streak`}
           >
             <span className={styles.streakDot} aria-hidden="true" />
@@ -55,7 +55,7 @@ export function HabitChips({ day, addToNewEntry }: DayExtraBelowProps) {
             key={type}
             type="button"
             className={`${styles.chip} ${styles.hue}`}
-            data-hue-slot={hueOf(type)}
+            data-hue-slot={sectionHue(type)}
             data-done={isDone || undefined}
             aria-label={isDone ? `${type}, done today` : type}
             title={`Start a +${type} entry`}
@@ -120,7 +120,7 @@ export function HabitSettings() {
           >
             <span
               className={`${styles.swatch} ${styles.hue}`}
-              data-hue-slot={hueOf(type)}
+              data-hue-slot={sectionHue(type)}
               aria-hidden="true"
             />
             <span className={styles.name}>{type}</span>
