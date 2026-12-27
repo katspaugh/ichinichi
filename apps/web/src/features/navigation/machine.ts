@@ -12,13 +12,13 @@ export type NavigationEvent =
   /** Without a year: the year of the open day. */
   | { readonly _tag: "YearOpened"; readonly year?: number }
   /** The browser went back or forward. */
-  | { readonly _tag: "AddressChanged"; readonly search: string }
+  | { readonly _tag: "AddressChanged"; readonly address: string }
   | { readonly _tag: "DayPassed"; readonly today: Day }
   | { readonly _tag: "IntroClosed" };
 
 export type NavigationCommand = Command &
   (
-    | { readonly _tag: "Push" | "Replace"; readonly search: string }
+    | { readonly _tag: "Push" | "Replace"; readonly address: string }
     | { readonly _tag: "Remember"; readonly view: View }
     | { readonly _tag: "RememberIntro" }
   );
@@ -27,12 +27,20 @@ type Page =
   | { readonly _tag: "Day"; readonly day: Day }
   | { readonly _tag: "Year"; readonly year: number };
 
+/** Behind `#`, which a browser keeps to itself. Behind `?` it would tell the server which day is read. */
 const addressOf = (page: Page) =>
-  page._tag === "Day" ? `?date=${page.day}` : `?year=${page.year}`;
+  page._tag === "Day" ? `#date=${page.day}` : `#year=${page.year}`;
 
-/** The page an address asks for. Null when it asks for none. */
-function pageAt(search: string, today: Day): Page | null {
-  const params = new URLSearchParams(search);
+/**
+ * The page an address asks for. Null when it asks for none. Bookmarks of the current
+ * app have it behind `?`.
+ */
+function pageAt(address: string, today: Day): Page | null {
+  const [search, hash = ""] = address.split("#");
+  return pageIn(new URLSearchParams(hash), today) ?? pageIn(new URLSearchParams(search), today);
+}
+
+function pageIn(params: URLSearchParams, today: Day): Page | null {
   const date = params.get("date");
   if (date !== null) {
     const day = parseDay(date);
@@ -47,11 +55,12 @@ const stateOf = (page: Page, today: Day, intro = false): NavigationState =>
   page._tag === "Day" ? { ...page, today } : { ...page, today, intro };
 
 /** Corrects the address if it does not name the page that is shown. */
-const correct = (search: string, page: Page): ReadonlyArray<NavigationCommand> =>
-  search === addressOf(page) ? [] : [{ _tag: "Replace", search: addressOf(page) }];
+const correct = (address: string, page: Page): ReadonlyArray<NavigationCommand> =>
+  address === addressOf(page) ? [] : [{ _tag: "Replace", address: addressOf(page) }];
 
 export interface Start {
-  readonly search: string;
+  /** The part of it from `?` or `#` on. */
+  readonly address: string;
   readonly today: Day;
   readonly lastView: View;
   readonly introSeen: boolean;
@@ -65,14 +74,14 @@ export function machine(
   return { initial: first(start), transition };
 }
 
-function first({ search, today, lastView, introSeen }: Start): Next {
-  const asked = pageAt(search, today);
-  if (asked) return [stateOf(asked, today), correct(search, asked)];
+function first({ address, today, lastView, introSeen }: Start): Next {
+  const asked = pageAt(address, today);
+  if (asked) return [stateOf(asked, today), correct(address, asked)];
   const thisYear: Page = { _tag: "Year", year: dayParts(today).year };
   if (!introSeen) return [stateOf(thisYear, today, true), []];
   if (lastView === "year") return [stateOf(thisYear, today), []];
   const page: Page = { _tag: "Day", day: today };
-  return [stateOf(page, today), correct(search, page)];
+  return [stateOf(page, today), correct(address, page)];
 }
 
 function transition(state: NavigationState, event: NavigationEvent): Next {
@@ -86,9 +95,9 @@ function transition(state: NavigationState, event: NavigationEvent): Next {
       return go(state, { _tag: "Year", year });
     }
     case "AddressChanged": {
-      const page = pageAt(event.search, today);
+      const page = pageAt(event.address, today);
       if (!page) return [stateOf({ _tag: "Year", year: dayParts(today).year }, today), []];
-      return [stateOf(page, today), correct(event.search, page)];
+      return [stateOf(page, today), correct(event.address, page)];
     }
     case "DayPassed":
       return event.today === today ? [state] : [{ ...state, today: event.today }];
@@ -107,7 +116,7 @@ function go(state: NavigationState, page: Page): Next {
   return [
     stateOf(page, state.today),
     [
-      { _tag: "Push", search: addressOf(page) },
+      { _tag: "Push", address: addressOf(page) },
       { _tag: "Remember", view: page._tag === "Day" ? "day" : "year" },
     ],
   ];

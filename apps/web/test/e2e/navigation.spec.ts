@@ -4,22 +4,43 @@ test("opens days and years, and goes back and forward", async ({ page }) => {
   await open(page);
   await expect(page.getByText("2026", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Saturday, December 26, 2026" }).click();
-  await expect(page).toHaveURL(`/?date=${TODAY}`);
+  await expect(page).toHaveURL(`/#date=${TODAY}`);
   await page.getByRole("button", { name: "Go to year view" }).click();
   await page.getByRole("button", { name: "Previous year" }).click();
-  await expect(page).toHaveURL("/?year=2025");
+  await expect(page).toHaveURL("/#year=2025");
   await page.goBack();
   await page.goBack();
   await expect(composer(page)).toBeVisible();
   await page.goForward();
-  await expect(page).toHaveURL("/?year=2026");
+  await expect(page).toHaveURL("/#year=2026");
 });
 
 test("corrects addresses that lead nowhere", async ({ page }) => {
   await open(page, "/?date=27-12-2026");
-  await expect(page).toHaveURL(`/?date=${TODAY}`);
+  await expect(page).toHaveURL(`/#date=${TODAY}`);
   await open(page, "/?month=2024-03");
-  await expect(page).toHaveURL("/?year=2024");
+  await expect(page).toHaveURL("/#year=2024");
+});
+
+test("follows an address that is typed by hand, and keeps it over a reload", async ({ page }) => {
+  await open(page, `/#date=${TODAY}`);
+  await expect(composer(page)).toBeVisible();
+  await page.evaluate(() => void (location.hash = "#year=2024"));
+  await expect(page.getByText("2024", { exact: true })).toBeVisible();
+  await page.evaluate(() => void (location.hash = "#date=01-01-2030"));
+  await expect(page).toHaveURL(`/#date=${TODAY}`);
+  await page.reload();
+  await expect(composer(page)).toBeVisible();
+  await expect(page).toHaveURL(`/#date=${TODAY}`);
+  await page.goBack();
+  await expect(page.getByText("2024", { exact: true })).toBeVisible();
+});
+
+test("replaces an address of the current app, and adds nothing to the history", async ({ page }) => {
+  await open(page, `/?date=${YESTERDAY}`);
+  await expect(page).toHaveURL(`/#date=${YESTERDAY}`);
+  await expect(page.getByRole("button", { name: "Go to year view" })).toBeVisible();
+  expect(await page.evaluate(() => history.length)).toBe(2);
 });
 
 test("arrow keys move between notes, but not while writing", async ({ page }) => {
@@ -28,18 +49,18 @@ test("arrow keys move between notes, but not while writing", async ({ page }) =>
   await open(page, `/?date=${TODAY}`);
   await composer(page).pressSequentially("ab");
   await composer(page).press("ArrowLeft");
-  await expect(page).toHaveURL(`/?date=${TODAY}`);
+  await expect(page).toHaveURL(`/#date=${TODAY}`);
   await stored(page, TODAY, "ab");
   await composer(page).blur();
   await page.keyboard.press("ArrowLeft");
-  await expect(page).toHaveURL("/?date=01-11-2026");
+  await expect(page).toHaveURL("/#date=01-11-2026");
   await expect(page.getByText("Read only")).toBeVisible();
   await page.keyboard.press("ArrowRight");
-  await expect(page).toHaveURL(`/?date=${TODAY}`);
+  await expect(page).toHaveURL(`/#date=${TODAY}`);
   await page.getByRole("button", { name: "Previous month" }).click();
-  await expect(page).toHaveURL("/?date=01-11-2026");
+  await expect(page).toHaveURL("/#date=01-11-2026");
   await page.getByRole("button", { name: "Jump to today" }).click();
-  await expect(page).toHaveURL(`/?date=${TODAY}`);
+  await expect(page).toHaveURL(`/#date=${TODAY}`);
 });
 
 test("remembers the last view, the theme and the first day of the week", async ({ page }) => {
@@ -51,7 +72,7 @@ test("remembers the last view, the theme and the first day of the week", async (
   await expect(page.getByRole("dialog", { name: "Settings" })).toBeHidden();
   await page.getByRole("button", { name: "Friday, December 25, 2026" }).click();
   await open(page, "/");
-  await expect(page).toHaveURL(`/?date=${TODAY}`);
+  await expect(page).toHaveURL(`/#date=${TODAY}`);
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(page.getByRole("button", { name: "Set week start to Sunday" })).toBeVisible();
 });
@@ -104,7 +125,7 @@ test("a month's name opens its latest note, and Sunday's name moves the start of
   await page.getByRole("button", { name: "Set week start to Monday" }).first().click();
   await expect(page.getByRole("button", { name: "Set week start to Sunday" })).toHaveCount(12);
   await page.getByRole("button", { name: "View October" }).click();
-  await expect(page).toHaveURL("/?date=20-10-2026");
+  await expect(page).toHaveURL("/#date=20-10-2026");
   await open(page, `/?date=${TODAY}`);
   await expect(page.getByTitle(/moon|gibbous|crescent|quarter/i)).toBeVisible();
 });

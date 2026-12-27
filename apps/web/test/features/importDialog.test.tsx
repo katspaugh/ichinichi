@@ -8,6 +8,7 @@ import { Effect, Layer } from "effect";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { start } from "../../src/app/start";
+import { storage } from "../../src/features/account";
 import { importNotes } from "../../src/features/import";
 
 // The code that reads old notes loads with the dialog, which takes time on a busy machine.
@@ -46,7 +47,9 @@ const run = async (
   await act(async () => {
     runtime = await start(
       root,
-      Layer.mergeAll(store, MemoryBlobStore.layer, FakeCrypto.layer()),
+      Layer.mergeAll(store, MemoryBlobStore.layer, FakeCrypto.layer()).pipe(
+        Layer.provideMerge(storage),
+      ),
       features,
     );
   });
@@ -121,7 +124,7 @@ it("says plainly that nothing was found, and where to look, instead of reporting
 });
 
 it("says that the browser hides the old notes, which is not the same as having none", async () => {
-  vi.stubGlobal("indexedDB", { databases: () => Promise.reject(new Error("refused")) });
+  vi.spyOn(indexedDB, "databases").mockRejectedValue(new Error("refused"));
   await run([importNotes(null)]);
   expect(screen.getByText(/does not show what the old app stored/)).toBeTruthy();
   expect(screen.queryByText(/There are no notes/)).toBeNull();
