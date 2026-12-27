@@ -34,9 +34,21 @@ yarn workspace @ichinichi/web build && yarn workspace @ichinichi/web preview   #
 It keeps its notes in databases of its own, so notes of the current app are neither
 shown nor changed.
 
-**Only try it with notes you can lose for now.** When the account part is merged, the app
-opens a new, empty journal. Notes written in a build before that stay in the browser's
-database `sealed-journal/local`, but are no longer shown.
+**Only try it with notes you can lose for now.** Notes written in a build from before
+accounts were added stay in the browser's database `sealed-journal/local`, but are no
+longer shown.
+
+Without a server in the build settings, nothing about accounts is shown. To try accounts
+and sync with a throwaway Supabase on this computer (needs Docker):
+
+```sh
+packages/remote-supabase/scripts/local-supabase.sh start     # prints an address and a key
+VITE_SUPABASE_URL=<address> VITE_SUPABASE_PUB_KEY=<key> yarn workspace @ichinichi/web dev
+```
+
+`local-supabase.sh stop` deletes it with all its data. Two browser profiles then act as
+two devices. Use the dev server: the security policy of the built app only allows
+`*.supabase.co`.
 
 ## What works
 
@@ -45,6 +57,11 @@ database `sealed-journal/local`, but are no longer shown.
 - Notes are encrypted before they are stored on the device.
 - Text that was not stored yet when a page closes is kept and stored at the next start.
 - Today's weather, saved once with the note, with settings for place and unit.
+- Section headers (`+name` and Enter), links with icons, code and strikethrough by key.
+- An optional account: sign-up with a recovery key, sign-in on another device, password
+  reset and change, and sync in both directions. Text, dates, passwords and the recovery
+  key never leave the device readable. Two devices were tested with a real local
+  Supabase: live edits, edits made offline on both, and deleting.
 - Search over all notes and by section type (Cmd/Ctrl+K), and pinned habits with streaks
   and dots in the calendar. The list of habits is stored encrypted.
 - Copying the notes of the current app that are stored in the same browser: settings,
@@ -57,10 +74,10 @@ database `sealed-journal/local`, but are no longer shown.
 
 | Part | State |
 |---|---|
-| Account, recovery key, sync | reviewed, findings are being fixed |
-| Activity tags | being written |
-| Section headers, links | reviewed, findings are being fixed |
-| Images, Restore, phone gestures | next |
+| Activity tags | reviewed, findings are being fixed |
+| Images in the editor | reviewed, findings are being fixed |
+| Restore, preview in the introduction, phone gestures | reviewed, findings are being fixed |
+| Images from another device | after images in the editor |
 
 ## Known gaps
 
@@ -70,13 +87,15 @@ Sync:
   sent again by themselves.
 - A note may arrive on another device before an image that the server refused.
 - Only tested against a local Supabase, not a hosted one.
+- Pinned habits are not synced. They come along when a device joins an account, and each
+  device then has a list of its own.
 - Two existing migrations share the version `20260306`, so the Supabase CLI refuses them.
   The tests number copies of them instead.
 
 Privacy:
 
-- The first load of a day's address sends `?date=` to the host of the app. Supabase does
-  not see it. `#date=` would close this.
+- Addresses are now `#date=` and `#year=`, which a browser never sends. An old bookmark
+  with `?date=` still works, but sends its day to the host of the app each time.
 - The current app keeps the names of pinned habits readable in the browser
   (`dailynote_pinned_habits_v1`). The new app copies that list, encrypted, but leaves the
   old one, because the current app still uses it. Delete it when that app is retired.

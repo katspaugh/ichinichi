@@ -11,6 +11,7 @@ import { decodeNote, includes, isBlank, type MalformedNote, type NewerFormat, ty
 import type { Journal, JournalError } from "@ichinichi/journal";
 import { Effect, type Scope } from "effect";
 import { restoreLastWords } from "../editor";
+import { carryHabits } from "../habits";
 import { DeviceJournals, notesOf, type OpenJournal } from "./journals";
 import {
   claim,
@@ -183,7 +184,8 @@ export const relate = Effect.fn("relate")(function* (
 
 /**
  * Shows `target`, the journal of `account`, from the next start on. With `join`, the
- * notes on screen come along. From then on they belong to that account as well.
+ * notes on screen come along, and so do the pinned habits. From then on they belong to
+ * that account as well.
  */
 export const moveTo = Effect.fn("moveTo")(function* (
   active: OpenJournal,
@@ -199,6 +201,7 @@ export const moveTo = Effect.fn("moveTo")(function* (
   }
   yield* claim(active.id, account);
   const { copied } = yield* copyJournal(active, target, yield* notesOf(target), {});
+  yield* carryHabits(active.crypto, target.crypto);
   // Only now does anything change for the user. Until here both are as they were.
   yield* registry.change((now) => {
     // What had joined the old one follows it.
