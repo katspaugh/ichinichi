@@ -46,7 +46,8 @@ Steps, each only after the owner's word:
    twice an hour at most.
    Done on 27 December 2026: the project and the migration, which its history lists as
    `20261227073255`. Do not run `supabase db push` there: it would apply this one again,
-   and those of the current app. Left: the addresses for email links.
+   and those of the current app. Links in emails may lead to `http://127.0.0.1:5174/`
+   and `http://127.0.0.1:8083/`; the address of a trial build must be added. Left: SMTP.
 2. Put a trial build on another address, with `VITE_SUPABASE_URL` and
    `VITE_SUPABASE_PUB_KEY` of the new project and `VITE_OLD_SUPABASE_URL` and
    `VITE_OLD_SUPABASE_PUB_KEY` of the current one. Move one account and compare
