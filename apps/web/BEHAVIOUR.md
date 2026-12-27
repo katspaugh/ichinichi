@@ -45,9 +45,7 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
 
 ## Addresses and navigation
 
-- [x] **Differs:** `#date=DD-MM-YYYY` opens a day, `#year=YYYY` opens a year. Behind
-      `?`, where the current app has them, every load would tell the server which day
-      is read. Such addresses still work, and are replaced at once.
+- [x] `?date=DD-MM-YYYY` opens a day, `?year=YYYY` opens a year.
 - [x] An impossible or future date leads to today, and the address is corrected.
 - [x] The old `?month=YYYY-MM` leads to that year.
 - [x] A bad year leads to the current one.

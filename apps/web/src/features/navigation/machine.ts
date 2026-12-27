@@ -27,20 +27,13 @@ type Page =
   | { readonly _tag: "Day"; readonly day: Day }
   | { readonly _tag: "Year"; readonly year: number };
 
-/** Behind `#`, which a browser keeps to itself. Behind `?` it would tell the server which day is read. */
+/** The same as in the current app, so that bookmarks work in both. */
 const addressOf = (page: Page) =>
-  page._tag === "Day" ? `#date=${page.day}` : `#year=${page.year}`;
+  page._tag === "Day" ? `?date=${page.day}` : `?year=${page.year}`;
 
-/**
- * The page an address asks for. Null when it asks for none. Bookmarks of the current
- * app have it behind `?`.
- */
+/** The page an address asks for. Null when it asks for none. */
 function pageAt(address: string, today: Day): Page | null {
-  const [search, hash = ""] = address.split("#");
-  return pageIn(new URLSearchParams(hash), today) ?? pageIn(new URLSearchParams(search), today);
-}
-
-function pageIn(params: URLSearchParams, today: Day): Page | null {
+  const params = new URLSearchParams(address);
   const date = params.get("date");
   if (date !== null) {
     const day = parseDay(date);
@@ -59,7 +52,7 @@ const correct = (address: string, page: Page): ReadonlyArray<NavigationCommand> 
   address === addressOf(page) ? [] : [{ _tag: "Replace", address: addressOf(page) }];
 
 export interface Start {
-  /** The part of it from `?` or `#` on. */
+  /** The part of it from `?` to `#`. */
   readonly address: string;
   readonly today: Day;
   readonly lastView: View;

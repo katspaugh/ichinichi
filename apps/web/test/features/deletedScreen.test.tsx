@@ -52,7 +52,7 @@ it("looks at each day when one leads straight to the next", async () => {
     ["01-01-2020", false],
     ["02-01-2020", true],
   ] as const) {
-    window.history.replaceState(null, "", `/#date=${day}`);
+    window.history.replaceState(null, "", `/?date=${day}`);
     fireEvent.popState(window);
     if (isDeleted) await screen.findByText("This note was deleted");
     else await screen.findByText("a walk");

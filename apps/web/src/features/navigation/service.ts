@@ -13,8 +13,7 @@ import {
 const VIEW = "dailynote_view_preference_v1";
 const INTRO = "dailynote_intro_seen_v1";
 
-const address = () => window.location.search + window.location.hash;
-/** The path alone, so that nothing stays behind `?`. */
+const address = () => window.location.search;
 const at = (next: string) => window.location.pathname + next;
 
 const run = (command: NavigationCommand) =>

@@ -10,9 +10,8 @@ behaviour is in [apps/web/BEHAVIOUR.md](apps/web/BEHAVIOUR.md).
 - **Do not connect the new app to the production Supabase project yet.** The current
   app signs in with the password itself, the new one with a secret derived from it. An
   existing account therefore cannot sign in to the new app, and "Forgot password?"
-  there would lock it out of the current app. How accounts move is your decision, and the
-  epic is not merged before it. The recommendation is a Supabase project of its own:
-  [docs/rewrite/ACCOUNTS.md](docs/rewrite/ACCOUNTS.md).
+  there would lock it out of the current app. You chose a Supabase project of its own for
+  the new app. What is left to do: [docs/rewrite/ACCOUNTS.md](docs/rewrite/ACCOUNTS.md).
 - **The password model needs your confirmation** (decisions 3 to 6): one password for
   sign-in and encryption, plus a recovery key. It was chosen during the night.
 - **The privacy text in the settings is new** and needs your approval
@@ -139,8 +138,9 @@ Sync:
 
 Privacy:
 
-- Addresses are now `#date=` and `#year=`, which a browser never sends. An old bookmark
-  with `?date=` still works, but sends its day to the host of the app each time.
+- The address names the open day (`?date=`), as in the current app. When a page is loaded
+  from the host of the app and not from the offline copy, the host sees that day. Nothing
+  else that the app loads or sends names it.
 - The current app keeps the names of pinned habits readable in the browser
   (`dailynote_pinned_habits_v1`). The new app copies that list, encrypted, but leaves the
   old one, because the current app still uses it. Delete it when that app is retired.

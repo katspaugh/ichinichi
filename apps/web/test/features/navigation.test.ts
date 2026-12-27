@@ -11,20 +11,15 @@ const { transition } = start("");
 
 describe("the first address", () => {
   it.each([
-    ["#date=01-02-2025", { _tag: "Day", today, day: "01-02-2025" }, undefined],
-    ["#year=2024", { _tag: "Year", today, year: 2024, intro: false }, undefined],
+    ["?date=01-02-2025", { _tag: "Day", today, day: "01-02-2025" }, undefined],
+    ["?year=2024", { _tag: "Year", today, year: 2024, intro: false }, undefined],
     ["", { _tag: "Year", today, year: 2026, intro: false }, undefined],
-    ["#date=27-12-2026", { _tag: "Day", today, day: today }, "#date=26-12-2026"],
-    ["#date=30-02-2026", { _tag: "Day", today, day: today }, "#date=26-12-2026"],
-    ["?month=2023-04", { _tag: "Year", today, year: 2023, intro: false }, "#year=2023"],
-    ["?month=soon", { _tag: "Year", today, year: 2026, intro: false }, "#year=2026"],
-    ["#year=soon", { _tag: "Year", today, year: 2026, intro: false }, "#year=2026"],
-    // The form that the current app uses. It would send the day to the server at every load.
-    ["?date=01-02-2025", { _tag: "Day", today, day: "01-02-2025" }, "#date=01-02-2025"],
-    ["?year=2024", { _tag: "Year", today, year: 2024, intro: false }, "#year=2024"],
-    ["?year=2024#date=01-02-2025", { _tag: "Day", today, day: "01-02-2025" }, "#date=01-02-2025"],
-    // Not ours. The account takes such a link before this, and none of it is ever a day.
-    ["#access_token=01-02-2025&type=recovery", { _tag: "Year", today, year: 2026, intro: false }, undefined],
+    ["?date=27-12-2026", { _tag: "Day", today, day: today }, "?date=26-12-2026"],
+    ["?date=30-02-2026", { _tag: "Day", today, day: today }, "?date=26-12-2026"],
+    ["?month=2023-04", { _tag: "Year", today, year: 2023, intro: false }, "?year=2023"],
+    ["?month=soon", { _tag: "Year", today, year: 2026, intro: false }, "?year=2026"],
+    ["?year=soon", { _tag: "Year", today, year: 2026, intro: false }, "?year=2026"],
+    ["?share=01-02-2025", { _tag: "Year", today, year: 2026, intro: false }, undefined],
   ])("%s", (address, state, corrected) => {
     const [first, commands = []] = start(address).initial;
     expect(first).toEqual(state);
@@ -34,7 +29,7 @@ describe("the first address", () => {
   it("opens today for someone who last looked at a day", () => {
     expect(start("", { lastView: "day" }).initial).toEqual([
       { _tag: "Day", today, day: today },
-      [{ _tag: "Replace", address: "#date=26-12-2026" }],
+      [{ _tag: "Replace", address: "?date=26-12-2026" }],
     ]);
   });
 
@@ -42,7 +37,7 @@ describe("the first address", () => {
     const intro = { ...onYear, intro: true };
     expect(start("", { introSeen: false }).initial[0]).toEqual(intro);
     expect(start("", { introSeen: false, lastView: "day" }).initial).toEqual([intro, []]);
-    expect(start("#year=2026", { introSeen: false }).initial[0]).toEqual(onYear);
+    expect(start("?year=2026", { introSeen: false }).initial[0]).toEqual(onYear);
   });
 });
 
@@ -51,7 +46,7 @@ describe("moving around", () => {
     expect(transition(onYear, { _tag: "DayOpened", day: day("01-12-2026") })).toEqual([
       { _tag: "Day", today, day: "01-12-2026" },
       [
-        { _tag: "Push", address: "#date=01-12-2026" },
+        { _tag: "Push", address: "?date=01-12-2026" },
         { _tag: "Remember", view: "day" },
       ],
     ]);
@@ -71,14 +66,14 @@ describe("moving around", () => {
     expect(transition(open, { _tag: "YearOpened" })).toEqual([
       { _tag: "Year", today, year: 2024, intro: false },
       [
-        { _tag: "Push", address: "#year=2024" },
+        { _tag: "Push", address: "?year=2024" },
         { _tag: "Remember", view: "year" },
       ],
     ]);
   });
 
   it("follows back and forward without adding to the history", () => {
-    expect(transition(onYear, { _tag: "AddressChanged", address: "#date=01-02-2025" })).toEqual([
+    expect(transition(onYear, { _tag: "AddressChanged", address: "?date=01-02-2025" })).toEqual([
       { _tag: "Day", today, day: "01-02-2025" },
       [],
     ]);

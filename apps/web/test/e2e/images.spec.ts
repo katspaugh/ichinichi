@@ -57,7 +57,7 @@ const give = (page: Page, how: "paste" | "drop", text: string | null, file: { na
   );
 
 test("the button puts an image after the caret's line, and it is there after a reload", async ({ page }) => {
-  await open(page, `/#date=${YESTERDAY}`);
+  await open(page, `/?date=${YESTERDAY}`);
   await noteOf(page).pressSequentially("one");
   await page.keyboard.press("Enter");
   await page.keyboard.type("two");
@@ -75,7 +75,7 @@ test("the button puts an image after the caret's line, and it is there after a r
 });
 
 test("an image can begin today's entry, and the text goes on under it", async ({ page }) => {
-  await open(page, `/#date=${TODAY}`);
+  await open(page, `/?date=${TODAY}`);
   const file = await draw(page, "image/png", [40, 30], "red");
   await choose(page, [file, file]);
   await expect(pictures(page)).toHaveCount(2);
@@ -88,7 +88,7 @@ test("an image can begin today's entry, and the text goes on under it", async ({
 });
 
 test("an image can be pasted, and dropped on a line", async ({ page }) => {
-  await open(page, `/#date=${YESTERDAY}`);
+  await open(page, `/?date=${YESTERDAY}`);
   await noteOf(page).pressSequentially("one");
   await page.keyboard.press("Enter");
   await page.keyboard.type("two");
@@ -105,7 +105,7 @@ test("an image can be pasted, and dropped on a line", async ({ page }) => {
 
 test("a big photo is made smaller, and a drawing becomes PNG", async ({ page }) => {
   test.slow();
-  await open(page, `/#date=${YESTERDAY}`);
+  await open(page, `/?date=${YESTERDAY}`);
   const photo = await draw(page, "image/png", [3300, 1100], "noise");
   expect(photo.buffer.length).toBeGreaterThan(5_000_000);
   const svg = Buffer.from(
@@ -129,7 +129,7 @@ test("a big photo is made smaller, and a drawing becomes PNG", async ({ page }) 
 });
 
 test("what cannot be added is named, and the text stays", async ({ page }) => {
-  await open(page, `/#date=${YESTERDAY}`);
+  await open(page, `/?date=${YESTERDAY}`);
   await noteOf(page).pressSequentially("text");
   const good = await draw(page, "image/png", [40, 30], "red");
   const bad = { name: "report.pdf", mimeType: "application/pdf", buffer: Buffer.from("no image") };
@@ -148,13 +148,11 @@ test("what cannot be added is named, and the text stays", async ({ page }) => {
 
 test("an image reaches its day even if the user has gone on to another", async ({ page }) => {
   test.slow();
-  await open(page, `/#date=${YESTERDAY}`);
+  await open(page, `/?date=${YESTERDAY}`);
   const photo = await draw(page, "image/png", [2400, 1100], "noise");
   await choose(page, photo);
   await page.keyboard.press("Escape");
-  await page.evaluate((day) => {
-    location.hash = `date=${day}`;
-  }, TODAY);
+  await page.getByRole("button", { name: "Saturday, December 26, 2026" }).click();
   await expect(composer(page)).toBeVisible();
   await expect
     .poll(() => page.evaluate(async (on) => (await window.harness.read(on))?.blocks[0], YESTERDAY), { timeout: 30_000 })
@@ -164,7 +162,7 @@ test("an image reaches its day even if the user has gone on to another", async (
 
 test("a picture can be dragged to another line", async ({ page, browserName }) => {
   test.skip(browserName !== "chromium", "Only Chromium drags for real in tests");
-  await open(page, `/#date=${YESTERDAY}`);
+  await open(page, `/?date=${YESTERDAY}`);
   await noteOf(page).pressSequentially("one");
   await page.keyboard.press("Enter");
   await page.keyboard.type("two");
@@ -179,7 +177,7 @@ test("a picture can be dragged to another line", async ({ page, browserName }) =
 });
 
 test("images of another device appear once sync is there, whatever is known of them", async ({ page }) => {
-  await open(page, `/#date=${YESTERDAY}`);
+  await open(page, `/?date=${YESTERDAY}`);
   const png = (await draw(page, "image/png", [40, 30], "red")).buffer.toString("base64");
   const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="50" height="20"/>').toString("base64");
   const block =
@@ -200,7 +198,7 @@ test("images of another device appear once sync is there, whatever is known of t
 });
 
 test("a stored image that is damaged says so, and stays in the note", async ({ page }) => {
-  await open(page, `/#date=${YESTERDAY}`);
+  await open(page, `/?date=${YESTERDAY}`);
   const block = '<div><img data-image-id="a" data-image-type="image/png"></div>';
   await page.evaluate(([day, image]) => window.harness.writeElsewhere(day, () => [image]), [YESTERDAY, block]);
   const image = noteOf(page).locator("img");
@@ -215,7 +213,7 @@ test("a stored image that is damaged says so, and stays in the note", async ({ p
 });
 
 test("a file dropped beside the text goes to the end, and on a closed day it is refused aloud", async ({ page }) => {
-  await open(page, `/#date=${YESTERDAY}`);
+  await open(page, `/?date=${YESTERDAY}`);
   await noteOf(page).pressSequentially("one");
   await page.keyboard.press("Enter");
   await page.keyboard.type("two");
@@ -226,14 +224,14 @@ test("a file dropped beside the text goes to the end, and on a closed day it is 
   await expect(pictures(page)).toHaveCount(1);
   await stored(page, YESTERDAY, "<div>one</div><div>two</div><div><img ");
   await page.evaluate(() => window.harness.write("01-12-2026", { blocks: ["<div>old</div>"] }));
-  await open(page, "/#date=01-12-2026");
+  await open(page, "/?date=01-12-2026");
   await expect(page.getByText("Read only")).toBeVisible();
   await give(page, "drop", null, file);
   await expect(page.getByRole("alert")).toHaveText(/“photo\.png”\. This day is read only\./);
 });
 
 test("the export has the image, and the note in it shows it", async ({ page }) => {
-  await open(page, `/#date=${YESTERDAY}`);
+  await open(page, `/?date=${YESTERDAY}`);
   await noteOf(page).pressSequentially("one");
   const photo = await draw(page, "image/png", [40, 30], "red");
   const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="50" height="20"/>');
@@ -259,7 +257,7 @@ test("the export has the image, and the note in it shows it", async ({ page }) =
 });
 
 test("a picture that is marked as code stays, on the page and in the note", async ({ page }) => {
-  await open(page, `/#date=${YESTERDAY}`);
+  await open(page, `/?date=${YESTERDAY}`);
   await noteOf(page).pressSequentially("one");
   await choose(page, await draw(page, "image/png", [40, 30], "red"));
   await expect(pictures(page)).toHaveCount(1);
@@ -287,7 +285,7 @@ test("a picture that is marked as code stays, on the page and in the note", asyn
 });
 
 test("the button puts an image into the entry with the caret, not into the box", async ({ page }) => {
-  await open(page, `/#date=${TODAY}`);
+  await open(page, `/?date=${TODAY}`);
   await composer(page).pressSequentially("one");
   await page.keyboard.press("Enter");
   await page.keyboard.type("two");
@@ -306,7 +304,7 @@ test("the button puts an image into the entry with the caret, not into the box",
 });
 
 test("a picker that covers the app does not disturb the entry that is being written", async ({ page }) => {
-  await open(page, `/#date=${TODAY}`);
+  await open(page, `/?date=${TODAY}`);
   await composer(page).pressSequentially("before");
   const chooser = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: "Insert image" }).click();
@@ -329,7 +327,7 @@ test("a picker that covers the app does not disturb the entry that is being writ
 });
 
 test("the browser asks before it leaves the page while an image is being stored", async ({ page }) => {
-  await open(page, `/#date=${YESTERDAY}`);
+  await open(page, `/?date=${YESTERDAY}`);
   await noteOf(page).pressSequentially("text");
   await stored(page, YESTERDAY, "text");
   let stays = true;
@@ -360,7 +358,7 @@ test("the browser asks before it leaves the page while an image is being stored"
 test("a page that has to reload does so once the image is stored, if the user stayed", async ({ page, browserName }) => {
   // Seen without any code of ours: the page is told that it ends, but no request follows.
   test.skip(browserName === "firefox", "After a cancelled reload, Firefox does no other here");
-  await open(page, `/#date=${YESTERDAY}`);
+  await open(page, `/?date=${YESTERDAY}`);
   let asked = 0;
   page.on("dialog", (dialog) => {
     asked++;
@@ -377,14 +375,14 @@ test("a page that has to reload does so once the image is stored, if the user st
   expect(loads).toBe(0);
   await page.evaluate(() => window.harness.holdImages(false));
   await expect.poll(() => loads, { timeout: 15_000 }).toBe(1);
-  await open(page, `/#date=${YESTERDAY}`);
+  await open(page, `/?date=${YESTERDAY}`);
   await expect(pictures(page)).toHaveCount(1);
   expect(asked).toBe(1);
 });
 
 test("a drawing with a background is PNG, and so is a big image with one small hole", async ({ page }) => {
   test.slow();
-  await open(page, `/#date=${YESTERDAY}`);
+  await open(page, `/?date=${YESTERDAY}`);
   const svg = Buffer.from(
     '<svg xmlns="http://www.w3.org/2000/svg" width="50" height="20"><rect width="50" height="20" fill="red"/></svg>',
   );
@@ -411,7 +409,7 @@ test("a drawing with a background is PNG, and so is a big image with one small h
 });
 
 test("a picture that is dragged with its file moves, and is not added again", async ({ page }) => {
-  await open(page, `/#date=${YESTERDAY}`);
+  await open(page, `/?date=${YESTERDAY}`);
   await noteOf(page).pressSequentially("one");
   await choose(page, await draw(page, "image/png", [40, 30], "red"));
   await expect(pictures(page)).toHaveCount(1);

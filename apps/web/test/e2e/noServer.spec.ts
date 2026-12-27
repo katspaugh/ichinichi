@@ -8,7 +8,7 @@ test("a build without a server keeps notes, and shows nothing of accounts or syn
       elsewhere.push(request.url());
     }
   });
-  await page.goto(`${NO_SERVER}/#date=${TODAY}`);
+  await page.goto(`${NO_SERVER}/?date=${TODAY}`);
   await composer(page).pressSequentially("Only on this device");
   await page.reload();
   await expect(entries(page)).toHaveText("Only on this device");

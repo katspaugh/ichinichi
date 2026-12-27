@@ -127,7 +127,7 @@ test("offers the old notes at the first start, copies them, and leaves them as t
   page,
 }) => {
   const hasReader = watchReader(page);
-  await page.goto(`${BUILT}/#year=2026`);
+  await page.goto(`${BUILT}/?year=2026`);
   await leaveOldNotes(page);
   const before = await oldData(page);
   expect(before.rows).toHaveLength(2);
@@ -141,7 +141,7 @@ test("offers the old notes at the first start, copies them, and leaves them as t
   expect(await oldData(page)).toEqual(before);
 
   // It is not offered again, although nobody pressed "Done".
-  await page.goto(`${BUILT}/#date=10-03-2026`);
+  await page.goto(`${BUILT}/?date=10-03-2026`);
   await page.reload();
   await expect(page.getByText("Walked to the lighthouse")).toHaveCount(1);
   await settle(page);
@@ -151,7 +151,7 @@ test("offers the old notes at the first start, copies them, and leaves them as t
 
 test("begins at the top in a window that is too small for all of it", async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 400 });
-  await page.goto(`${BUILT}/#year=2026`);
+  await page.goto(`${BUILT}/?year=2026`);
   await leaveOldNotes(page);
   await page.reload();
   await expect(offer(page)).toBeVisible();
@@ -183,7 +183,7 @@ test.describe("to somebody who has not seen the introduction", () => {
 });
 
 test("can be used while the browser has not yet said what is stored", async ({ page }) => {
-  await page.goto(`${BUILT}/#year=2026`);
+  await page.goto(`${BUILT}/?year=2026`);
   await leaveOldNotes(page);
   const search = await watchSearch(page, true);
   await page.reload();
@@ -198,7 +198,7 @@ test("can be used while the browser has not yet said what is stored", async ({ p
 });
 
 test("does not come back after Not now, and the import stays in the settings", async ({ page }) => {
-  await page.goto(`${BUILT}/#year=2026`);
+  await page.goto(`${BUILT}/?year=2026`);
   await leaveOldNotes(page);
   const before = await oldData(page);
   await page.reload();
@@ -242,7 +242,7 @@ test("leads to the old account if its notes are not on this device, and signs in
     asked.push(`${route.request().method()} ${new URL(route.request().url()).pathname}`);
     return route.fulfill({ status: 400, json: { error_code: "invalid_credentials", msg: "no" } });
   });
-  await page.goto(`${BUILT}/#year=2026`);
+  await page.goto(`${BUILT}/?year=2026`);
   await page.evaluate((flag) => localStorage.setItem(flag, "1"), HAS_SIGNED_IN);
   await page.reload();
   await expect(offer(page)).toContainText("An account of the old app was used in this browser.");
@@ -258,7 +258,7 @@ test("leads to the old account if its notes are not on this device, and signs in
 });
 
 test("a build that does not know the old server does not offer to sign in there", async ({ page }) => {
-  await page.goto(`${NO_SERVER}/#year=2026`);
+  await page.goto(`${NO_SERVER}/?year=2026`);
   await page.evaluate((flag) => localStorage.setItem(flag, "1"), HAS_SIGNED_IN);
   await page.reload();
   await expect(offer(page)).toContainText("cannot reach the server of the old app");
@@ -277,7 +277,7 @@ test("tells who tries the old password that old accounts do not work here, and s
   const cloud = new Cloud();
   await cloud.connect(page.context());
   const password = "my old password";
-  await page.goto(`${BUILT}/#year=2026`);
+  await page.goto(`${BUILT}/?year=2026`);
   await inHeader(page, "Sign in").click();
   const dialog = page.getByRole("dialog", { name: "Account" });
   await dialog.getByLabel("Email").fill("somebody@example.com");
@@ -301,7 +301,7 @@ test("does not take an account of this app for one of the old app", async ({ pag
   test.slow();
   await new Cloud().connect(page.context());
   const search = await watchSearch(page);
-  await page.goto(`${BUILT}/#year=2026`);
+  await page.goto(`${BUILT}/?year=2026`);
   await search.answered();
   await inHeader(page, "Sign in").click();
   await button(page, "Sign up").click();

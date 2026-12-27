@@ -1,7 +1,7 @@
 # How existing accounts move to the new app
 
-A recommendation. **The owner decides, and the epic is not merged into `main` before
-that.** Nothing described here has been done: no server was changed and no data moved.
+**The owner chose A on 27 December 2026** and created the second project. The steps below
+are still to be done, each only after the owner's word. No data has moved.
 
 ## The problem
 
@@ -28,7 +28,7 @@ In B and C, going back is not only a reset. In the current app the old notes the
 if the user chooses the same old password again, or on a device that still has the key
 (`unlockCloudVault` in `src/services/vaultService.ts`; read in the code, not tried).
 
-## Recommendation: A
+## Chosen: A
 
 It is the only option in which nothing that works today changes, so a mistake costs a new
 deployment and not somebody's notes. Most of it exists: the import signs in to the old
@@ -40,7 +40,10 @@ Steps, each only after the owner's word:
 1. Create the second project. Apply `supabase/migrations/20261226_encrypted_journals.sql`,
    and set up sign-up emails and the addresses that their links may lead to. The migration
    needs none of the older ones: applied alone to an empty local Supabase, the tests of
-   `packages/remote-supabase` and those with two devices pass.
+   `packages/remote-supabase` and those with two devices pass. The former also pass without
+   automatic grants on new tables, as the second project is set up. Until it has an email
+   server of its own (SMTP), Supabase only writes to members of the project's team, and
+   twice an hour at most.
 2. Put a trial build on another address, with `VITE_SUPABASE_URL` and
    `VITE_SUPABASE_PUB_KEY` of the new project and `VITE_OLD_SUPABASE_URL` and
    `VITE_OLD_SUPABASE_PUB_KEY` of the current one. Move one account and compare

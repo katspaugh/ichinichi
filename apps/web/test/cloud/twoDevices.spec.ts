@@ -56,7 +56,7 @@ const newEmail = () => `${crypto.randomUUID()}@example.test`;
 async function today(page: Page) {
   const now = new Date();
   const pad = (value: number) => String(value).padStart(2, "0");
-  await page.goto(`/#date=${pad(now.getDate())}-${pad(now.getMonth() + 1)}-${now.getFullYear()}`);
+  await page.goto(`/?date=${pad(now.getDate())}-${pad(now.getMonth() + 1)}-${now.getFullYear()}`);
   await expect(composer(page)).toBeVisible();
 }
 

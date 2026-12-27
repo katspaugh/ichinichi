@@ -8,7 +8,7 @@ const hint = /Accounts of the old app do not work here/;
 const resetHint = /An account of the old app gets no link/;
 
 const openSignIn = async (hasOldAccounts: boolean) => {
-  await run("/#date=01-01-2020", [account(hasOldAccounts)]);
+  await run("/?date=01-01-2020", [account(hasOldAccounts)]);
   fireEvent.click(await screen.findByRole("button", { name: "Sign in" }));
   return screen.findByRole("dialog", { name: "Account" });
 };
