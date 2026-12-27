@@ -80,6 +80,24 @@ it("reports what was typed even if making a link fails, with the caret behind it
   expect(caretAt()).toEqual([text, 18]);
 });
 
+it("reports what was typed even if a picture cannot be looked for", () => {
+  const reported = vi.fn((event: Event) => event.preventDefault());
+  window.addEventListener("error", reported);
+  region.show({ blocks: [p("a")], seen: 0 });
+  vi.spyOn(media, "watch").mockImplementationOnce(() => {
+    throw new Error("broken");
+  });
+  region.disconnect();
+  region = connectRegion(element, (edit) => void edits.push(edit), media);
+  const image = document.createElement("img");
+  image.dataset.imageId = "i";
+  element.children[0].append(image);
+  type(textOf(0), "ab");
+  window.removeEventListener("error", reported);
+  expect(reported).toHaveBeenCalled();
+  expect(edits.at(-1)?.after).toEqual([p('ab<img data-image-id="i">')]);
+});
+
 it("leaves headers alone that the user does not change, whatever they say", () => {
   const imported = '<div data-section-type="run">Morning run</div>';
   region.show({ blocks: [imported, p("a")], seen: 0 });

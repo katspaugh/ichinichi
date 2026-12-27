@@ -199,6 +199,21 @@ test("images of another device appear once sync is there, whatever is known of t
   await stored(page, YESTERDAY, block);
 });
 
+test("a stored image that is damaged says so, and stays in the note", async ({ page }) => {
+  await open(page, `/#date=${YESTERDAY}`);
+  const block = '<div><img data-image-id="a" data-image-type="image/png"></div>';
+  await page.evaluate(([day, image]) => window.harness.writeElsewhere(day, () => [image]), [YESTERDAY, block]);
+  const image = noteOf(page).locator("img");
+  await expect(image).toHaveAttribute("title", "Not on this device yet");
+  const noImage = Buffer.from("no image").toString("base64");
+  await page.evaluate((a) => window.harness.offerImages({ a }), noImage);
+  await expect(image).toHaveAttribute("title", "Failed to load image");
+  await expect(image).toHaveAttribute("data-state", "Failed");
+  // It can still be seen that there is something.
+  expect((await image.boundingBox())?.height).toBeGreaterThan(40);
+  await stored(page, YESTERDAY, block);
+});
+
 test("a file dropped beside the text goes to the end, and on a closed day it is refused aloud", async ({ page }) => {
   await open(page, `/#date=${YESTERDAY}`);
   await noteOf(page).pressSequentially("one");

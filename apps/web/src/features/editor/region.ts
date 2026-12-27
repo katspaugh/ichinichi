@@ -238,14 +238,16 @@ export function connectRegion(
   }
 
   const edited = () => {
-    pictures.update();
     const after = read(element);
-    if (same(after, shown)) return;
-    sent = ++edits;
-    onEdit({ before: shown, after, seq: sent });
-    shown = after;
+    if (!same(after, shown)) {
+      sent = ++edits;
+      onEdit({ before: shown, after, seq: sent });
+      shown = after;
+    }
+    // Only now: if one of these fails, what the user typed is not lost.
     markEmpty();
     colourSections(element);
+    pictures.update();
   };
 
   /** What the user did may complete an address or the name of a section. */
