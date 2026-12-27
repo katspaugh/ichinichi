@@ -464,6 +464,21 @@ function createSupabaseBucket(supabase: SupabaseClient): StorageBucket {
 const DATE_PAGE_SIZE = 1000;
 const FETCH_CHUNK_SIZE = 100;
 
+async function listServerNotes(supabase: SupabaseClient): Promise<{ date: string; updated_at: string }[]> {
+  const notes: { date: string; updated_at: string }[] = [];
+  for (let from = 0; ; from += DATE_PAGE_SIZE) {
+    const { data, error } = await supabase
+      .from("notes")
+      .select("date, updated_at")
+      .eq("_deleted", false)
+      .order("date", { ascending: true })
+      .range(from, from + DATE_PAGE_SIZE - 1);
+    if (error) throw error;
+    notes.push(...(data ?? []));
+    if ((data ?? []).length < DATE_PAGE_SIZE) return notes;
+  }
+}
+
 /**
  * Pulls notes changed since the checkpoint, then once per session looks for
  * notes the checkpoint has already passed but this device does not have.
@@ -493,15 +508,16 @@ export function createNotesPullHandler(
       const date = r.date as string;
       const isRetry = skipped.has(date);
       seen.add(date);
+      if (unsent.has(date)) {
+        const localTime = await localTimeOf(date);
+        const isGone = localTime === undefined;
+        if (isGone || Date.parse(localTime) === Date.parse(r.updated_at as string)) unsent.remove(date);
+      }
       try {
         const doc = await pullMod(r as unknown as SupabaseNoteRow);
         skipped.delete(date);
-        if (unsent.has(date)) {
-          // RxDB would replace the local text, which exists nowhere else
-          if ((await localTimeOf(date)) !== undefined) continue;
-          unsent.remove(date);
-        }
-        documents.push({ ...doc, _deleted: doc.isDeleted });
+        // RxDB would replace the local text, which exists nowhere else
+        if (!unsent.has(date)) documents.push({ ...doc, _deleted: doc.isDeleted });
       } catch (err) {
         skipped.add(date);
         // An accepted upload would have given the server the local time
@@ -537,21 +553,10 @@ export function createNotesPullHandler(
   /** Finds notes on the server that are missing or outdated on this device. */
   async function findSkipped(): Promise<string[]> {
     const isOutdated = await outdatedCheck();
-    const dates: string[] = [];
-    for (let from = 0; ; from += DATE_PAGE_SIZE) {
-      const { data, error } = await supabase
-        .from("notes")
-        .select("date, updated_at")
-        .eq("_deleted", false)
-        .order("date", { ascending: true })
-        .range(from, from + DATE_PAGE_SIZE - 1);
-      if (error) throw error;
-      const rows = data ?? [];
-      for (const { date, updated_at } of rows) {
-        if (isOutdated(date, updated_at) && !seen.has(date)) dates.push(date);
-      }
-      if (rows.length < DATE_PAGE_SIZE) return dates;
-    }
+    const rows = await listServerNotes(supabase);
+    return rows
+      .filter(({ date, updated_at }) => isOutdated(date, updated_at) && !seen.has(date))
+      .map(({ date }) => date);
   }
 
   /** Adds to `documents` chunk by chunk, so a failed request loses nothing. */
@@ -571,7 +576,8 @@ export function createNotesPullHandler(
 
   return async (checkpoint: ReplicationCheckpoint | undefined, batchSize: number) => {
     const documents: WithDeleted<NoteDocType>[] = [];
-    const toRetry = [...skipped];
+    // Pages do not return a row again that did not change since an earlier session
+    const toRetry = [...skipped, ...unsent.dates()];
     let reachedEnd = false;
     // RxDB stops pulling when it gets fewer documents than it asked for, so
     // keep reading until skipped rows are made up for or nothing is left.
@@ -588,7 +594,7 @@ export function createNotesPullHandler(
         if (!comparedWithServer) toRetry.push(...(await findSkipped()));
         // The pages above may have delivered some of them already
         const delivered = new Set(documents.map((doc) => doc.date));
-        await fetchDates(toRetry.filter((date) => !delivered.has(date)), documents);
+        await fetchDates([...new Set(toRetry)].filter((date) => !delivered.has(date)), documents);
         comparedWithServer = true;
       } catch (err) {
         // Regular sync must not fail with this step
@@ -607,25 +613,62 @@ export function createNotesPushHandler(
   userId: string,
   unsent: UnsentNotes,
 ) {
-  async function insert(row: Record<string, unknown>) {
+  type Row = Record<string, unknown> & { date: string };
+  /** Times of the versions this device has sent, by date. */
+  const sent = new Map<string, Set<number>>();
+
+  /** Returns false if the server already has a note for that day. */
+  async function insert(row: Row): Promise<boolean> {
     const { error } = await supabase.from("notes").insert(row);
-    if (error) throw error;
+    if (error && error.code !== "23505") throw error;
+    return !error;
   }
 
-  /** The server has another version. Returns it, or null if there is no conflict to resolve. */
-  async function fetchConflict(row: Record<string, unknown>): Promise<WithDeleted<NoteDocType> | null> {
-    const date = row.date as string;
+  /**
+   * Returns false if the server version is no longer the one from `serverTime`.
+   *
+   * Compares updated_at (deterministic plaintext field) rather than
+   * ciphertext/nonce. AES-GCM encryption is non-deterministic: re-encrypting the
+   * same payload produces different ciphertext each time, so comparing on
+   * ciphertext would always mismatch and treat every push as a conflict.
+   */
+  async function update(row: Row, serverTime: string): Promise<boolean> {
+    const { data, error } = await supabase.from("notes")
+      .update(row)
+      .eq("date", row.date)
+      .eq("user_id", userId)
+      .eq("updated_at", serverTime)
+      .select();
+    if (error) throw error;
+    return !!data && data.length > 0;
+  }
+
+  /**
+   * The server has another version. Returns it, or null if there is no conflict
+   * to resolve. `commonTime` is the version RxDB believes the server had.
+   */
+  async function fetchConflict(row: Row, commonTime?: string): Promise<WithDeleted<NoteDocType> | null> {
+    const { date } = row;
     const { data, error } = await supabase.from("notes").select("*").eq("date", date).limit(1);
     // RxDB takes a note without a reported conflict for uploaded, so fail instead
     if (error) throw error;
-    if (!data || data.length === 0) {
-      await insert(row);
+    const server = data?.[0] as unknown as SupabaseNoteRow | undefined;
+    const serverTime = server ? Date.parse(server.updated_at) : NaN;
+
+    // Either the note is gone, or RxDB does not know that an earlier upload from
+    // here arrived, for example because the reply was lost. That is no conflict.
+    if (!server || sent.get(date)?.has(serverTime)) {
+      const isAccepted = server ? await update(row, server.updated_at) : await insert(row);
+      if (!isAccepted) return fetchConflict(row, commonTime);
       unsent.remove(date);
       return null;
     }
+
     try {
-      const doc = await pullMod(data[0] as unknown as SupabaseNoteRow);
-      // RxDB would resolve the conflict by dropping the local text
+      const doc = await pullMod(server);
+      // An older version means that the server never accepted the common one.
+      // RxDB would resolve the conflict by dropping the local text.
+      if (commonTime && serverTime < Date.parse(commonTime)) unsent.add(date);
       if (unsent.has(date)) return null;
       return { ...doc, _deleted: doc.isDeleted };
     } catch (err) {
@@ -638,39 +681,17 @@ export function createNotesPushHandler(
 
   return async (rows: RxReplicationWriteToMasterRow<NoteDocType>[]): Promise<WithDeleted<NoteDocType>[]> => {
     const conflicts: WithDeleted<NoteDocType>[] = [];
-    await Promise.all(rows.map(async (row) => {
-      const supaRow: Record<string, unknown> = { ...(await pushMod(row.newDocumentState)), user_id: userId };
-      delete supaRow._modified;
-
-      if (!row.assumedMasterState) {
-        const { error } = await supabase.from("notes").insert(supaRow);
-        if (error) {
-          if (error.code === "23505") {
-            const c = await fetchConflict(supaRow);
-            if (c) conflicts.push(c);
-          } else { throw error; }
-        } else {
-          unsent.remove(supaRow.date as string);
-        }
+    await Promise.all(rows.map(async ({ newDocumentState, assumedMasterState }) => {
+      const { _modified: _, ...encrypted } = await pushMod(newDocumentState);
+      const row: Row = { ...encrypted, user_id: userId };
+      const commonTime = assumedMasterState?.updatedAt;
+      sent.set(row.date, (sent.get(row.date) ?? new Set()).add(Date.parse(newDocumentState.updatedAt)));
+      const isAccepted = commonTime === undefined ? await insert(row) : await update(row, commonTime);
+      if (isAccepted) {
+        unsent.remove(row.date);
       } else {
-        // Optimistic concurrency: compare on updated_at (deterministic plaintext
-        // field) rather than ciphertext/nonce. AES-GCM encryption is non-deterministic
-        // — re-encrypting the same payload produces different ciphertext each time —
-        // so comparing on ciphertext would always mismatch and treat every push as
-        // a conflict, causing the server's stale version to overwrite local edits.
-        const { data, error } = await supabase.from("notes")
-          .update(supaRow)
-          .eq("date", supaRow.date as string)
-          .eq("user_id", userId)
-          .eq("updated_at", row.assumedMasterState.updatedAt)
-          .select();
-        if (error) throw error;
-        if (!data || data.length === 0) {
-          const c = await fetchConflict(supaRow);
-          if (c) conflicts.push(c);
-        } else {
-          unsent.remove(supaRow.date as string);
-        }
+        const conflict = await fetchConflict(row, commonTime);
+        if (conflict) conflicts.push(conflict);
       }
     }));
     return conflicts;
@@ -818,15 +839,16 @@ export function startReplication(
   const pushMod = createPushModifier(crypto);
   const pullMod = createPullModifier(crypto);
   const unsent = createUnsentNotes(userId);
+  const getLocalNotes = async () => {
+    const docs = await db.notes.find().exec();
+    return new Map(docs.map((doc) => [doc.date, doc.updatedAt]));
+  };
 
   const notesReplication = replicateRxCollection<NoteDocType, ReplicationCheckpoint>({
     replicationIdentifier: `notes-supabase-${userId}`,
     collection: db.notes,
     pull: {
-      handler: createNotesPullHandler(supabase, pullMod, async () => {
-        const docs = await db.notes.find().exec();
-        return new Map(docs.map((doc) => [doc.date, doc.updatedAt]));
-      }, unsent),
+      handler: createNotesPullHandler(supabase, pullMod, getLocalNotes, unsent),
       stream$: new Subject<
         { checkpoint: ReplicationCheckpoint; documents: WithDeleted<NoteDocType>[] } | "RESYNC"
       >().asObservable(),
@@ -834,6 +856,23 @@ export function startReplication(
     push: {
       handler: createNotesPushHandler(supabase, pushMod, pullMod, userId, unsent),
     },
+  });
+
+  // Earlier versions of the app took notes for uploaded that the server refused.
+  // Once everything is sent, a note that is still newer here is such a note.
+  async function findRefused() {
+    await notesReplication.awaitInitialReplication();
+    const local = await getLocalNotes();
+    await notesReplication.awaitInSync();
+    const refused = (await listServerNotes(supabase)).filter(
+      ({ date, updated_at }) => Date.parse(local.get(date) ?? "") > Date.parse(updated_at) && !unsent.has(date),
+    );
+    if (refused.length === 0 || notesReplication.isStopped()) return;
+    for (const { date } of refused) unsent.add(date);
+    notesReplication.reSync();
+  }
+  findRefused().catch((err) => {
+    if (!notesReplication.isStopped()) reportError("replication.findRefused", err);
   });
 
   const notesSub = setupRealtime(supabase, "notes", "date", notesReplication, async (row) => {

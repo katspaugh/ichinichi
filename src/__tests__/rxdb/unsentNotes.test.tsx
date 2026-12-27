@@ -37,10 +37,11 @@ describe("a local note whose server version cannot be decrypted", () => {
     await db.close();
   });
 
-  async function syncOnce(rows: Row[], crypto: ReplicationCrypto) {
+  async function syncOnce(rows: Row[], crypto: ReplicationCrypto, whileOnline?: () => Promise<unknown>) {
     const handle = startReplication(db, fakeSupabase(rows), crypto, userId);
     await handle.notes.awaitInitialReplication();
     await handle.notes.awaitInSync();
+    await whileOnline?.();
     handle.cancel();
     await handle.notes.cancel();
     return (await db.notes.findOne(mine.date).exec())?.content;
@@ -75,6 +76,53 @@ describe("a local note whose server version cannot be decrypted", () => {
     expect(await syncOnce(rows, cryptoWith("known", "other-device"))).toBe("mine, edited");
     expect(createUnsentNotes(userId).has(mine.date)).toBe(true);
     expect(atob(rows[0].ciphertext)).toBe("note 1");
+  });
+
+  it("is found again if an earlier version of the app called it synced", async () => {
+    // With a second note, the pull position is already past the unreadable one
+    const rows = [noteRow(1, "other-device"), noteRow(2)];
+    await db.notes.insert(mine);
+    await syncOnce(rows, cryptoWith("known"));
+    localStorage.clear();
+
+    await syncOnce(rows, cryptoWith("known"), () =>
+      waitFor(() => expect(createUnsentNotes(userId).dates()).toEqual([mine.date])),
+    );
+  });
+
+  it("is kept when edited after the key arrived, even if the mark was lost", async () => {
+    const rows = [noteRow(1, "other-device"), noteRow(2)];
+    await db.notes.insert(mine);
+    await syncOnce(rows, cryptoWith("known"));
+    localStorage.clear();
+    const note = await db.notes.findOne(mine.date).exec();
+    await note?.patch({ content: "mine, edited", updatedAt: "2024-04-04T00:00:00.000Z" });
+
+    expect(await syncOnce(rows, cryptoWith("known", "other-device"))).toBe("mine, edited");
+  });
+
+  it("is no longer marked once the server has that version", async () => {
+    const rows: Row[] = [];
+    await db.notes.insert(mine);
+    await syncOnce(rows, cryptoWith("known"));
+    createUnsentNotes(userId).add(mine.date);
+
+    await syncOnce(rows, cryptoWith("known"));
+    expect(createUnsentNotes(userId).has(mine.date)).toBe(false);
+  });
+
+  it("does not mark ordinary offline edits", async () => {
+    const rows = [noteRow(2)];
+    await syncOnce(rows, cryptoWith("known"));
+    const note = await db.notes.findOne("02-01-2024").exec();
+    await note?.patch({ content: "edited", updatedAt: "2024-04-04T00:00:00.000Z" });
+
+    const marked: number[] = [];
+    const sub = createUnsentNotes(userId).count$.subscribe((count) => marked.push(count));
+    await syncOnce(rows, cryptoWith("known"), () => new Promise((resolve) => setTimeout(resolve, 200)));
+    sub.unsubscribe();
+    expect(marked).toEqual([0]);
+    expect(atob(rows[0].ciphertext)).toBe("edited");
   });
 
   it("does not block the server version once the local note is gone", async () => {
@@ -151,6 +199,30 @@ describe("a local note whose server version cannot be decrypted", () => {
   });
 });
 
+describe("createUnsentNotes", () => {
+  it("reports marks set in another tab", () => {
+    const [here, otherTab] = [createUnsentNotes("tabs"), createUnsentNotes("tabs")];
+    const counts: number[] = [];
+    const sub = here.count$.subscribe((count) => counts.push(count));
+    otherTab.add("01-01-2024");
+    window.dispatchEvent(new StorageEvent("storage"));
+    otherTab.add("02-01-2024");
+    here.add("02-01-2024"); // Already stored, but not reported here yet
+    sub.unsubscribe();
+    expect(counts).toEqual([0, 1, 2]);
+  });
+
+  it("keeps marks for the session when storage is full", () => {
+    const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("quota");
+    });
+    const unsent = createUnsentNotes("full");
+    unsent.add("01-01-2024");
+    expect(unsent.has("01-01-2024")).toBe(true);
+    full.mockRestore();
+  });
+});
+
 describe("createNotesPushHandler", () => {
   const push = (supabase: ReturnType<typeof fakeSupabase>, unsent = createUnsentNotes("push-test")) =>
     createNotesPushHandler(
@@ -170,6 +242,30 @@ describe("createNotesPushHandler", () => {
         select: () => ({ eq: () => ({ limit: async () => ({ data: null, error: new Error("offline") }) }) }),
       })) as unknown as typeof supabase.from;
     await expect(push(supabase)([row])).rejects.toThrow("offline");
+  });
+
+  it("does not take its own earlier upload for a conflict", async () => {
+    const rows = [noteRow(2)];
+    const supabase = fakeSupabase(rows);
+    const from = supabase.from.bind(supabase);
+    let failures = 1;
+    supabase.from = ((table: string) => {
+      const query = from(table) as unknown as { select: () => unknown };
+      const select = query.select;
+      query.select = () => {
+        if (failures-- > 0) throw new Error("offline");
+        return select();
+      };
+      return query;
+    }) as unknown as typeof supabase.from;
+    const handler = push(supabase, createUnsentNotes("own-upload"));
+
+    // The first note arrives, but the batch fails, so RxDB does not know that
+    const other = { newDocumentState: { ...mine, date: "02-01-2024", _deleted: false } };
+    await expect(handler([row, other])).rejects.toThrow("offline");
+    const edited = { ...mine, content: "mine, edited", updatedAt: "2024-03-03T00:01:00.000Z", _deleted: false };
+    expect(await handler([{ newDocumentState: edited }])).toEqual([]);
+    expect(rows.map((r) => atob(r.ciphertext))).toContain("mine, edited");
   });
 
   it("uploads the note again when the server no longer has it", async () => {
