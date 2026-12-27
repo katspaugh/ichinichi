@@ -2189,6 +2189,7 @@ __metadata:
     react-dom: "npm:^19.2.0"
     scheduler: "npm:^0.27.0"
     vite: "npm:^8.0.10"
+    vite-plugin-pwa: "npm:^1.2.0"
   languageName: unknown
   linkType: soft
 

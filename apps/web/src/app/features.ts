@@ -1,6 +1,7 @@
 import { account } from "../features/account";
 import { Messages } from "../features/notices";
 import { Intro } from "../features/intro";
+import { updates } from "../features/updates";
 import type { Feature } from "../ui/feature";
 
 /**
@@ -11,4 +12,5 @@ export const features: ReadonlyArray<Feature> = [
   { name: "intro", Overlay: Intro },
   account,
   { name: "messages", Overlay: Messages },
+  updates,
 ];
