@@ -6,6 +6,7 @@ import {
   find,
   indexOf,
   withNote,
+  type ExtraTags,
   type SearchIndex,
   type SearchNote,
   type SearchResult,
@@ -47,6 +48,8 @@ export interface Panel {
 
 export interface SearchState {
   readonly notes: Notes;
+  /** Tags that were found in notes without a section. */
+  readonly tags: ExtraTags;
   /** Null while the search is closed. */
   readonly panel: Panel | null;
 }
@@ -68,6 +71,7 @@ export type SearchEvent =
   | { readonly _tag: "Looked"; readonly day: Day; readonly note: SearchNote | null }
   /** The day has changed, but its note could not be read. */
   | { readonly _tag: "LookFailed"; readonly day: Day; readonly error: JournalError | Crashed }
+  | { readonly _tag: "Tagged"; readonly tags: ExtraTags }
   /** The page is seen again, and may have missed changes. */
   | { readonly _tag: "Woke" }
   /** The journal had trouble with a record, so a change may be missing. */
@@ -86,7 +90,7 @@ const look = (day: Day): SearchCommand => ({ _tag: "Look", key: `look:${day}`, d
 const read: SearchCommand = { _tag: "Read", key: "read" };
 
 export const machine: Machine<SearchState, SearchEvent, SearchCommand> = {
-  initial: [{ notes: { _tag: "Unread" }, panel: null }],
+  initial: [{ notes: { _tag: "Unread" }, tags: new Map(), panel: null }],
   transition,
 };
 
@@ -155,6 +159,8 @@ function transition(state: SearchState, event: SearchEvent): Next {
           notes: { ...notes, index: withNote(notes.index, event.day, event.note) },
         }),
       ];
+    case "Tagged":
+      return [refreshed({ ...state, tags: event.tags })];
   }
 }
 
@@ -184,7 +190,7 @@ const indexIn = ({ notes }: SearchState): SearchIndex =>
 
 /** A panel with the answer to a new question. */
 function search(state: SearchState, { tag, query }: Pick<Panel, "tag" | "query">): Panel {
-  const results = find(indexIn(state), { tag, query });
+  const results = find(indexIn(state), { tag, query }, state.tags);
   return { tag, query, results, selected: 0, shown: PAGE };
 }
 

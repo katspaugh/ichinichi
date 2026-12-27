@@ -204,6 +204,14 @@ describe("a note that changes while results are shown", () => {
     const gone = panelOf(after(...search, { _tag: "Moved", step: 1 }, looked("02-01-2026", null)));
     expect(gone.results[gone.selected].day).toBe("01-01-2026");
   });
+
+  it("counts when tags are found for it", () => {
+    const events = [open, listed, { _tag: "Opened", tag: "trumpet" }] as const;
+    expect(found(after(...events))).toEqual(["03-01-2026"]);
+    const tags = new Map([[day("02-01-2026"), ["trumpet"]]]);
+    expect(found(after(...events, { _tag: "Tagged", tags }))).toEqual(["03-01-2026", "02-01-2026"]);
+    expect(found(after({ _tag: "Tagged", tags }, ...events))).toEqual(["03-01-2026", "02-01-2026"]);
+  });
 });
 
 describe("notes that may be out of date", () => {
