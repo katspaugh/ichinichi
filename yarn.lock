@@ -2166,6 +2166,7 @@ __metadata:
   resolution: "@ichinichi/web@workspace:apps/web"
   dependencies:
     "@effect/atom-react": "npm:4.2.2"
+    "@huggingface/transformers": "npm:3.8.1"
     "@ichinichi/contracts": "workspace:*"
     "@ichinichi/core": "workspace:*"
     "@ichinichi/crypto": "workspace:*"

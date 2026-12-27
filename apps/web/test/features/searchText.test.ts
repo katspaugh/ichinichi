@@ -117,6 +117,11 @@ describe("a tag", () => {
     expect(days(index, "scales", "trumpet")).toEqual(["20-10-2026"]);
     expect(days(index, "book", "trumpet")).toEqual([]);
   });
+
+  it("also finds days that were tagged without a section", () => {
+    const tags = new Map([[day("18-10-2026"), ["trumpet"]]]);
+    expect(find(index, { query: "", tag: "trumpet" }, tags)).toHaveLength(3);
+  });
 });
 
 describe("changing one note", () => {

@@ -3,6 +3,7 @@ import { Messages } from "../features/notices";
 import { Intro } from "../features/intro";
 import { links } from "../features/settings";
 import { updates } from "../features/updates";
+import { autotags } from "../features/autotags";
 import { habits } from "../features/habits";
 import { search } from "../features/search";
 import { weather } from "../features/weather";
@@ -14,6 +15,7 @@ import type { Feature } from "../ui/feature";
  */
 export const features: ReadonlyArray<Feature> = [
   search,
+  autotags,
   habits,
   { name: "intro", Overlay: Intro },
   { name: "messages", Overlay: Messages },

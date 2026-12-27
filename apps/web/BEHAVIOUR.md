@@ -182,7 +182,6 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
       seconds, then less often, and as soon as the page is seen or online again.
 - [x] **Differs:** a refused location is said in the settings. Today nothing happens.
 - [x] **Differs:** switched off, nothing is asked for, and the location button is disabled.
-- [ ] On-device activity tags. [Task 7]
 - [x] Export as Markdown, one file for each note, with the same names and text as today.
 - [ ] **Differs:** the archive has the images, and notes show them. Today a comment with an
       internal number takes their place. [Built, and tested with the markup that

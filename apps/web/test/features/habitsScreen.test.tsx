@@ -66,8 +66,7 @@ it("starts a section with a chip, which is filled once the habit is done", async
   await waitFor(() => expect(box.textContent).toBe("+read"));
   expect(box.querySelector('[data-section-type="read"]')).toBeTruthy();
   expect(document.activeElement).toBe(box);
-  // The entry is stored a moment after the last change, later on a busy computer.
-  await screen.findByRole("button", { name: "read, done today" }, { timeout: 4000 });
+  await screen.findByRole("button", { name: "read, done today" });
 });
 
 it("shows neither streaks nor chips on another day", async () => {

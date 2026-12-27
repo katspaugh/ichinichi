@@ -1,9 +1,10 @@
 import { sectionTypes, type Note } from "@ichinichi/core";
 import { Journal } from "@ichinichi/journal";
 import { spawn, type Actor } from "@ichinichi/machine";
-import { Context, Effect, Layer, Stream } from "effect";
+import { Context, Effect, Layer, Stream, SubscriptionRef } from "effect";
 import { crashed } from "../../platform/crashed";
 import { wakes } from "../../platform/wake";
+import { AutoTags, tagsOf } from "../autotags";
 import { Navigation } from "../navigation";
 import { textOf, type SearchNote } from "./find";
 import { machine, type SearchCommand, type SearchEvent, type SearchState } from "./machine";
@@ -38,6 +39,7 @@ export class Search extends Context.Service<Search, Actor<SearchState, SearchEve
     Effect.gen(function* () {
       const journal = yield* Journal;
       const navigation = yield* Navigation;
+      const tags = yield* AutoTags;
 
       const run = (command: SearchCommand): Effect.Effect<SearchEvent | void> => {
         switch (command._tag) {
@@ -82,7 +84,14 @@ export class Search extends Context.Service<Search, Actor<SearchState, SearchEve
         Stream.runForEach(() => actor.send({ _tag: "Woke" })),
         Effect.forkScoped({ startImmediately: true }),
       );
+      yield* SubscriptionRef.changes(tags.state).pipe(
+        Stream.map(tagsOf),
+        // The state changes with every word from the model, the tags do not.
+        Stream.changesWith((a, b) => JSON.stringify([...a]) === JSON.stringify([...b])),
+        Stream.runForEach((found) => actor.send({ _tag: "Tagged", tags: found })),
+        Effect.forkScoped({ startImmediately: true }),
+      );
       return Search.of(actor);
     }),
-  );
+  ).pipe(Layer.provide(AutoTags.layer));
 }

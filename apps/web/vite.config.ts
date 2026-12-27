@@ -86,6 +86,18 @@ export default defineConfig({
       },
     },
   },
+  // The only worker has the activity model, which is downloaded once a user wants it.
+  worker: {
+    format: "es",
+    rollupOptions: {
+      output: {
+        entryFileNames: "assets/online-[name]-[hash].js",
+        chunkFileNames: "assets/online-[hash].js",
+      },
+    },
+  },
+  // Only the worker needs it, so the dev server would find it late and reload every page.
+  optimizeDeps: { include: ["@huggingface/transformers"] },
   server: { host: "127.0.0.1", port: 5174, strictPort: true },
   preview: { host: "127.0.0.1", port: 5175, strictPort: true, headers },
 });

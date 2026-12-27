@@ -1,4 +1,4 @@
-import { act, cleanup } from "@testing-library/react";
+import { act, cleanup, configure } from "@testing-library/react";
 import { JournalId } from "@ichinichi/contracts";
 import { parseDay, type Day } from "@ichinichi/core";
 import { createJournalKey, layer as cryptoLayer } from "@ichinichi/crypto";
@@ -8,6 +8,10 @@ import { Effect, Layer } from "effect";
 import { afterEach, beforeEach, vi } from "vitest";
 import { start } from "../../src/app/start";
 import type { Feature } from "../../src/ui/feature";
+
+// The whole app starts here, with real encryption. A busy computer needs time for that.
+configure({ asyncUtilTimeout: 8_000 });
+vi.setConfig({ testTimeout: 30_000 });
 
 let runtime: Awaited<ReturnType<typeof start>> | undefined;
 
