@@ -166,7 +166,10 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
 - [ ] Pinned habits, streaks and habit chips. [Task 7]
 - [ ] Search (Cmd/Ctrl+K), tags and on-device auto tags. [Task 7]
 - [ ] Export as Markdown. [Task 8]
-- [ ] Update prompt, offline installation, share target. [Task 9]
+- [x] The app opens and works offline after the first visit, and can be installed.
+- [x] It says when a new version is there. Later or Update; updating reloads all tabs.
+- [x] **Differs:** a version that arrives after Later is announced again.
+- [ ] Sharing pictures to the installed app. [After images, Task 4b]
 - [ ] Debug mode and the key inspector. [Not planned]
 
 ## Account and sync
