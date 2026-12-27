@@ -80,6 +80,17 @@ it("does nothing while the page is zoomed, which also makes the visible part sma
   expect(inset()).toBe("300px");
 });
 
+it("takes the inset away when somebody zooms in while the keyboard is open", async () => {
+  const viewport = new Viewport();
+  await start(viewport);
+  viewport.change("resize", { height: 500 });
+  expect(inset()).toBe("300px");
+  viewport.scale = 2;
+  viewport.change("resize", { height: 250 });
+  expect(inset()).toBe("0px");
+  expect(window.scrollTo).not.toHaveBeenCalled();
+});
+
 it("stops with the app, and does nothing without a visual viewport", async () => {
   const viewport = new Viewport();
   await start(viewport);

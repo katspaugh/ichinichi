@@ -27,8 +27,7 @@ const layer = Layer.effectDiscard(
       }
     };
     const follow = () => {
-      if (isZoomed()) return;
-      const covered = window.innerHeight - viewport.height - viewport.offsetTop;
+      const covered = isZoomed() ? 0 : window.innerHeight - viewport.height - viewport.offsetTop;
       style.setProperty(INSET, `${Math.max(0, covered)}px`);
       stay();
     };
