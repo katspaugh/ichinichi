@@ -244,6 +244,13 @@ describe("createNotesPushHandler", () => {
     await expect(push(supabase)([row])).rejects.toThrow("offline");
   });
 
+  it("reports a version another device saved in the same millisecond", async () => {
+    const rows = [{ ...noteRow(1), updated_at: mine.updatedAt }];
+    const conflicts = await push(fakeSupabase(rows))([row]);
+    expect(conflicts.map((note) => note.content)).toEqual(["note 1"]);
+    expect(atob(rows[0].ciphertext)).toBe("note 1");
+  });
+
   it("does not take its own earlier upload for a conflict", async () => {
     const rows = [noteRow(2)];
     const supabase = fakeSupabase(rows);

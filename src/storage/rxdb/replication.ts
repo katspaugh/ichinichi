@@ -614,8 +614,11 @@ export function createNotesPushHandler(
   unsent: UnsentNotes,
 ) {
   type Row = Record<string, unknown> & { date: string };
-  /** Times of the versions this device has sent, by date. */
-  const sent = new Map<string, Set<number>>();
+  /**
+   * Nonces of the versions sent from here. Each encryption makes a new one, while
+   * two devices can save a note at the same time.
+   */
+  const sent = new Set<string>();
 
   /** Returns false if the server already has a note for that day. */
   async function insert(row: Row): Promise<boolean> {
@@ -657,7 +660,7 @@ export function createNotesPushHandler(
 
     // Either the note is gone, or RxDB does not know that an earlier upload from
     // here arrived, for example because the reply was lost. That is no conflict.
-    if (!server || sent.get(date)?.has(serverTime)) {
+    if (!server || sent.has(server.nonce)) {
       const isAccepted = server ? await update(row, server.updated_at) : await insert(row);
       if (!isAccepted) return fetchConflict(row, commonTime);
       unsent.remove(date);
@@ -685,7 +688,7 @@ export function createNotesPushHandler(
       const { _modified: _, ...encrypted } = await pushMod(newDocumentState);
       const row: Row = { ...encrypted, user_id: userId };
       const commonTime = assumedMasterState?.updatedAt;
-      sent.set(row.date, (sent.get(row.date) ?? new Set()).add(Date.parse(newDocumentState.updatedAt)));
+      sent.add(encrypted.nonce);
       const isAccepted = commonTime === undefined ? await insert(row) : await update(row, commonTime);
       if (isAccepted) {
         unsent.remove(row.date);
