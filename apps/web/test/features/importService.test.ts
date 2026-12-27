@@ -18,6 +18,7 @@ const answer = <A>(request: IDBRequest<A>) =>
     request.onerror = () => reject(request.error);
   });
 
+const SETTLED = "ichinichi_import_settled_v1";
 const kept = new Map<string, string>();
 beforeEach(async () => {
   vi.stubGlobal("DOMParser", new JSDOM("").window.DOMParser);
@@ -126,6 +127,7 @@ it("goes on where it stopped when the app is closed halfway, and adds nothing tw
     writeLocal: (...args) =>
       Effect.suspend(() => (++writes > 1 ? Effect.never : store.writeLocal(...args))),
   };
+  kept.set(SETTLED, "1");
   await withApp(stuck, async ({ send, until }) => {
     await send({ _tag: "Opened" });
     await until("Choosing");
@@ -133,9 +135,12 @@ it("goes on where it stopped when the app is closed halfway, and adds nothing tw
     await until("Importing", ({ progress }) => progress.done === 1);
   });
   expect(await textsOf(store)).toEqual([allTexts[0], undefined, undefined]);
+  // So the next start offers it again, also to somebody who had said "Not now" before.
+  expect(kept.has(SETTLED)).toBe(false);
 
   const report = await withApp(store, importAll);
   expect(report).toMatchObject({ imported: days.slice(1), alreadyImported: days.slice(0, 1) });
+  expect(kept.has(SETTLED)).toBe(true);
   expect(await textsOf(store)).toEqual(allTexts);
 });
 

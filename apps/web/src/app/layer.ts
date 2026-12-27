@@ -7,6 +7,7 @@ import { Editors } from "../features/editor";
 import { Navigation } from "../features/navigation";
 import { Notices } from "../features/notices";
 import { Preferences } from "../features/preferences";
+import { Dialogs } from "../platform/dialogs";
 import { RemoteImages } from "../platform/remoteImages";
 import { Today } from "../platform/today";
 import type { Feature } from "../ui/feature";
@@ -34,7 +35,7 @@ export function appLayer(features: ReadonlyArray<Feature>) {
   // Runs last, when everyone who listens to the journal has subscribed.
   const absorb = Layer.effectDiscard(Effect.flatMap(Journal, (journal) => journal.absorb));
   return absorb.pipe(
-    Layer.provideMerge(Layer.mergeAll(Calendar.layer, Preferences.layer, ...extra)),
+    Layer.provideMerge(Layer.mergeAll(Calendar.layer, Preferences.layer, Dialogs.layer, ...extra)),
     Layer.provideMerge(Editors.layer),
     Layer.provideMerge(Layer.mergeAll(Navigation.layer, Notices.layer)),
     Layer.provideMerge(Layer.mergeAll(Today.layer, RemoteImages.layer)),

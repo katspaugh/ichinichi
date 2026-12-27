@@ -1,5 +1,6 @@
 import { Monitor, Moon, Sun, X } from "lucide-react";
 import { Fragment, type ComponentType } from "react";
+import { OpenDialog } from "../../platform/dialogs";
 import { useWindowEvent } from "../../platform/hooks";
 import { useActor, useService } from "../../platform/runtime";
 import { ErrorBoundary } from "../../ui/ErrorBoundary";
@@ -72,6 +73,7 @@ export function SettingsPanel({
   });
   return (
     <div className={styles.root} data-open={isPanelOpen}>
+      {isPanelOpen && <OpenDialog />}
       {isPanelOpen && (
         <button className={styles.overlay} type="button" tabIndex={-1} aria-hidden onClick={close} />
       )}

@@ -1,5 +1,6 @@
 import { Redacted } from "effect";
 import type { FormEvent } from "react";
+import { useVisit } from "../../platform/hooks";
 import { useActor, useService } from "../../platform/runtime";
 import { Button } from "../../ui/Button";
 import { dayName } from "../../ui/dates";
@@ -75,6 +76,36 @@ function PasswordForm({
   );
 }
 
+/** Why the app offers this by itself. */
+function Opening({
+  offer,
+  hasCloud,
+}: {
+  readonly offer: NonNullable<Choosing["offer"]>;
+  readonly hasCloud: boolean;
+}) {
+  const isStuck = offer === "Account" && !hasCloud;
+  return (
+    <>
+      <p className={styles.text}>
+        This is the new Ichinichi.{" "}
+        {offer === "Notes"
+          ? "The notes that the old app kept in this browser have not been copied yet."
+          : "An account of the old app was used in this browser."}{" "}
+        {offer === "Account" &&
+          (hasCloud
+            ? "To bring its notes over, sign in to it here."
+            : "This version cannot reach the server of the old app, so it cannot copy notes that are only there.")}
+      </p>
+      {!isStuck && (
+        <p className={styles.text}>
+          You can also do this later: “Copy notes from the old app” stays in the settings.
+        </p>
+      )}
+    </>
+  );
+}
+
 function Choices({
   state,
   hasCloud,
@@ -84,20 +115,23 @@ function Choices({
   readonly hasCloud: boolean;
   readonly send: Send;
 }) {
-  const { device, cloud, account, busy, problem } = state;
+  const { device, cloud, account, busy, problem, offer } = state;
   const choices = choicesOf(state);
   const isEmpty = choices.length === 0;
   const amounts = found(choices.flatMap(({ copies }) => copies));
+  /** Nothing was looked for but the account, and the opening says so. */
+  const isExpected = offer === "Account" && !cloud;
   const places = [device && "on this device", cloud && "in your old account"].filter(Boolean);
   return (
     <>
+      {offer && (offer === "Notes" || isExpected) && <Opening offer={offer} hasCloud={hasCloud} />}
       {!device && problem !== "Crashed" && (
         <p className={styles.text}>
-          This browser does not show what the old app stored on this device. The old app still has
-          it.
+          This browser does not show what the old app stored on this device. It is still
+          there.
         </p>
       )}
-      {isEmpty && (device || cloud) && (
+      {isEmpty && !isExpected && (device || cloud) && (
         <p className={styles.text}>
           There are no notes of the old app here. They can only be found in the browser and at the
           web address where they were written. This is {location.host}.
@@ -155,7 +189,11 @@ function Choices({
       {hasCloud && !cloud && (
         <PasswordForm
           title="Did you sign in to the old app?"
-          text="Sign in to copy what is in your old account too. It may differ from this device."
+          text={
+            isEmpty
+              ? "Use the email and the password of the old app. Nothing in your old account is changed."
+              : "Sign in to copy what is in your old account too. It may differ from this device."
+          }
           action="Sign in"
           hasEmail
           isBusy={busy === "SigningIn"}
@@ -163,7 +201,9 @@ function Choices({
         />
       )}
       <div className={styles.actions}>
-        <Button onClick={() => send({ _tag: "Closed" })}>Not now</Button>
+        <Button onClick={() => send({ _tag: "Declined" })}>
+          {offer === "Account" && !hasCloud ? "OK" : "Not now"}
+        </Button>
         {!isEmpty && (
           <Button
             variant="primary"
@@ -232,12 +272,21 @@ function Result({
   );
 }
 
+type Hidden = Extract<
+  ImportState,
+  { readonly _tag: "Unasked" | "Searching" | "Reading" | "Closed" }
+>;
+type Visible = Exclude<ImportState, Hidden>;
+
+const isVisible = (state: ImportState): state is Visible =>
+  !["Unasked", "Searching", "Reading", "Closed"].includes(state._tag);
+
 function Content({
   state,
   hasCloud,
   send,
 }: {
-  readonly state: Exclude<ImportState, { readonly _tag: "Closed" }>;
+  readonly state: Visible;
   readonly hasCloud: boolean;
   readonly send: Send;
 }) {
@@ -278,10 +327,19 @@ function Content({
 export function ImportDialog() {
   const { actor, hasCloud } = useService(Importer);
   const [state, send] = useActor(actor);
-  if (state._tag === "Closed") return null;
+  useVisit(
+    () => send({ _tag: "Drawn" }),
+    () => undefined,
+  );
+  if (!isVisible(state)) return null;
   const title = "Copy your old notes";
   return (
-    <Dialog label={title} onClose={() => send({ _tag: "Closed" })} fillsPhone>
+    <Dialog
+      label={title}
+      onClose={() => send({ _tag: "Closed" })}
+      fillsPhone
+      canWait={state._tag === "Choosing" && state.offer !== null}
+    >
       <h2 className={styles.title}>{title}</h2>
       <Content state={state} hasCloud={hasCloud} send={send} />
     </Dialog>
