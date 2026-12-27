@@ -32,3 +32,11 @@ export function useActor<State, Event>(
   const send = useCallback((event: Event) => Effect.runSync(actor.send(event)), [actor]);
   return [useAtomValue(atomOf(actor.state)), send];
 }
+
+/** A part of a machine's state. Draws only when that part changes. `select` must be stable. */
+export function useActorPart<State, Event, Part>(
+  actor: Actor<State, Event>,
+  select: (state: State) => Part,
+): Part {
+  return useAtomValue(atomOf(actor.state), select);
+}
