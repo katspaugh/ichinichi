@@ -208,11 +208,13 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const count = Effect.gen(function* () {
-    if (!infoOf(yield* registry.read, active.id).account) return 0;
+  const count = Effect.fnUntraced(function* (account: Account) {
+    const hidesNotes = infoOf(yield* registry.read, active.id).account?.id === account.id;
+    // Other notes stay on screen, so there is nothing to warn of.
+    if (!hidesNotes) return { _tag: "Counted", unsynced: 0, hidesNotes } as const;
     yield* settle;
     yield* Effect.timeoutOption(sync.now, LAST_SYNC);
-    return yield* countUnsynced(active);
+    return { _tag: "Counted", unsynced: yield* countUnsynced(active), hidesNotes } as const;
   });
 
   const run = (
@@ -241,6 +243,15 @@ const make = Effect.gen(function* () {
             entry && entry.journalId !== active.id ? ({ _tag: "FoundElsewhere" } as const) : undefined,
           ),
           // Only a look. The next one may work.
+          Effect.catch(() => Effect.void),
+        );
+      case "FindAgain":
+        return connectAs(command.account).pipe(
+          Effect.flatMap(({ directory }) => findJournal(directory, command.account, null)),
+          Effect.map((found) =>
+            found._tag === "Ready" ? ({ _tag: "Found", found } as const) : undefined,
+          ),
+          // Nobody has asked for it, so nothing may be said about it either.
           Effect.catch(() => Effect.void),
         );
       case "Draft":
@@ -293,7 +304,7 @@ const make = Effect.gen(function* () {
           Effect.map((secret) => ({ _tag: "PasswordChanged", secret }) as const),
         );
       case "Count":
-        return Effect.map(count, (unsynced) => ({ _tag: "Counted", unsynced }) as const);
+        return count(command.account);
       case "SignOut":
         return Effect.as(signOut(command.account), { _tag: "SignedOut" } as const);
     }

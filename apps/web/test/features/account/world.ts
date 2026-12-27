@@ -4,7 +4,7 @@ import { Journal, layer as journalLayer } from "@ichinichi/journal";
 import type { JournalDirectory, JournalEntry } from "@ichinichi/remote-supabase";
 import { unsharedLock } from "@ichinichi/sync";
 import { makeMemoryServer } from "@ichinichi/testing";
-import { Context, Deferred, Effect, Equal, Layer, Redacted, Stream, SubscriptionRef } from "effect";
+import { Context, Deferred, Effect, Equal, Layer, Redacted, Stream, SubscriptionRef, type Scope } from "effect";
 import { Accounts, layer as accountsLayer } from "../../../src/features/account/accounts";
 import type { Auth } from "../../../src/features/account/auth";
 import {
@@ -179,7 +179,7 @@ type SceneOf<Tag> = Extract<Scene, { _tag: Tag }>;
 export const life = <A, E>(
   profile: Profile,
   cloud: Cloud,
-  body: (app: App) => Effect.Effect<A, E>,
+  body: (app: App) => Effect.Effect<A, E, Scope.Scope>,
   link: EmailLink | null = null,
 ): Effect.Effect<A, unknown> =>
   profile.device.run(
@@ -210,6 +210,8 @@ export const life = <A, E>(
       );
       const actor = Context.get(context, Accounts);
       const notes = Context.get(context, Journal);
+      // As the app does at every start, for what arrived just before it was closed.
+      yield* notes.absorb;
       const until = (isDone: (state: AccountState) => boolean) =>
         SubscriptionRef.changes(actor.state).pipe(
           Stream.filter(isDone),
@@ -227,6 +229,12 @@ export const life = <A, E>(
         state: SubscriptionRef.get(actor.state),
         send: (event: AccountEvent) => actor.send(event),
         until,
+        /** Hears of every state from now on. */
+        watch: (hear: (state: AccountState) => void) =>
+          SubscriptionRef.changes(actor.state).pipe(
+            Stream.runForEach((state) => Effect.sync(() => hear(state))),
+            Effect.forkScoped({ startImmediately: true }),
+          ),
         /** Waits for a scene, which must not be about an error unless `error` names it. */
         scene: <Tag extends Scene["_tag"]>(tag: Tag, error?: string) =>
           Effect.map(
@@ -259,6 +267,7 @@ export interface App {
   readonly state: Effect.Effect<AccountState>;
   readonly send: (event: AccountEvent) => Effect.Effect<void>;
   readonly until: (isDone: (state: AccountState) => boolean) => Effect.Effect<AccountState, unknown>;
+  readonly watch: (hear: (state: AccountState) => void) => Effect.Effect<unknown, never, Scope.Scope>;
   readonly scene: <Tag extends Scene["_tag"]>(
     tag: Tag,
     error?: string,

@@ -243,6 +243,15 @@ describe("joining the notes on this device with those of an account", () => {
 
         yield* device.run(keepWords([p("last words")]));
         yield* device.run(join({ local, cloud }));
+
+        // A browser without locks cannot tell whether that page is still open, so they stay.
+        const { navigator } = globalThis;
+        vi.stubGlobal("navigator", {});
+        expect((yield* start).texts["07-03-2024"]).toBeUndefined();
+        expect(localStorage.length).toBe(1);
+        expect(yield* device.run(Effect.flatMap(openJournal(local), textsOf))).toEqual(localTexts);
+        vi.stubGlobal("navigator", navigator);
+
         const { left, texts } = yield* start;
         expect(left).toBe(0);
         expect(texts["07-03-2024"]).toBe(p("last words"));

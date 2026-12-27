@@ -25,7 +25,12 @@ export interface Ready {
 export type Found =
   | { readonly _tag: "Ready"; readonly ready: Ready }
   /** There is a journal, but neither this device nor the password opens it. */
-  | { readonly _tag: "Locked"; readonly entry: JournalEntry }
+  | {
+      readonly _tag: "Locked";
+      readonly entry: JournalEntry;
+      /** A newer app wrote the slot of the password. Only the recovery key is left here. */
+      readonly isTooNew: boolean;
+    }
   /** The key is there, but no proof that the recovery key was ever saved. */
   | { readonly _tag: "Unconfirmed"; readonly entry: JournalEntry; readonly key: JournalKey }
   | { readonly _tag: "Missing" };
@@ -90,6 +95,7 @@ export type Scene =
       readonly account: Account;
       readonly secret: Secret;
       readonly entry: JournalEntry;
+      readonly isTooNew: boolean;
       /** The user has lost both keys and is asked whether to start anew. */
       readonly isGivingUp: boolean;
       readonly isBusy: boolean;
@@ -136,6 +142,8 @@ export type Scene =
       readonly back: Scene;
       /** Notes that the server does not have. Null while they are counted. */
       readonly unsynced: number | null;
+      /** False if the notes on screen are not the account's. Then they stay there. */
+      readonly hidesNotes: boolean;
       readonly isBusy: boolean;
       readonly error: AccountError | null;
     }
@@ -153,7 +161,7 @@ export interface AccountState {
    * Notes and images of this account's other journals on this device that could not be
    * read. Null if that is unknown, because the storage failed.
    */
-  readonly left: number | null;
+  readonly left: number | null | "Looking";
 }
 
 export type AccountEvent =
@@ -210,7 +218,7 @@ export type AccountEvent =
   | { readonly _tag: "Prepared"; readonly relation: Relation }
   | { readonly _tag: "Moved" }
   | { readonly _tag: "PasswordChanged"; readonly secret: Secret }
-  | { readonly _tag: "Counted"; readonly unsynced: number }
+  | { readonly _tag: "Counted"; readonly unsynced: number; readonly hidesNotes: boolean }
   | { readonly _tag: "SignedOut" }
   | { readonly _tag: "Failed"; readonly error: AccountError }
   | { readonly _tag: "SyncChanged"; readonly sync: SyncState }
@@ -229,6 +237,8 @@ export type AccountCommand = Command &
     | { readonly _tag: "Find"; readonly account: Account; readonly secret: Secret | null }
     /** Checks in the background whether the journal on screen is still the right one. */
     | { readonly _tag: "Look"; readonly account: Account }
+    /** Checks in the background whether another tab has set up sync. */
+    | { readonly _tag: "FindAgain"; readonly account: Account }
     | {
         readonly _tag: "Draft";
         readonly account: Account;
@@ -269,7 +279,7 @@ export type AccountCommand = Command &
         /** Null: the link in the email takes its place. */
         readonly current: Password | null;
       }
-    | { readonly _tag: "Count" }
+    | { readonly _tag: "Count"; readonly account: Account }
     | { readonly _tag: "SignOut"; readonly account: Account }
   );
 
@@ -283,7 +293,7 @@ const signedOut = (
 
 export const machine: Machine<AccountState, AccountEvent, AccountCommand> = {
   initial: [
-    { scene: { _tag: "Starting" }, isOpen: false, sync: null, left: 0 },
+    { scene: { _tag: "Starting" }, isOpen: false, sync: null, left: "Looking" },
     [{ _tag: "Start" }],
   ],
   transition: (state, event) => {
@@ -322,6 +332,8 @@ function staysOpen(state: AccountState, scene: Scene, event: AccountEvent): bool
 function open(state: AccountState): Next {
   const { scene } = state;
   if (scene._tag === "Starting") return [state];
+  // The browser has asked about unsaved text, and the user stayed.
+  if (scene._tag === "Leaving") return [state, [{ _tag: "Reload" }]];
   if (scene._tag === "Linked" && state.sync?._tag === "SignedOut") {
     return [{ ...state, isOpen: true, scene: passwordNeeded(scene.account) }];
   }
@@ -335,7 +347,7 @@ function open(state: AccountState): Next {
 /** Syncs at once. Says more only if something keeps it from working. */
 function clickSync(state: AccountState): Next {
   if (state.scene._tag !== "Linked" || state.sync?._tag === "SignedOut") return open(state);
-  const [next] = isInOrder(state.sync) ? [state] : open(state);
+  const [next] = isInOrder(state) ? [state] : open(state);
   return [next, [{ _tag: "SyncNow", key: "sync-now" }]];
 }
 
@@ -405,17 +417,23 @@ const isBusy = (scene: Scene) =>
 
 function play(scene: Scene, event: SceneEvent): Step<Scene, AccountCommand> {
   if (event._tag === "SignOutAsked") {
-    if (!("account" in scene) || scene._tag === "SignOut" || isBusy(scene)) return [scene];
+    if (!("account" in scene) || isBusy(scene)) return [scene];
+    if (scene._tag === "SignOut") {
+      // Asked again, because the notes could not be counted.
+      if (scene.unsynced !== null || !scene.error) return [scene];
+      return [{ ...scene, error: null }, [{ _tag: "Count", key: "count", account: scene.account }]];
+    }
     return [
       {
         _tag: "SignOut",
         account: scene.account,
         back: scene._tag === "Linked" ? { ...scene, task: null } : scene,
         unsynced: null,
+        hidesNotes: true,
         isBusy: false,
         error: null,
       },
-      [{ _tag: "Count", key: "count" }],
+      [{ _tag: "Count", key: "count", account: scene.account }],
     ];
   }
   switch (scene._tag) {
@@ -473,9 +491,15 @@ function play(scene: Scene, event: SceneEvent): Step<Scene, AccountCommand> {
           return [event];
         case "Failed":
           return [{ ...scene, isBusy: false, error: event.error }];
-        // Another tab may have finished it.
+        // Another tab may have finished it. Meanwhile somebody may be typing here.
         case "LookAgain":
-          return scene.isBusy ? [scene] : find(scene.account, null);
+          return scene.isBusy
+            ? [scene]
+            : [scene, [{ _tag: "FindAgain", key: "find-again", account: scene.account }]];
+        case "Found":
+          return scene.isBusy || event.found._tag !== "Ready"
+            ? [scene]
+            : prepare(scene.account, event.found.ready);
         default:
           return [scene];
       }
@@ -583,7 +607,7 @@ function play(scene: Scene, event: SceneEvent): Step<Scene, AccountCommand> {
     case "SignOut":
       switch (event._tag) {
         case "Counted":
-          return [{ ...scene, unsynced: event.unsynced }];
+          return [{ ...scene, unsynced: event.unsynced, hidesNotes: event.hidesNotes }];
         case "SignOutConfirmed":
           // Only once the user has seen what is not synced.
           if (scene.isBusy || scene.unsynced === null) return [scene];
@@ -599,9 +623,8 @@ function play(scene: Scene, event: SceneEvent): Step<Scene, AccountCommand> {
           return [scene];
       }
 
-    // The browser may have asked about unsaved text, and the user stayed.
     case "Leaving":
-      return event._tag === "Retry" ? [scene, [{ _tag: "Reload" }]] : [scene];
+      return [scene];
 
     case "Linked":
       return linked(scene, event);
@@ -657,6 +680,7 @@ function met(account: Account, secret: Secret | null, found: Found): Step<Scene,
           account,
           secret,
           entry: found.entry,
+          isTooNew: found.isTooNew,
           isGivingUp: false,
           isBusy: false,
           error: null,
@@ -702,7 +726,8 @@ function unlock(
     case "Found":
       return met(account, secret, event.found);
     case "GivingUp":
-      return scene.isBusy ? [scene] : [{ ...scene, isGivingUp: event.isGivingUp, error: null }];
+      // An update opens the notes, so nobody has to give them up.
+      return scene.isBusy || scene.isTooNew ? [scene] : [{ ...scene, isGivingUp: event.isGivingUp, error: null }];
     case "NewJournalChosen":
       return scene.isGivingUp && !scene.isBusy ? draft(account, secret, null) : [scene];
     case "Failed":

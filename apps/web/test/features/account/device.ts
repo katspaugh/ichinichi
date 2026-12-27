@@ -93,6 +93,7 @@ export const makeDevice = Effect.gen(function* () {
     /** How many writes there have been since the device was made. */
     writes: () => writes,
     stopAfter: (count: number) => void (writesLeft = count),
+    hasStopped: () => writesLeft <= 0,
     /** Runs something as one life of the app: it ends when the effect does. */
     run: <A, E>(
       effect: Effect.Effect<A, E, DeviceRegistry | DeviceJournals | Scope.Scope>,

@@ -223,6 +223,8 @@ describe("signing in on another device", () => {
             yield* app.scene("Asking");
             yield* app.send({ _tag: "SignOutAsked" });
             yield* app.until(({ scene }) => scene._tag === "SignOut" && scene.unsynced === 0);
+            // They belong to nobody, so they stay on screen.
+            expect((yield* app.state).scene).toMatchObject({ hidesNotes: false });
             yield* app.send({ _tag: "SignOutConfirmed" });
             yield* app.reloaded;
           }),
@@ -696,6 +698,63 @@ describe("a forgotten password", () => {
     ));
 });
 
+describe("signing out", () => {
+  it("can be tried again when the last words could not be stored at first", () =>
+    live(
+      Effect.gen(function* () {
+        const [cloud, profile] = [yield* makeCloud, yield* makeProfile];
+        yield* enroll(profile, cloud);
+        yield* life(profile, cloud, (app) =>
+          Effect.gen(function* () {
+            yield* linkedAndSynced(app);
+            profile.canStore = false;
+            yield* app.send({ _tag: "SignOutAsked" });
+            yield* app.scene("SignOut", "NotStored");
+            profile.canStore = true;
+            yield* app.send({ _tag: "SignOutAsked" });
+            yield* app.until(({ scene }) => scene._tag === "SignOut" && scene.unsynced === 0);
+            expect((yield* app.state).scene).toMatchObject({ hidesNotes: true });
+            yield* app.send({ _tag: "SignOutConfirmed" });
+            yield* app.reloaded;
+          }),
+        );
+      }),
+    ));
+});
+
+describe("waking up while the password is asked for", () => {
+  it("changes nothing on screen, unless another tab has finished", () =>
+    live(
+      Effect.gen(function* () {
+        const [cloud, profile] = [yield* makeCloud, yield* makeProfile];
+        yield* life(profile, cloud, (app) => Effect.andThen(signUp(app), app.scene("ShowKey")));
+        yield* life(profile, cloud, (app) =>
+          Effect.gen(function* () {
+            const { account } = yield* app.scene("PasswordNeeded");
+            const seen: string[] = [];
+            yield* app.watch(({ scene }) => void seen.push(scene._tag));
+            for (const isOnline of [true, false, true]) {
+              cloud.setOnline(isOnline);
+              yield* app.wake;
+              yield* Effect.sleep("50 millis");
+            }
+            expect(new Set(seen)).toEqual(new Set(["PasswordNeeded"]));
+            // The other tab.
+            yield* life(profile, cloud, (tab) =>
+              Effect.gen(function* () {
+                yield* tab.scene("PasswordNeeded");
+                yield* submit(tab);
+                yield* confirmKey(tab);
+              }),
+            );
+            yield* app.wake;
+            expect((yield* app.scene("Linked")).account).toEqual(account);
+          }),
+        );
+      }),
+    ));
+});
+
 describe("what a newer app has stored", () => {
   it("is never called a wrong password, and never written over", () =>
     live(
@@ -705,7 +764,12 @@ describe("what a newer app has stored", () => {
         const user = cloud.users.get(EMAIL)!;
         user.entries = user.entries.map((entry) => ({ ...entry, passwordSlot: { v: 2, x: "new" } }));
         yield* life(yield* makeProfile, cloud, (app) =>
-          Effect.andThen(signIn(app), app.scene("Finding", "NewerSlotFormat")),
+          Effect.gen(function* () {
+            yield* signIn(app);
+            expect(yield* app.scene("Locked")).toMatchObject({ isTooNew: true });
+            yield* app.send({ _tag: "OldPasswordTyped", password: secretText(FIRST) });
+            yield* app.scene("Locked", "NewerSlotFormat");
+          }),
         );
         yield* life(profile, cloud, (app) =>
           Effect.gen(function* () {
@@ -721,9 +785,32 @@ describe("what a newer app has stored", () => {
           }),
         );
         expect(user.entries[0].passwordSlot).toEqual({ v: 2, x: "new" });
-        yield* life(yield* makeProfile, cloud, (app) =>
-          Effect.andThen(signIn(app), app.scene("Finding", "NewerSlotFormat")),
+      }),
+    ));
+
+  it("does not keep the recovery key from opening the notes", () =>
+    live(
+      Effect.gen(function* () {
+        const [cloud, second] = [yield* makeCloud, yield* makeProfile];
+        const recoveryKey = yield* enroll(yield* makeProfile, cloud);
+        const user = cloud.users.get(EMAIL)!;
+        const newer = { v: 2, x: "new" };
+        user.entries = user.entries.map((entry) => ({ ...entry, passwordSlot: newer }));
+        yield* life(second, cloud, (app) =>
+          Effect.gen(function* () {
+            yield* signIn(app);
+            yield* app.scene("Locked");
+            yield* app.send({ _tag: "KeyTyped", typed: recoveryKey });
+            yield* app.reloaded;
+          }),
         );
+        yield* life(second, cloud, (app) =>
+          Effect.gen(function* () {
+            yield* linkedAndSynced(app);
+            expect(yield* app.texts).toEqual({ "01-03-2024": p("from the first device") });
+          }),
+        );
+        expect(user.entries.map(({ passwordSlot }) => passwordSlot)).toEqual([newer]);
       }),
     ));
 });

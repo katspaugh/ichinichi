@@ -4,7 +4,6 @@ import {
   createJournalKey,
   createReceipt,
   createRecoveryKey,
-  NewerSlotFormat,
   parseRecoveryKey,
   permitFromReceipt,
   unwrapWithRecoveryKey,
@@ -85,20 +84,21 @@ export const findJournal = Effect.fn("findJournal")(function* (
   secret: CryptoKey | null,
 ): Effect.fn.Return<
   Found,
-  RemoteError | StoreError | NewerSlotFormat,
+  RemoteError | StoreError,
   ActiveJournal | DeviceJournals | DeviceRegistry
 > {
   const entry = yield* currentEntry(directory);
   if (!entry) return { _tag: "Missing" };
   const here = yield* keyOnDevice(account, entry.journalId);
+  let isTooNew = false;
   const opened = secret
     ? yield* openPasswordSlots(entry.passwordSlot, secret).pipe(
-        // This device can go on without that slot.
-        Effect.catch((error) => (here ? Effect.succeed(null) : Effect.fail(error))),
+        // This device may have the key, and the recovery key has a slot of its own.
+        Effect.catch(() => Effect.sync(() => ((isTooNew = true), null))),
       )
     : null;
   const key = opened?.key ?? here;
-  if (!key) return { _tag: "Locked", entry };
+  if (!key) return { _tag: "Locked", entry, isTooNew };
   // A change of the password was interrupted, or done without the key.
   if (secret && !opened?.isAlone) yield* setPasswordSlot(directory, entry, key, secret);
   return yield* withKey(entry, key);
@@ -182,7 +182,8 @@ export const storeDraft = Effect.fn("storeDraft")(function* (
 /**
  * Three steps, each of which can be the last. The server first keeps the key wrapped
  * by both passwords, then gets the new login secret, then drops the old slot. So
- * whichever password signs in, it also opens the journal.
+ * whichever password signs in, it also opens the journal. Without the last step an
+ * old password that somebody else knows would go on opening the key.
  */
 export const changePassword = Effect.fn("changePassword")(function* (
   { auth, directory }: Connection,

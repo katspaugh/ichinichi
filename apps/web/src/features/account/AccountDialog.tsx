@@ -211,7 +211,7 @@ function NewPassword({ scene, send }: Props<"NewPassword">) {
 }
 
 function Locked({ scene, send }: Props<"Locked">) {
-  const { account, isGivingUp, isBusy, error } = scene;
+  const { account, isTooNew, isGivingUp, isBusy, error } = scene;
   if (isGivingUp) {
     return (
       <>
@@ -232,8 +232,9 @@ function Locked({ scene, send }: Props<"Locked">) {
   return (
     <>
       <Heading title="Unlock your notes">
-        Your new password does not open the notes of {account.email} yet. Your recovery key does. If
-        you have a device that still shows them, you can also change the password there.
+        {isTooNew
+          ? `A newer version of the app has locked the notes of ${account.email}, so your password does not open them in this one. Reload the page to update it, or use your recovery key.`
+          : `Your new password does not open the notes of ${account.email} yet. Your recovery key does. If you have a device that still shows them, you can also change the password there.`}
       </Heading>
       <Form
         action="Unlock"
@@ -243,30 +244,34 @@ function Locked({ scene, send }: Props<"Locked">) {
       >
         <KeyField isBusy={isBusy} />
       </Form>
-      <details className={styles.note}>
-        <summary>I remember my earlier password</summary>
-        <Form
-          action="Unlock with it"
-          isBusy={isBusy}
-          error={null}
-          onSubmit={(read) =>
-            send({ _tag: "OldPasswordTyped", password: Redacted.make(read("earlier")) })
-          }
-        >
-          <Field
-            label="Earlier password"
-            name="earlier"
-            type="password"
-            autoComplete="off"
-            readOnly={isBusy}
-          />
-        </Form>
-      </details>
-      <Note>
-        <Link disabled={isBusy} onClick={() => send({ _tag: "GivingUp", isGivingUp: true })}>
-          I have neither
-        </Link>
-      </Note>
+      {!isTooNew && (
+        <>
+          <details className={styles.note}>
+            <summary>I remember my earlier password</summary>
+            <Form
+              action="Unlock with it"
+              isBusy={isBusy}
+              error={null}
+              onSubmit={(read) =>
+                send({ _tag: "OldPasswordTyped", password: Redacted.make(read("earlier")) })
+              }
+            >
+              <Field
+                label="Earlier password"
+                name="earlier"
+                type="password"
+                autoComplete="off"
+                readOnly={isBusy}
+              />
+            </Form>
+          </details>
+          <Note>
+            <Link disabled={isBusy} onClick={() => send({ _tag: "GivingUp", isGivingUp: true })}>
+              I have neither
+            </Link>
+          </Note>
+        </>
+      )}
     </>
   );
 }
@@ -386,31 +391,39 @@ function Working({ title, error, send }: {
 }
 
 function SignOut({ scene, send }: Props<"SignOut">) {
-  const { account, unsynced, isBusy, error } = scene;
+  const { account, unsynced, hidesNotes, isBusy, error } = scene;
+  if (unsynced === null) {
+    return (
+      <>
+        <Heading title="Sign out?">
+          {error ? undefined : "Your last changes are being synced first."}
+        </Heading>
+        <Problem error={error} />
+        {error && <Action onClick={() => send({ _tag: "SignOutAsked" })}>Try again</Action>}
+      </>
+    );
+  }
   return (
     <>
       <Heading title="Sign out?">
-        {unsynced === null
-          ? "Your last changes are being synced first."
-          : `The notes of ${account.email} are no longer shown here, and come back when you sign in on this device again.`}
+        {hidesNotes
+          ? `The notes of ${account.email} are no longer shown here, and come back when you sign in on this device again.`
+          : "The notes on this device stay as they are."}
       </Heading>
-      {unsynced !== null && unsynced > 0 && (
+      {unsynced > 0 && (
         <p className={styles.warning}>
           {plural(unsynced, "note is", "notes are")} not synced yet, and only on this device. Do not
           clear the data of this browser before you have signed in again.
         </p>
       )}
-      {unsynced !== null && (
+      {hidesNotes && (
         <Note>
           The notes stay in this browser, where somebody else who uses it could still get at them.
         </Note>
       )}
       <Problem error={error} />
-      <Action
-        isBusy={isBusy || (unsynced === null && !error)}
-        onClick={() => send(unsynced === null ? { _tag: "SignOutAsked" } : { _tag: "SignOutConfirmed" })}
-      >
-        {unsynced === null ? "Try again" : "Sign out"}
+      <Action isBusy={isBusy} onClick={() => send({ _tag: "SignOutConfirmed" })}>
+        Sign out
       </Action>
     </>
   );
@@ -448,13 +461,6 @@ function Linked({ scene, state, send }: Props<"Linked"> & { readonly state: Acco
       return (
         <>
           <Heading title={indicator?.label ?? "Sync"}>{indicator?.detail}</Heading>
-          {state.left !== 0 && (
-            <p className={styles.warning}>
-              {state.left === null
-                ? "Older notes on this device could not be looked at. Reload the page to try again."
-                : `${plural(state.left, "older note or image", "older notes or images")} on this device could not be read. Nothing was deleted.`}
-            </p>
-          )}
           <Problem error={task.error} />
           <Action
             isBusy={state.sync?._tag === "Syncing"}

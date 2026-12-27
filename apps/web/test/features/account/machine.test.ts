@@ -43,14 +43,14 @@ const scenes: ReadonlyArray<Scene> = [
   { _tag: "NewPassword", account, isBusy: false, error: null },
   { _tag: "Finding", account, secret, error: null },
   { _tag: "Finding", account, secret: null, error },
-  { _tag: "Locked", account, secret, entry, isGivingUp: false, isBusy: false, error: null },
+  { _tag: "Locked", account, secret, entry, isTooNew: false, isGivingUp: false, isBusy: false, error: null },
   { _tag: "ShowKey", account, draft },
   { _tag: "TypeKey", account, draft, error: null },
   { _tag: "Storing", account, draft, entry, error: null },
   { _tag: "Preparing", account, ready, error: null },
   { _tag: "Asking", account, ready, relation: { _tag: "Local", notes: 1, deleted: 0 } },
   { _tag: "Moving", account, ready, join: true, error: null },
-  { _tag: "SignOut", account, back: { _tag: "ShowKey", account, draft }, unsynced: null, isBusy: false, error: null },
+  { _tag: "SignOut", account, back: { _tag: "ShowKey", account, draft }, unsynced: null, hidesNotes: true, isBusy: false, error: null },
   { _tag: "Leaving" },
   { _tag: "Linked", account, task: null },
 ];
@@ -86,7 +86,7 @@ const events: ReadonlyArray<AccountEvent> = [
   { _tag: "Prepared", relation: { _tag: "Same" } },
   { _tag: "Moved" },
   { _tag: "PasswordChanged", secret },
-  { _tag: "Counted", unsynced: 0 },
+  { _tag: "Counted", unsynced: 0, hidesNotes: true },
   { _tag: "SignedOut" },
   { _tag: "Failed", error },
   { _tag: "LeftBehind", count: 0 },
@@ -134,7 +134,7 @@ describe("the account, whatever happens when", () => {
     const asked = play(linked, { _tag: "SignOutAsked" });
     expect(asked.commands).toEqual(["Count"]);
     expect(play(asked.state, { _tag: "SignOutConfirmed" }).commands).toEqual([]);
-    const counted = play(asked.state, { _tag: "Counted", unsynced: 3 }, { _tag: "SignOutConfirmed" });
+    const counted = play(asked.state, { _tag: "Counted", unsynced: 3, hidesNotes: true }, { _tag: "SignOutConfirmed" });
     expect(counted.commands).toEqual(["SignOut"]);
     expect(play(asked.state, { _tag: "Closed" }).scene).toEqual(linked.scene);
   });
@@ -146,8 +146,48 @@ describe("the account, whatever happens when", () => {
       if (state.scene._tag === "SignOut" && scene._tag !== "SignOut") expect(state.isOpen).toBe(true);
     }
     const linked = at({ _tag: "Linked", account, task: null }, { isOpen: false });
-    const { state } = play(linked, { _tag: "SignOutAsked" }, { _tag: "Counted", unsynced: 1 });
+    const { state } = play(linked, { _tag: "SignOutAsked" }, { _tag: "Counted", unsynced: 1, hidesNotes: true });
     expect(state).toMatchObject({ isOpen: true, scene: { _tag: "SignOut", unsynced: 1 } });
+  });
+
+  it("counts again when counting before the sign-out has failed", () => {
+    const linked = at({ _tag: "Linked", account, task: null });
+    const failed = play(linked, { _tag: "SignOutAsked" }, { _tag: "Failed", error });
+    expect(failed.scene).toMatchObject({ unsynced: null, error: { _tag: "Offline" } });
+    const again = play(failed.state, { _tag: "SignOutAsked" });
+    expect(again.commands).toEqual(["Count"]);
+    expect(again.scene).toMatchObject({ _tag: "SignOut", unsynced: null, error: null });
+    // Once is enough while it runs, and the way back is still the same.
+    expect(play(again.state, { _tag: "SignOutAsked" }).commands).toEqual([]);
+    expect(play(again.state, { _tag: "Closed" }).scene).toEqual(linked.scene);
+  });
+
+  it("waking up leaves a half typed password alone", () => {
+    for (const isBusy of [false, true]) {
+      const form = at({ _tag: "PasswordNeeded", account, isBusy, error: null });
+      const woken = play(form, { _tag: "LookAgain" });
+      expect(woken.scene).toBe(form.scene);
+      expect(woken.commands).toEqual(isBusy ? [] : ["FindAgain"]);
+    }
+    const form = at({ _tag: "PasswordNeeded", account, isBusy: false, error: null });
+    // Another tab has finished it.
+    const found = play(form, { _tag: "Found", found: { _tag: "Ready", ready } });
+    expect(found.commands).toEqual(["Prepare"]);
+    expect(play(form, { _tag: "Found", found: { _tag: "Missing" } }).scene).toBe(form.scene);
+  });
+
+  it("can load the page again if the user stayed", () => {
+    for (const event of [{ _tag: "Opened" }, { _tag: "SyncClicked" }] as const) {
+      expect(play(at({ _tag: "Leaving" }), event).commands).toEqual(["Reload"]);
+    }
+  });
+
+  it("starts no new journal while an update would open the old one", () => {
+    const locked = at({
+      _tag: "Locked", account, secret, entry, isTooNew: true, isGivingUp: false, isBusy: false, error: null,
+    });
+    const { commands } = play(locked, { _tag: "GivingUp", isGivingUp: true }, { _tag: "NewJournalChosen" });
+    expect(commands).toEqual([]);
   });
 
   it("does nothing twice when a button is pressed twice", () => {
@@ -206,5 +246,11 @@ describe("the account, whatever happens when", () => {
       commands: ["SyncNow"],
       state: { isOpen: true, scene: { task: { _tag: "Details" } } },
     });
+    for (const left of [2, null]) {
+      expect(play({ ...good, left }, { _tag: "SyncClicked" })).toMatchObject({
+        commands: ["SyncNow"],
+        state: { isOpen: true, scene: { task: { _tag: "Details" } } },
+      });
+    }
   });
 });

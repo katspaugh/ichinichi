@@ -8,9 +8,11 @@ export interface Indicator {
   readonly detail: string;
 }
 
+type Status = Pick<AccountState, "sync" | "left">;
+
 /** Every note is on the server, as far as the last look at it can tell. */
-export const isInOrder = (sync: SyncState | null): boolean =>
-  sync?._tag === "Idle" && sync.problems.length === 0 && sync.unsynced === 0;
+export const isInOrder = ({ sync, left }: Status): boolean =>
+  sync?._tag === "Idle" && sync.problems.length === 0 && sync.unsynced === 0 && left === 0;
 
 const plural = (count: number, one: string, many = `${one}s`) =>
   `${count} ${count === 1 ? one : many}`;
@@ -28,7 +30,7 @@ function explainProblem(problem: SyncProblem): string {
     case "Unmerged":
       return "A note from another device cannot be opened here. Reload the page to update the app, then sync again.";
     case "Damaged":
-      return "Something stored on this device is damaged. It is kept as it is, and cannot be synced.";
+      return "Something stored on this device is damaged and cannot be synced. Nothing was deleted. Export your notes in the settings to see what is missing, and look for it on your other devices.";
     case "StoreFailed":
       return problem.error._tag === "StoreFull"
         ? "This device is out of space. Free some, then sync again."
@@ -41,10 +43,29 @@ function explainProblem(problem: SyncProblem): string {
 const unsyncedText = (count: number) =>
   count > 0 ? `${plural(count, "note is", "notes are")} not synced yet. ` : "";
 
-function describeSync(sync: SyncState | null): Indicator {
-  if (isInOrder(sync)) {
+/** About notes of the account that are on this device, but not among those on screen. */
+function explainLeft(left: AccountState["left"]): string {
+  if (left === 0 || left === "Looking") return "";
+  if (left === null) {
+    return "Older notes on this device could not be looked at. Reload the page to try again.";
+  }
+  return `${plural(left, "older note or image", "older notes or images")} on this device could not be read, so nobody knows whether the server has them. Nothing was deleted. Reload the page to try again, or look for them on your other devices.`;
+}
+
+function describeSync({ sync, left }: Status): Indicator {
+  if (isInOrder({ sync, left })) {
     return { label: "Synced", tone: "Good", detail: "All your notes are synced." };
   }
+  if (isInOrder({ sync, left: 0 })) {
+    return left === "Looking"
+      ? { label: "Syncing...", tone: "Busy", detail: "This device is being searched for older notes." }
+      : { label: "Not synced", tone: "Bad", detail: explainLeft(left) };
+  }
+  const now = describeEngine(sync);
+  return { ...now, detail: `${now.detail} ${explainLeft(left)}`.trim() };
+}
+
+function describeEngine(sync: SyncState | null): Indicator {
   switch (sync?._tag) {
     case undefined:
       return { label: "Connecting...", tone: "Busy", detail: "Sync is starting." };
@@ -93,17 +114,23 @@ function describeSync(sync: SyncState | null): Indicator {
 }
 
 /** What the header says about the account and sync. Null while the app is starting. */
-export function describe({ scene, sync }: AccountState): Indicator | null {
+export function describe({ scene, sync, left }: AccountState): Indicator | null {
   switch (scene._tag) {
     case "Starting":
-    case "Leaving":
       return null;
+    // Seen only if the browser asked about unsaved text, and the user stayed.
+    case "Leaving":
+      return {
+        label: "Reload",
+        tone: "Bad",
+        detail: "This page has to be loaded again to show the right notes.",
+      };
     case "SignedOut":
       return { label: "Sign in", tone: "Plain", detail: "Sync your notes across devices." };
     case "Linked":
-      return describeSync(sync);
+      return describeSync({ sync, left });
     case "SignOut":
-      return describe({ scene: scene.back, sync, isOpen: true, left: 0 });
+      return describe({ scene: scene.back, sync, isOpen: true, left });
     case "EmailSent":
       return { label: "Check email", tone: "Plain", detail: "We have sent you an email." };
     case "Finding":

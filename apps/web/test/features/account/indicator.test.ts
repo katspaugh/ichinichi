@@ -3,15 +3,16 @@ import { RecordId } from "@ichinichi/contracts";
 import type { SyncProblem, SyncState } from "@ichinichi/sync";
 import { describe, expect, it } from "vitest";
 import { describe as say, isInOrder } from "../../../src/features/account/indicator";
-import type { Scene } from "../../../src/features/account/machine";
+import type { AccountState, Scene } from "../../../src/features/account/machine";
 
 const item = RecordId.make("r");
-const linked: Scene = {
+const linked = {
   _tag: "Linked",
   account: { id: "user-1", email: "ann@example.org" },
   task: null,
-};
-const about = (sync: SyncState | null) => say({ scene: linked, sync, isOpen: false, left: 0 })!;
+} as const satisfies Scene;
+const about = (sync: SyncState | null, left: AccountState["left"] = 0) =>
+  say({ scene: linked, sync, isOpen: false, left })!;
 
 const problems: Record<SyncProblem["_tag"], SyncProblem> = {
   Refused: { _tag: "Refused", item, message: "no" },
@@ -46,14 +47,35 @@ describe("the sync indicator", () => {
     expect(about(idle([]))).toMatchObject({ label: "Synced", tone: "Good" });
     for (const sync of unfinished) {
       const { label, tone, detail } = about(sync);
-      expect(isInOrder(sync)).toBe(false);
+      expect(isInOrder({ sync, left: 0 })).toBe(false);
       expect(tone).not.toBe("Good");
       expect(`${label} ${detail}`).not.toMatch(/\bSynced\b|All your notes are/);
     }
   });
 
+  it("does not say so while older notes on this device were left behind", () => {
+    for (const left of [1, 4, null, "Looking"] as const) {
+      expect(isInOrder({ sync: idle([]), left })).toBe(false);
+      for (const sync of [idle([]), ...unfinished]) {
+        const { label, tone, detail } = about(sync, left);
+        expect(tone).not.toBe("Good");
+        expect(`${label} ${detail}`).not.toMatch(/\bSynced\b|All your notes are/);
+      }
+    }
+    expect(about(idle([]), 1)).toMatchObject({ label: "Not synced", tone: "Bad" });
+    expect(about(idle([]), 1).detail).toMatch(/^1 older note or image .* Nothing was deleted\. .*other device/);
+    expect(about(idle([]), 4).detail).toMatch(/^4 older notes or images/);
+    expect(about(idle([]), null).detail).toMatch(/Reload the page/);
+    // It is not forgotten because something else is wrong as well.
+    for (const sync of unfinished) expect(about(sync, 4).detail).toContain("4 older notes or images");
+    const leaving: Scene = {
+      _tag: "SignOut", account: linked.account, back: linked, unsynced: 0, hidesNotes: true, isBusy: false, error: null,
+    };
+    expect(say({ scene: leaving, sync: idle([]), isOpen: true, left: 1 })?.label).toBe("Not synced");
+  });
+
   it("tells what to do about every problem", () => {
-    const does = /reload|edit|connection|free|keep|kept|copy/i;
+    const does = /reload|edit|connection|free|keep it|look for|copy/i;
     for (const problem of Object.values(problems)) expect(about(idle([problem])).detail).toMatch(does);
   });
 
