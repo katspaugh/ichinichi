@@ -1,3 +1,13 @@
+/*
+ * Where the note begins, for what lies over the page and not in the note. Registered, so
+ * that `ch` is measured in the font of the note and not in that of the element that uses it.
+ */
+@property --note-left {
+  syntax: "<length-percentage>";
+  inherits: true;
+  initial-value: 0px;
+}
+
 .layout {
   display: flex;
   flex-direction: column;
@@ -142,14 +152,13 @@
 @media (min-width: 769px) {
   .layout {
     flex-direction: row;
-    --sidebar-width: 33%;
-    --header-margin: 0;
     --editor-h-padding: var(--spacing-xl);
+    --note-left: calc(var(--spacing-md) + 33% + var(--spacing-md) + var(--editor-h-padding));
   }
 
   .layout[data-sidebar-collapsed] {
-    --sidebar-width: 0px;
-    --header-margin: auto;
+    /* The note is 65ch wide and in the middle. The logo needs the first 160 pixels. */
+    --note-left: max(160px, 50% - 32.5ch);
   }
 
   .sidebar {

@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { composer, expect, open, stored, test, TODAY, YESTERDAY } from "./app";
 
 /** A setting is stored a moment after the click, and a reload does not wait for it. */
@@ -159,3 +159,25 @@ test("settings close with the cross and with a click beside them", async ({ page
   await page.mouse.click(20, 300);
   await expect(settings).toBeHidden();
 });
+
+for (const width of [1920, 1280, 1000, 860, 769]) {
+  test(`the date is clear of the logo while the month is hidden at ${width} pixels`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 720 });
+    await page.addInitScript(() => localStorage.setItem("dailynote_sidebar_collapsed_v1", "1"));
+    await open(page, `/?date=${TODAY}`);
+    await expect(page.getByRole("button", { name: "Expand sidebar" })).toBeVisible();
+    const edges = async (item: Locator) => {
+      const box = await item.boundingBox();
+      if (!box) throw new Error("Not on the screen");
+      return { left: box.x, right: box.x + box.width };
+    };
+    const date = await edges(page.getByRole("heading", { level: 1 }));
+    const logo = await edges(page.getByRole("button", { name: "Go to year view" }));
+    expect(date.left).toBeGreaterThanOrEqual(logo.right);
+    // In narrower windows the note begins under the logo, so there the date cannot stand over it.
+    if (width > 930) {
+      const text = await edges(composer(page));
+      expect(Math.abs(date.left - text.left)).toBeLessThanOrEqual(1);
+    }
+  });
+}

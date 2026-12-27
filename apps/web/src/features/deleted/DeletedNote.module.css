@@ -18,10 +18,7 @@
   .status {
     position: fixed;
     top: 76px;
-    left: calc(
-      var(--spacing-md) + var(--sidebar-width, 30%) + var(--spacing-md) +
-        var(--editor-h-padding, var(--spacing-xl))
-    );
+    left: var(--note-left);
   }
 }
 
