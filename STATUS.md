@@ -53,7 +53,8 @@ two devices. Use the dev server: the security policy of the built app only allow
 ## What works
 
 - Writing and editing the entries of a day, with formats, undo and clean pasting.
-- Year, month and day views, in the look of the current app, light and dark.
+- Year, month and day views, in the look of the current app, light and dark. Both were
+  compared in pictures, at the sizes of a computer and a phone.
 - Notes are encrypted before they are stored on the device.
 - Text that was not stored yet when a page closes is kept and stored at the next start.
 - Today's weather, saved once with the note, with settings for place and unit.
@@ -132,3 +133,8 @@ Elsewhere:
   refused on the web.
 - The address of the open day goes to the app's own host with every file it loads
   (`Referrer-Policy`).
+- Text in the box for a new entry is lost when the page is loaded again before the entry
+  is saved, in 4 of 4 tries. `docs/app-spec.md` says that leaving the page saves it. The
+  new app keeps it.
+- With the month hidden, the date covers part of the app's name on a window 1280 pixels
+  wide. The new app has the same styles, so it does this as well.
