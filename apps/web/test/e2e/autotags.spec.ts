@@ -3,6 +3,9 @@ import { BUILT, composer, expect, open, test, TODAY } from "./app";
 const agree = "Find activities in notes";
 const isModelHost = /huggingface\.co|hf\.co/;
 
+// There the tests would download the real one.
+test.skip(({ browserName }) => browserName === "webkit", "A worker's requests are not caught");
+
 test("the activity model is fetched only after consent, within the security policy", async ({
   page,
   context,

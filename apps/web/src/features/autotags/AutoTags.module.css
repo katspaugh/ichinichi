@@ -18,6 +18,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  font-size: 14px;
 }
 
 .help {
