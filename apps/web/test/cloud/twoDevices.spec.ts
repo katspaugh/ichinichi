@@ -15,7 +15,7 @@ interface Device {
 }
 
 const test = base.extend<{ device: () => Promise<Device> }>({
-  device: async ({ browser }, provide) => {
+  device: async ({ browser, baseURL }, provide) => {
     const made: BrowserContext[] = [];
     const errors: string[] = [];
     await provide(async () => {
@@ -25,7 +25,8 @@ const test = base.extend<{ device: () => Promise<Device> }>({
       page.on("pageerror", (error) => errors.push(String(error)));
       const device: Device = { page, isOnline: true };
       await context.route(
-        ({ hostname }) => hostname !== "127.0.0.1",
+        // The server may be on this computer as well, with a port of its own.
+        ({ origin }) => origin !== baseURL,
         (route) => {
           const isCloud = route.request().url().startsWith(cloudUrl);
           return isCloud && device.isOnline ? route.continue() : route.abort();
