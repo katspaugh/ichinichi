@@ -8,6 +8,10 @@ jobs:
   browser:
     runs-on: ubuntu-24.04 # Playwright 1.57 does not support newer images
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
     steps:
       - uses: actions/checkout@v4
 
@@ -39,16 +43,16 @@ jobs:
         run: "! grep -rlE 'test-key|writeElsewhere' apps/web/dist"
 
       - name: Install the browser
-        run: yarn workspace @ichinichi/web playwright install --with-deps chromium
+        run: yarn workspace @ichinichi/web playwright install --with-deps ${{ matrix.browser }}
 
       - name: Browser tests
-        run: yarn workspace @ichinichi/web test:e2e
+        run: yarn workspace @ichinichi/web playwright test --project=${{ matrix.browser }}
 
       - name: Keep traces of failed tests
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: web-browser-tests
+          name: web-browser-tests-${{ matrix.browser }}
           path: |
             apps/web/test-results
             apps/web/playwright-report

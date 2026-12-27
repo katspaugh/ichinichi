@@ -35,6 +35,16 @@ export default defineConfig({
         launchOptions: { args: ["--host-resolver-rules=MAP *.supabase.co 127.0.0.1:9"] },
       },
     },
+    { name: "firefox", use: { ...devices["Desktop Firefox"] } },
+    {
+      name: "webkit",
+      use: {
+        ...devices["Desktop Safari"],
+        // Behind a service worker, requests go past the answers of the tests, and would
+        // reach the real weather service.
+        serviceWorkers: "block",
+      },
+    },
   ],
   webServer: [
     { command: "yarn dev", url: "http://127.0.0.1:5174", env },
