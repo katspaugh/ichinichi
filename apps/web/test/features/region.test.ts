@@ -377,11 +377,12 @@ describe("images", () => {
     expect(files).toEqual([[["x.png"], { index: 0, block: p("a") }]]);
   });
 
-  it("with an odd id do no harm, and one without an id is not looked for", () => {
+  it("with an odd id or none do no harm, and are not looked for", () => {
     const odd = ['<div><img data-image-id=""></div>', '<div><img data-image-id="../x y"></div>'];
     region.show({ blocks: [...odd, p("a")], seen: 0 });
-    expect([...watching.keys()]).toEqual(["../x y"]);
-    expect(onPage().title).toBe("Failed to load image");
+    expect([...watching.keys()]).toEqual([]);
+    const titles = [...element.querySelectorAll("img")].map(({ title }) => title);
+    expect(titles).toEqual(["Failed to load image", "Failed to load image"]);
     type(textOf(2), "ab");
     expect(edits.at(-1)?.after).toEqual([...odd, p("ab")]);
   });

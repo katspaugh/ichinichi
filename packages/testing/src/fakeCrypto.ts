@@ -12,6 +12,10 @@ import {
 
 let ids = 0;
 
+/** Like real ids, these are safe in a path. The names stay readable, and different. */
+const toId = (name: string) =>
+  name.replace(/[^A-Za-z0-9-]/g, (character) => `_${character.charCodeAt(0).toString(16)}_`);
+
 /**
  * NOT ENCRYPTION. Keeps text readable in failures while still enforcing the
  * contract: wrong key, wrong record and altered headers all fail to open.
@@ -40,7 +44,7 @@ export const layer = (key = "test-key") =>
     };
 
     return JournalCrypto.of({
-      recordIdFor: (name) => Effect.succeed(RecordId.make(`${key}/${name}`)),
+      recordIdFor: (name) => Effect.succeed(RecordId.make(toId(`${key}/${name}`))),
       seal: (id, text) => Effect.sync(() => sealBytes(id, encoder.encode(text))),
       open: (id, envelope) =>
         Effect.map(openBytes(id, envelope), (bytes) => decoder.decode(bytes)),

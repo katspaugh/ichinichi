@@ -100,8 +100,9 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
 - [x] Deleted notes with a Restore button.
 - [x] **Differs:** clearing a note deletes it, and that does not lock the day. The rules
       above still hold: a blank day older than a month is read-only, but its note can be
-      restored. Restore brings back what was stored last: all of a note that was cleared at
-      once, but only the last letter of one that was deleted letter by letter.
+      restored. Restore brings back what a note was before it was cleared at once, or before
+      somebody began to delete it letter by letter. Adding text, a pause of a minute or
+      closing the app in between begins anew.
 - [x] **Differs:** the offer to restore stands under the date, not at the end of its row,
       where a long date and "Read only" leave no room for it.
 

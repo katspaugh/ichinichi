@@ -356,6 +356,22 @@ describe("joining the notes on this device with those of an account", () => {
       }),
     ));
 
+  it("copies a note that names an image by an odd id, which can be no image", () =>
+    Effect.gen(function* () {
+      const device = yield* makeDevice;
+      const { local, cloud } = yield* prepare(device);
+      const odd = `odd <img data-image-id="../x">`;
+      yield* device.run(
+        Effect.gen(function* () {
+          const [from, to] = [yield* openJournal(local), yield* openJournal(cloud)];
+          yield* write(from, "05-03-2024", odd);
+          const { left } = yield* copyJournal(from, to, yield* notesOf(to), {});
+          expect(left).toEqual([]);
+          expect((yield* textsOf(to))["05-03-2024"]).toBe(p(odd));
+        }),
+      );
+    }).pipe(runTest));
+
   it("copies the readable notes and counts the others", () =>
     runTest(
       Effect.gen(function* () {

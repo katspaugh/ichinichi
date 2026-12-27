@@ -1,4 +1,4 @@
-import { BlobId } from "@ichinichi/contracts";
+import { isBlobId, type BlobId } from "@ichinichi/contracts";
 import type { Shown } from "./images";
 
 /** Calls `show` with every change, until the returned function is called. */
@@ -34,8 +34,8 @@ export function showPictures(
 
   function apply(image: HTMLImageElement) {
     const { imageId: id } = image.dataset;
-    // Nobody can find one without an id.
-    const { shown, url } = id ? (watched.get(id) ?? waiting) : lost;
+    // Nobody can find one without a proper id.
+    const { shown, url } = isBlobId(id) ? (watched.get(id) ?? waiting) : lost;
     const state = shown === null ? "Loading" : shown._tag;
     const src = url ?? empty(image);
     if (image.getAttribute("src") === src && image.dataset.state === state) return;
@@ -51,7 +51,7 @@ export function showPictures(
   function update() {
     for (const image of all()) {
       const { imageId: id, imageType = "" } = image.dataset;
-      if (id && !watched.has(id)) {
+      if (isBlobId(id) && !watched.has(id)) {
         const show = (shown: Shown) => {
           const entry = watched.get(id);
           if (!entry) return;
@@ -60,7 +60,7 @@ export function showPictures(
           entry.url = shown._tag === "Picture" ? URL.createObjectURL(shown.blob) : null;
           for (const one of all()) if (one.dataset.imageId === id) apply(one);
         };
-        watched.set(id, { shown: null, url: null, stop: watch(BlobId.make(id), imageType, show) });
+        watched.set(id, { shown: null, url: null, stop: watch(id, imageType, show) });
       }
       apply(image);
     }

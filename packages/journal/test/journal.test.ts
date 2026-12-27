@@ -12,7 +12,7 @@ import {
   runTest,
   type MemoryServer,
 } from "@ichinichi/testing";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Journal, layer } from "../src/index";
 import { makeDevice, today, type Device } from "./devices";
 
@@ -74,6 +74,69 @@ describe("one device", () => {
     expect(yield* phone.blocks).toEqual(["hello"]);
     expect(yield* phone.journal.removed(today)).toBeNull();
   }));
+
+  describe("a note that is deleted step by step", () => {
+    const steps = Effect.fnUntraced(function* ({ type, journal }: Device, ...texts: string[][]) {
+      for (const blocks of texts) yield* type(...blocks);
+      return yield* journal.removed(today);
+    });
+    const letters = [["<p>a <b>bc</b></p>"], ["<p>a <b>b</b></p>"], ["<p>a&nbsp;</p>"], ["<p>a</p>"], []];
+
+    test("comes back whole, also on another device", Effect.fnUntraced(function* ({ phone, laptop, settle }) {
+      expect(yield* steps(phone, ...letters)).toEqual(letters[0]);
+      yield* settle;
+      expect(yield* laptop.journal.removed(today)).toEqual(letters[0]);
+    }));
+
+    test("comes back with its image and all of its lines", Effect.fnUntraced(function* ({ phone }) {
+      const whole = ["<p>ab</p>", '<p><img data-image-id="i"></p>', "<p>c</p>"];
+      expect(
+        yield* steps(phone, whole, whole.slice(0, 2), ["<p>ab</p>", "<p><br></p>"], ["<p>ab</p>"], ["<p>a</p>"], []),
+      ).toEqual(whole);
+    }));
+
+    test("comes back as it was at the end if most of it was cleared at once", Effect.fnUntraced(function* ({ phone }) {
+      expect(yield* steps(phone, ["<p>secret, helloo</p>"], ["<p>secret, hello</p>"], [])).toEqual([
+        "<p>secret, hello</p>",
+      ]);
+    }));
+
+    test("comes back as it was before the last text was added", Effect.fnUntraced(function* ({ phone }) {
+      expect(yield* steps(phone, ["abcdef"], ["ab"], ["abx"], ["ab"], ["a"], [])).toEqual(["abx"]);
+      // What was written after a deletion replaces the old text for good.
+      expect(yield* steps(phone, ["y"], [])).toEqual(["y"]);
+    }));
+
+    test("begins anew after a pause, and text that somebody else changed", Effect.fnUntraced(function* ({ phone, laptop, settle }) {
+      const now = Date.now();
+      const later = vi.spyOn(Date, "now");
+      yield* Effect.addFinalizer(() => Effect.sync(() => later.mockRestore()));
+      yield* steps(phone, ["abcdef"], ["abcd"]);
+      later.mockReturnValue(now + 70_000);
+      expect(yield* steps(phone, ["ab"], ["a"], [])).toEqual(["abcd"]);
+
+      yield* steps(phone, ["<p>one</p>", "<p>two</p>"], ["<p>one</p>"]);
+      yield* settle;
+      yield* laptop.type("<p>one, theirs</p>");
+      yield* settle;
+      expect(yield* steps(phone, ["<p>one</p>"], ["<p>o</p>"], [])).toEqual(["<p>one, theirs</p>"]);
+    }));
+
+    test("is not mixed up with another day", Effect.fnUntraced(function* ({ phone }) {
+      const yesterday = parseDay("25-12-2026") as Day;
+      yield* steps(phone, ["abcdef"], ["a"]);
+      const other = yield* phone.journal.write(yesterday, { blocks: ["a"] }, null);
+      yield* phone.journal.write(yesterday, { blocks: [] }, other);
+      expect(yield* phone.journal.removed(yesterday)).toEqual(["a"]);
+    }));
+
+    test("never has the removed text stored while something is left", Effect.fnUntraced(function* ({ phone }) {
+      yield* steps(phone, ["abcdef"], ["abc"], ["a"]);
+      const { recordId, local } = yield* phone.record;
+      if (!local) throw new Error("Nothing is stored");
+      expect(yield* phone.crypto.open(recordId, local)).not.toContain("ab");
+    }));
+  });
 
   test("returns every note for search, but not deleted ones", Effect.fnUntraced(function* ({ phone }) {
     const yesterday = parseDay("25-12-2026") as Day;

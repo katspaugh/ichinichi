@@ -10,7 +10,9 @@ behaviour is in [apps/web/BEHAVIOUR.md](apps/web/BEHAVIOUR.md).
 - **Do not connect the new app to the production Supabase project yet.** The current
   app signs in with the password itself, the new one with a secret derived from it. An
   existing account therefore cannot sign in to the new app, and "Forgot password?"
-  there would lock it out of the current app. How accounts move is your decision.
+  there would lock it out of the current app. How accounts move is your decision, and the
+  epic is not merged before it. The recommendation is a Supabase project of its own:
+  [docs/rewrite/ACCOUNTS.md](docs/rewrite/ACCOUNTS.md).
 - **The password model needs your confirmation** (decisions 3 to 6): one password for
   sign-in and encryption, plus a recovery key. It was chosen during the night.
 - **The privacy text in the settings is new** and needs your approval
@@ -143,8 +145,9 @@ Privacy:
 
 Elsewhere:
 
-- Restore brings back what was stored last. A note that was deleted letter by letter
-  comes back with its last letter only. New text on the day replaces the deleted note.
+- Restore brings back a note that was deleted letter by letter only if there was no pause
+  of more than a minute and the app stayed open. Otherwise it brings back what was left
+  then. New text on the day replaces the deleted note.
 - The import finds notes only at the web address where they were written, so on
   `127.0.0.1` it finds none of yours. Copying from the old account on the server is
   switched off unless a build names that server, and was only tried against a stand-in.
@@ -164,7 +167,6 @@ Elsewhere:
 - Text in the box for a new entry is lost when the page is loaded again before the entry
   is saved, in 4 of 4 tries. `docs/app-spec.md` says that leaving the page saves it. An
   unfinished edit of a saved entry is lost in the same way. A fix for the current app is
-  written on the local branch `fix/text-on-reload` and has no pull request yet. The new app
-  keeps the text (`apps/web/test/e2e/unsaved.spec.ts`).
+  in pull request #111. The new app keeps the text (`apps/web/test/e2e/unsaved.spec.ts`).
 - With the month hidden, the date covers part of the app's name on a window 1280 pixels
   wide. The new app has the same styles, so it does this as well.

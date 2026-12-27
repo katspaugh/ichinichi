@@ -1,4 +1,4 @@
-import { DateTime, Effect, Layer, PubSub, Stream } from "effect";
+import { Clock, DateTime, Effect, Layer, PubSub, Stream } from "effect";
 import {
   JournalCrypto,
   RecordStore,
@@ -14,9 +14,11 @@ import {
   encodeNote,
   includes,
   isBlank,
+  lengthOf,
   MalformedNote,
   mergeContent,
   nextVersion,
+  onlyRemoves,
   sectionTypes,
   type Content,
   type Day,
@@ -33,17 +35,61 @@ import {
 } from "./service";
 
 const MAX_RETRIES = 8;
+/** Who pauses for longer while deleting begins anew, in milliseconds. */
+const PAUSE = 60_000;
 
+type Blocks = Note["blocks"];
+const sameBlocks = (a: Blocks, b: Blocks) => JSON.stringify(a) === JSON.stringify(b);
 const sameContent = (a: Content, b: Content) =>
   JSON.stringify([a.blocks, a.weather]) === JSON.stringify([b.blocks, b.weather]);
 
+/** Edits of one note, each soon after the other, that only took text away. */
+interface Deleting {
+  readonly recordId: RecordId;
+  /** The text before the first of them. */
+  readonly whole: Blocks;
+  /** The text after the last of them. */
+  readonly rest: Blocks;
+  readonly at: number;
+}
+
+/**
+ * The text to remember when `last` is cleared. The editor stores while one types, so
+ * for a note that is deleted letter by letter `last` is only its last letter. But if
+ * most of the text was still there, it was cleared at once, and what was taken out of
+ * it before is not wanted back.
+ */
+const wholeText = (deleting: Deleting | null, last: Blocks) =>
+  deleting && lengthOf(last) * 2 <= lengthOf(deleting.whole) ? deleting.whole : last;
+
 /** What to store. A note that becomes blank remembers the text it replaces. */
-function body({ blocks, weather }: Content, ...replaced: ReadonlyArray<Note | null>) {
+function body(
+  { blocks, weather }: Content,
+  replaced: ReadonlyArray<Note | null>,
+  deleting: Deleting | null = null,
+) {
   if (!isBlank(blocks)) return { blocks, weather };
   const removed = replaced
-    .map((note) => (note && !isBlank(note.blocks) ? note.blocks : note?.removed))
+    .map((note) =>
+      note && !isBlank(note.blocks) ? wholeText(deleting, note.blocks) : note?.removed,
+    )
     .find((text) => text !== undefined);
   return { blocks: [], weather, ...(removed && { removed }) };
+}
+
+/** The run of deletions that a note is in after an edit, if it is in one. */
+function goOn(
+  recordId: RecordId,
+  before: Deleting | null,
+  current: Note | null,
+  { blocks }: Note,
+  at: number,
+): Deleting | null {
+  if (!current || isBlank(blocks) || !onlyRemoves(current.blocks, blocks)) return null;
+  const whole = before?.whole ?? current.blocks;
+  // Joining two lines or making text bold takes nothing away, so nothing begins with it.
+  if (!before && lengthOf(whole) === lengthOf(blocks)) return null;
+  return { recordId, whole, rest: blocks, at };
 }
 
 const visible = (note: Note | null) => (note && !isBlank(note.blocks) ? note : null);
@@ -64,6 +110,8 @@ const make = Effect.gen(function* () {
   const bus = yield* PubSub.unbounded<JournalEvent>();
   // New for every run, so a copied browser profile cannot reuse a writer's count.
   const writer = yield* crypto.randomId;
+  // Only in memory. Text that was taken out of a note is never stored with the rest.
+  let deleting: Deleting | null = null;
 
   const emit = (event: JournalEvent) => PubSub.publish(bus, event);
   const report = (error: JournalError) => emit({ _tag: "Problem", error });
@@ -104,7 +152,7 @@ const make = Effect.gen(function* () {
     const envelope = yield* seal(recordId, {
       day: mine.day,
       version: nextVersion(writer, mine.version, theirs.version),
-      ...body(merged, mine, theirs),
+      ...body(merged, [mine, theirs]),
       updatedAt: yield* timestamp,
     });
     return { envelope, keptBoth: merged.keptBoth };
@@ -147,13 +195,21 @@ const make = Effect.gen(function* () {
     const merged = current ? mergeContent(origin, edited, current) : { ...edited, keptBoth: false };
     if (current && sameContent(merged, current)) return current;
 
+    const at = yield* Clock.currentTimeMillis;
+    const isGoingOn =
+      current !== null &&
+      deleting?.recordId === recordId &&
+      at - deleting.at <= PAUSE &&
+      sameBlocks(deleting.rest, current.blocks);
+    const before = isGoingOn ? deleting : null;
     const note: Note = {
       day,
       version: nextVersion(writer, current?.version ?? {}, basedOn?.version ?? {}),
-      ...body(merged, current),
+      ...body(merged, [current], before),
       updatedAt: yield* timestamp,
     };
     yield* store.writeLocal(recordId, yield* seal(recordId, note), record?.revision ?? 0);
+    deleting = goOn(recordId, before, current, note, at);
     if (merged.keptBoth) yield* emit({ _tag: "KeptBoth", day });
     return note;
   });

@@ -1,6 +1,6 @@
 import {
-  BlobId,
   BlobStore,
+  isBlobId,
   JournalCrypto,
   RecordStore,
   StoreDamaged,
@@ -144,11 +144,10 @@ const endingOf = (type: string) =>
 /** From this device, else from the server. */
 const readImage = Effect.fnUntraced(function* (id: string) {
   const [blobs, crypto, remote] = [yield* BlobStore, yield* JournalCrypto, yield* RemoteImages];
-  if (id === "") return yield* new NoImage();
-  const blobId = BlobId.make(id);
+  if (!isBlobId(id)) return yield* new NoImage();
   const fetch = yield* SubscriptionRef.get(remote.fetch);
-  const envelope = (yield* blobs.get(blobId)) ?? (fetch && (yield* fetch(blobId)));
-  return envelope ? yield* crypto.openBlob(blobId, envelope) : yield* new NoImage();
+  const envelope = (yield* blobs.get(id)) ?? (fetch && (yield* fetch(id)));
+  return envelope ? yield* crypto.openBlob(id, envelope) : yield* new NoImage();
 });
 
 export interface Collected {

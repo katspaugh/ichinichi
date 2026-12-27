@@ -14,7 +14,7 @@ import { Journal, layer as journalLayer } from "@ichinichi/journal";
 import { FakeCrypto, MemoryBlobStore, MemoryRecordStore, runTest } from "@ichinichi/testing";
 import { Context, Effect, Layer, SubscriptionRef } from "effect";
 import { strFromU8, unzipSync } from "fflate";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Export } from "../../../src/features/export/service";
 import { RemoteImages, type FetchImage } from "../../../src/platform/remoteImages";
 import { Today } from "../../../src/platform/today";
@@ -190,6 +190,23 @@ describe("what could not be read", () => {
             "",
           ].join("\n"),
         );
+      }),
+    ));
+
+  it("is listed for an image with an odd id, which is not looked for anywhere", () =>
+    runTest(
+      Effect.gen(function* () {
+        const app = yield* support();
+        const fetch = vi.fn<FetchImage>(() => Effect.succeed(null));
+        yield* app.remote(fetch);
+        yield* app.journal.write(day("16-03-2026"), { blocks: [p("a"), image("../x")] }, null);
+        const { state, text } = yield* app.export;
+        expect(state).toMatchObject({
+          _tag: "Done",
+          missing: [{ _tag: "Image", reason: { _tag: "NoImage" } }],
+        });
+        expect(text("2026-03-16.md")).toContain("a");
+        expect(fetch).not.toHaveBeenCalled();
       }),
     ));
 

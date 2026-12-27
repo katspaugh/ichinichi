@@ -1,6 +1,7 @@
 import {
-  BlobId,
+  isBlobId,
   sameEnvelope,
+  type BlobId,
   type JournalId,
   type LocalRecord,
   type OpenError,
@@ -45,10 +46,12 @@ const openNote = (
 ): Effect.Effect<Note | null, Unreadable> =>
   local ? Effect.flatMap(journal.crypto.open(recordId, local), decodeNote) : Effect.succeed(null);
 
-/** Images named in the text, as the editor writes them. */
+/** Images named in the text, as the editor writes them. No image has any other id. */
 const imageIds = (blocks: ReadonlyArray<string>) =>
   blocks.flatMap((block) =>
-    [...block.matchAll(/<img\b[^>]*\bdata-image-id="([^"]+)"/gi)].map(([, id]) => BlobId.make(id)),
+    [...block.matchAll(/<img\b[^>]*\bdata-image-id="([^"]+)"/gi)]
+      .map(([, id]) => id)
+      .filter(isBlobId),
   );
 
 /**

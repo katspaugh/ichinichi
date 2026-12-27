@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { decodeNote, encodeNote, isBlank, parseDay, sectionTypes, type Day, type Note } from "../src/index";
+import { decodeNote, encodeNote, isBlank, onlyRemoves, parseDay, sectionTypes, type Day, type Note } from "../src/index";
 
 const note: Note = {
   day: parseDay("26-12-2026") as Day,
@@ -46,6 +46,23 @@ describe("isBlank", () => {
   it.each([[["<p>x</p>"]], [['<img data-image-id="1">']]])("%j is not blank", (blocks) =>
     expect(isBlank(blocks)).toBe(false),
   );
+});
+
+describe("onlyRemoves", () => {
+  it.each([
+    ["a letter", ["<p>ab</p>"], ["<p>a</p>"]],
+    ["the end of a line", ["<p>a</p>", "<p>b</p>"], ["<p>ab</p>"]],
+    ["a word before a space", ["<p>a b</p>"], ["<p>a&nbsp;</p>"]],
+    ["an image", ['<p>a<img data-image-id="i"></p>'], ["<p>a</p>"]],
+    ["everything", ["<p>a</p>"], []],
+    ["nothing", ["<p>a</p>"], ["<p><b>a</b></p>"]],
+  ])("is true for %s", (_name, before, after) => expect(onlyRemoves(before, after)).toBe(true));
+
+  it.each([
+    ["a new letter", ["<p>ab</p>"], ["<p>ac</p>"]],
+    ["another order", ["<p>ab</p>"], ["<p>ba</p>"]],
+    ["a new image", ["<p>ab</p>"], ['<p>a<img data-image-id="i"></p>']],
+  ])("is false for %s", (_name, before, after) => expect(onlyRemoves(before, after)).toBe(false));
 });
 
 it("lists each section type once", () => {

@@ -357,6 +357,31 @@ test("the browser asks before it leaves the page while an image is being stored"
   await expect(noteOf(page).locator("img")).toHaveCount(1);
 });
 
+test("a page that has to reload does so once the image is stored, if the user stayed", async ({ page, browserName }) => {
+  // Seen without any code of ours: the page is told that it ends, but no request follows.
+  test.skip(browserName === "firefox", "After a cancelled reload, Firefox does no other here");
+  await open(page, `/#date=${YESTERDAY}`);
+  let asked = 0;
+  page.on("dialog", (dialog) => {
+    asked++;
+    void dialog.dismiss();
+  });
+  let loads = 0;
+  page.on("load", () => void loads++);
+  await page.evaluate(() => window.harness.holdImages(true));
+  await choose(page, await draw(page, "image/png", [40, 30], "red"));
+  // A link from an email, opened in this tab. It needs a new start.
+  await page.evaluate(() => void (location.hash = "#error_code=otp_expired"));
+  // It waits three seconds for the image first.
+  await expect.poll(() => asked, { timeout: 15_000 }).toBe(1);
+  expect(loads).toBe(0);
+  await page.evaluate(() => window.harness.holdImages(false));
+  await expect.poll(() => loads, { timeout: 15_000 }).toBe(1);
+  await open(page, `/#date=${YESTERDAY}`);
+  await expect(pictures(page)).toHaveCount(1);
+  expect(asked).toBe(1);
+});
+
 test("a drawing with a background is PNG, and so is a big image with one small hole", async ({ page }) => {
   test.slow();
   await open(page, `/#date=${YESTERDAY}`);
