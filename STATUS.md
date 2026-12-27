@@ -34,6 +34,10 @@ yarn workspace @ichinichi/web build && yarn workspace @ichinichi/web preview   #
 It keeps its notes in databases of its own, so notes of the current app are neither
 shown nor changed.
 
+**Only try it with notes you can lose for now.** When the account part is merged, the app
+opens a new, empty journal. Notes written in a build before that stay in the browser's
+database `sealed-journal/local`, but are no longer shown.
+
 ## What works
 
 - Writing and editing the entries of a day, with formats, undo and clean pasting.

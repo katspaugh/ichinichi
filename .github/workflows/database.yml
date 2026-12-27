@@ -8,6 +8,10 @@ on:
     paths:
       - "supabase/migrations/**"
       - "packages/**"
+      # Shared by all tests. A change there once blocked the server these tests need.
+      - "vitest.setup.ts"
+      - "vitest.config.ts"
+      - "yarn.lock"
       - ".github/workflows/database.yml"
 
 jobs:
