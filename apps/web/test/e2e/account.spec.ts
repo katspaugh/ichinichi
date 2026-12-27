@@ -1,6 +1,6 @@
 import type { BrowserContext, Page } from "@playwright/test";
 import { BUILT, composer, entries, expect, test as base, TODAY, YESTERDAY } from "./app";
-import { Cloud, disguises } from "./cloud";
+import { Cloud } from "./cloud";
 
 const EMAIL = "ann@example.org";
 const PASSWORD = "sturdy walnut ferry 27";
@@ -8,12 +8,15 @@ const NEXT_PASSWORD = "quiet marble lantern 84";
 
 /** `device` makes further browser profiles that use the same server. */
 const test = base.extend<{ cloud: Cloud; device: () => Promise<Page> }>({
-  // For every test, so that none of them asks a real server.
+  // For every test, so that none of them asks a real server, and all are searched for leaks.
   cloud: [
     async ({ context }, provide) => {
       const cloud = new Cloud();
       await cloud.connect(context);
+      const dates = [YESTERDAY, "2026-12-25", "20261225", TODAY, "2026-12-26", "20261226"];
+      for (const secret of [PASSWORD, NEXT_PASSWORD, ...dates]) cloud.secrets.add(secret);
       await provide(cloud);
+      expect(cloud.leaks()).toEqual([]);
     },
     { auto: true },
   ],
@@ -48,8 +51,13 @@ async function signIn(page: Page, password = PASSWORD) {
   await page.getByLabel("Password").fill(password);
   await page.getByRole("dialog", { name: "Account" }).getByRole("button", { name: "Sign in" }).first().click();
 }
+/** Writes invented words, which must then not leave the device. */
+async function write(page: Page, cloud: Cloud, text: string) {
+  cloud.secrets.add(text.trim());
+  await composer(page).pressSequentially(text);
+}
 /** Creates an account and turns on sync. Returns the recovery key. */
-async function signUp(page: Page) {
+async function signUp(page: Page, cloud: Cloud) {
   await openSignIn(page);
   await button(page, "Sign up").click();
   await page.getByLabel("Email").fill(EMAIL);
@@ -58,6 +66,8 @@ async function signUp(page: Page) {
   const shown = page.getByTestId("recovery-key");
   await expect(shown).toBeVisible({ timeout: 20_000 });
   const key = (await shown.textContent()) ?? "";
+  expect(key.length).toBeGreaterThan(20);
+  for (const form of [key, key.replaceAll("-", "")]) cloud.secrets.add(form);
   await expect(page.getByText("does not restore your notes")).toBeVisible();
   await button(page, "I have saved it").click();
   await page.getByLabel("Recovery key").fill(key);
@@ -65,6 +75,10 @@ async function signUp(page: Page) {
   await synced(page);
   return key;
 }
+
+/** Files that load only where a password is chosen. See `isOnlineOnly` in vite.config.ts. */
+const wordLists = ({ sent }: Cloud) =>
+  sent.map(({ what }) => what).filter((what) => what.includes("/assets/online-"));
 
 test("signs up, syncs to a second device, and sends no secret, text or date", async ({
   page,
@@ -75,12 +89,13 @@ test("signs up, syncs to a second device, and sends no secret, text or date", as
   const text = "Zebras waltz über the piano";
   const editor = page.getByRole("textbox").first();
   await editor.click();
+  for (const words of [text, "Zebras"]) cloud.secrets.add(words);
   await editor.pressSequentially(text);
-  const recoveryKey = await signUp(page);
+  const recoveryKey = await signUp(page, cloud);
 
   const second = await device();
   await second.goto(`${BUILT}/?date=${TODAY}`);
-  await composer(second).pressSequentially("Written on the second device");
+  await write(second, cloud, "Written on the second device");
   await signIn(second);
   await button(second, "Add them").click({ timeout: 20_000 });
   await synced(second);
@@ -98,31 +113,16 @@ test("signs up, syncs to a second device, and sends no secret, text or date", as
   await expect(second.getByText("Password updated")).toBeVisible({ timeout: 20_000 });
 
   // The search itself must work: it finds what is known to have been sent.
-  const sent = (needle: string, ofPages = true) =>
-    cloud.sent
-      .filter(({ text: all, isPage }) =>
-        (ofPages || !isPage) && disguises(needle).some((form) => all.toLowerCase().includes(form.toLowerCase())))
-      .map(({ what }) => what);
-  expect(sent(EMAIL)).not.toEqual([]);
+  expect(cloud.sentWith(EMAIL)).not.toEqual([]);
   expect(cloud.sent.some(({ what }) => what === "WebSocket")).toBe(true);
   expect(cloud.sent.some(({ what }) => what.includes("push_journal_record"))).toBe(true);
-
-  const secrets = [PASSWORD, NEXT_PASSWORD, recoveryKey, recoveryKey.replaceAll("-", ""), text, "Zebras", "Written on"];
-  for (const secret of secrets) {
-    expect(sent(secret)).toEqual([]);
-    expect(cloud.logged.filter((line) => line.includes(secret))).toEqual([]);
-  }
-  // Loading a page sends its own address, which names the day. Nothing else may.
-  for (const date of [YESTERDAY, "2026-12-25", "25.12.2026", "20261225", TODAY]) {
-    expect(sent(date, false)).toEqual([]);
-  }
   const kept = await second.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
-  for (const secret of secrets) expect(kept).not.toContain(secret);
+  for (const secret of [PASSWORD, NEXT_PASSWORD, recoveryKey, text]) expect(kept).not.toContain(secret);
 });
 
 test("a reload halfway sends nothing, and sync can still be set up", async ({ page, cloud }) => {
   await page.goto(`${BUILT}/?date=${TODAY}`);
-  await composer(page).pressSequentially("Early words");
+  await write(page, cloud, "Early words");
   await openSignIn(page);
   await button(page, "Sign up").click();
   await page.getByLabel("Email").fill(EMAIL);
@@ -139,9 +139,9 @@ test("a reload halfway sends nothing, and sync can still be set up", async ({ pa
   await expect(page.getByTestId("recovery-key")).toBeVisible({ timeout: 20_000 });
 });
 
-test("one tab syncs, and another takes over when it closes", async ({ page, context }) => {
+test("one tab syncs, and another takes over when it closes", async ({ page, context, cloud }) => {
   await page.goto(`${BUILT}/?date=${TODAY}`);
-  await signUp(page);
+  await signUp(page, cloud);
   const other = await context.newPage();
   await other.clock.install({ time: new Date("2026-12-26T12:00:00+01:00") });
   await other.goto(`${BUILT}/?date=${TODAY}`);
@@ -152,9 +152,9 @@ test("one tab syncs, and another takes over when it closes", async ({ page, cont
 
 test("offline it says so, and catches up", async ({ page, cloud }) => {
   await page.goto(`${BUILT}/?date=${TODAY}`);
-  await signUp(page);
+  await signUp(page, cloud);
   cloud.isOnline = false;
-  await composer(page).pressSequentially("Offline words");
+  await write(page, cloud, "Offline words");
   await expect(indicator(page, "Offline")).toBeVisible({ timeout: 20_000 });
   cloud.isOnline = true;
   await indicator(page, "Offline").click();
@@ -164,11 +164,11 @@ test("offline it says so, and catches up", async ({ page, cloud }) => {
 
 test("signing out puts the notes aside, and signing in brings them back", async ({ page, cloud }) => {
   await page.goto(`${BUILT}/?date=${TODAY}`);
-  await composer(page).pressSequentially("Put aside");
-  await signUp(page);
+  await write(page, cloud, "Put aside");
+  await signUp(page, cloud);
   cloud.isOnline = false;
   await composer(page).press("ControlOrMeta+End");
-  await composer(page).pressSequentially(" and only here");
+  await write(page, cloud, " and only here");
   await button(page, "Open settings").click();
   await button(page, "Sign out").click();
   await expect(page.getByText("1 note is not synced yet")).toBeVisible({ timeout: 20_000 });
@@ -183,9 +183,16 @@ test("signing out puts the notes aside, and signing in brings them back", async 
 
 test("a reset link asks for a new password, then for the recovery key", async ({ page, cloud, device }) => {
   await page.goto(`${BUILT}/?date=${TODAY}`);
-  await composer(page).pressSequentially("Worth keeping");
-  const recoveryKey = await signUp(page);
+  await write(page, cloud, "Worth keeping");
+  const recoveryKey = await signUp(page, cloud);
   const second = await device();
+  await second.goto(BUILT);
+  await openSignIn(second);
+  await second.getByLabel("Email").fill(EMAIL);
+  await button(second, "Forgot password?").click();
+  await expect(indicator(second, "Check email")).toBeAttached();
+  expect(cloud.sent.some(({ what }) => what.includes("/auth/v1/recover"))).toBe(true);
+  await second.goto("about:blank");
   const token = cloud.tokenFor(cloud.users[0]);
   await second.goto(
     `${BUILT}/#access_token=${token}&refresh_token=refresh-${cloud.users[0].id}&type=recovery`,
@@ -222,7 +229,35 @@ test("the form says what is wrong, and sends nothing that is no address", async 
   await page.getByLabel("Email").fill(EMAIL);
   await submit.click();
   await expect(dialog.getByRole("alert")).toHaveText(/password/i, { timeout: 20_000 });
+  // Only choosing a password needs the word list.
+  expect(wordLists(cloud)).toEqual([]);
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await expect(indicator(page, "Sign in")).toBeVisible();
+});
+
+test("checks a new password with a word list that loads only then, and derives keys in a worker", async ({
+  page,
+  cloud,
+}) => {
+  const weak = "password1234";
+  cloud.secrets.add(weak);
+  const workers: string[] = [];
+  page.on("worker", (worker) => workers.push(worker.url()));
+  await page.goto(`${BUILT}/?date=${TODAY}`);
+  await openSignIn(page);
+  await button(page, "Sign up").click();
+  await page.getByLabel("Email").fill(EMAIL);
+  await page.getByLabel("Password").fill(weak);
+  expect(wordLists(cloud)).toEqual([]);
+  await button(page, "Create account").click();
+  await expect(page.getByRole("alert")).toHaveText(/easy to guess/, { timeout: 20_000 });
+  expect(wordLists(cloud)).not.toEqual([]);
+  expect(workers).toEqual([]);
+  expect(cloud.users).toEqual([]);
+
+  await page.getByLabel("Password").fill(PASSWORD);
+  await button(page, "Create account").click();
+  await expect(page.getByTestId("recovery-key")).toBeVisible({ timeout: 20_000 });
+  expect(workers).toEqual([expect.stringContaining("derive.worker")]);
 });

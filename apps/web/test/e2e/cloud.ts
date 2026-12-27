@@ -19,8 +19,10 @@ export class Cloud {
   readonly users: User[] = [];
   readonly records = new Map<string, Row & { seq: number; change: number }>();
   /** Everything that any page has sent anywhere, headers and all. */
-  readonly sent: { readonly what: string; readonly text: string; readonly isPage: boolean }[] = [];
+  readonly sent: { readonly what: string; readonly text: string }[] = [];
   readonly logged: string[] = [];
+  /** What must never be sent or logged. */
+  readonly secrets = new Set<string>();
   isOnline = true;
   private change = 0;
 
@@ -39,18 +41,35 @@ export class Cloud {
 
   private note(request: Request) {
     const body = request.postDataBuffer()?.toString("latin1") ?? "";
+    const url = request.url();
+    // Loading a page sends its own address, which names the day. Nothing else may.
+    const address = request.isNavigationRequest() ? "" : url;
     this.sent.push({
-      what: `${request.method()} ${request.url()}`,
-      text: [request.url(), JSON.stringify(request.headers()), body].join("\n"),
-      isPage: request.isNavigationRequest(),
+      what: `${request.method()} ${url}`,
+      text: [address, JSON.stringify(request.headers()), body].join("\n"),
     });
+  }
+
+  /** The requests that contain a text, however it is written down. */
+  sentWith(needle: string): string[] {
+    const forms = disguises(needle).map((form) => form.toLowerCase());
+    return this.sent
+      .filter(({ text }) => forms.some((form) => text.toLowerCase().includes(form)))
+      .map(({ what }) => what);
+  }
+
+  leaks(): string[] {
+    return [...this.secrets].flatMap((secret) => [
+      ...this.sentWith(secret).map((what) => `${secret} in ${what}`),
+      ...this.logged.filter((line) => line.includes(secret)).map((line) => `logged: ${line}`),
+    ]);
   }
 
   /** Tells the page that its subscription works. Hints are not needed here. */
   private talk(socket: WebSocketRoute) {
-    this.sent.push({ what: "WebSocket", text: socket.url(), isPage: false });
+    this.sent.push({ what: "WebSocket", text: socket.url() });
     socket.onMessage((message) => {
-      this.sent.push({ what: "WebSocket", text: String(message), isPage: false });
+      this.sent.push({ what: "WebSocket", text: String(message) });
     });
   }
 
@@ -161,7 +180,7 @@ export class Cloud {
 }
 
 /** Ways in which a text could be written down, the plain one included. */
-export function disguises(text: string): string[] {
+function disguises(text: string): string[] {
   const bytes = Buffer.from(text);
   // In base64 a text looks different depending on where in the data it begins.
   const inBase64 = [0, 1, 2].flatMap((offset) => {

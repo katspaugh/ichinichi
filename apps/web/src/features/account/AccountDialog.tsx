@@ -400,6 +400,11 @@ function SignOut({ scene, send }: Props<"SignOut">) {
           clear the data of this browser before you have signed in again.
         </p>
       )}
+      {unsynced !== null && (
+        <Note>
+          They stay in this browser, where somebody else who uses it could still get at them.
+        </Note>
+      )}
       <Problem error={error} />
       <Action
         isBusy={isBusy || (unsynced === null && !error)}
