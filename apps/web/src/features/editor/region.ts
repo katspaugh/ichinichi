@@ -44,6 +44,10 @@ let edits = 0;
 const OWN_DRAG = "application/x-ichinichi-drag";
 let ownDrag = "";
 
+/** Is something dragged from one place in the notes to another? */
+export const isOwnDrag = (data: DataTransfer | null) =>
+  ownDrag !== "" && data?.getData(OWN_DRAG) === ownDrag;
+
 function markOwnDrag(event: DragEvent) {
   ownDrag = crypto.randomUUID();
   event.dataTransfer?.setData(OWN_DRAG, ownDrag);
@@ -292,15 +296,20 @@ export function connectRegion(
 
   /**
    * What is pasted or dropped from elsewhere. Its HTML is cleaned before it reaches the
-   * page. Copied pictures come with HTML that has nothing left then, so the file counts.
+   * page, and loses its pictures then, so their files count. If it had none, a file is
+   * a picture of the text itself, as from Word and Excel, and nothing is lost without it.
    */
   function insert(data: DataTransfer | null) {
+    const html = data?.getData("text/html") ?? "";
     const box = document.createElement("div");
-    box.append(sanitize(data?.getData("text/html") ?? ""));
+    box.append(sanitize(html));
     const files = [...(data?.files ?? [])];
-    if (files.length > 0 && isBlank([box.innerHTML])) onFiles(files, place());
+    const hasText = !isBlank([box.innerHTML]);
     // The only way to insert that the browser can undo.
-    else document.execCommand("insertHTML", false, box.innerHTML);
+    if (hasText || files.length === 0) document.execCommand("insertHTML", false, box.innerHTML);
+    if (files.length > 0 && (!hasText || /<img\b(?![^>]*\bdata-image-id=)/i.test(html))) {
+      onFiles(files, place());
+    }
   }
   const isPlain = (data: DataTransfer | null) =>
     !data?.files.length && !data?.getData("text/html");
@@ -312,7 +321,7 @@ export function connectRegion(
   const drop = (event: DragEvent) => {
     // The browser itself moves things from one place in the notes to another.
     const { dataTransfer } = event;
-    if (ownDrag !== "" && dataTransfer?.getData(OWN_DRAG) === ownDrag) return;
+    if (isOwnDrag(dataTransfer)) return;
     if (isPlain(dataTransfer)) return;
     event.preventDefault();
     element.focus();

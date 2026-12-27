@@ -6,7 +6,8 @@ import { wakes } from "../../platform/wake";
 
 /** What to show in the place of an image. */
 export type Shown =
-  | { readonly _tag: "Picture"; readonly blob: Blob }
+  /** `notKept`: why it is not on this device now, although it was fetched. */
+  | { readonly _tag: "Picture"; readonly blob: Blob; readonly notKept: StoreError | null }
   /** Not on this device, and at the moment there is no way to get it. */
   | { readonly _tag: "Missing" }
   | { readonly _tag: "Failed" };
@@ -17,7 +18,10 @@ export class Images extends Context.Service<
   {
     /** Stores a file. Returns the block that shows it in a note. */
     readonly add: (file: File) => Effect.Effect<string, UnreadableImage | StoreError>;
-    /** An image, fetched if necessary. While it is missing, it is looked for again. */
+    /**
+     * An image, fetched if necessary. While it is missing, or cannot be kept on this
+     * device, it is looked for again.
+     */
     readonly watch: (id: BlobId, type: string) => Stream.Stream<Shown>;
   }
 >()("@ichinichi/web/Images") {
@@ -51,8 +55,13 @@ export class Images extends Context.Service<
           if (!envelope) return { _tag: "Missing" } as const;
           const bytes = yield* crypto.openBlob(id, envelope);
           // Without space for it, the image can still be shown this once.
-          if (!known) yield* Effect.ignore(blobs.put(id, envelope, true));
-          return { _tag: "Picture", blob: yield* showable(bytes, type) } as const;
+          const notKept = known
+            ? null
+            : yield* blobs.put(id, envelope, true).pipe(
+                Effect.as(null),
+                Effect.catch((error) => Effect.succeed(error)),
+              );
+          return { _tag: "Picture", blob: yield* showable(bytes, type), notKept } as const;
         }).pipe(Effect.orElseSucceed((): Shown => ({ _tag: "Failed" })));
 
       return Images.of({
@@ -64,7 +73,7 @@ export class Images extends Context.Service<
                 Stream.mapEffect(() => find(id, type, fetch)),
               ),
             ),
-            Stream.takeUntil(({ _tag }) => _tag === "Picture"),
+            Stream.takeUntil((shown) => shown._tag === "Picture" && shown.notKept === null),
             Stream.changesWith((a, b) => a._tag === b._tag),
           ),
       });

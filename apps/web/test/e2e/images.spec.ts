@@ -217,9 +217,14 @@ test("a stored image that is damaged says so, and stays in the note", async ({ p
 test("a file dropped beside the text goes to the end, and on a closed day it is refused aloud", async ({ page }) => {
   await open(page, `/#date=${YESTERDAY}`);
   await noteOf(page).pressSequentially("one");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("two");
+  // The caret does not matter here.
+  await noteOf(page).getByText("one").click();
   const file = await draw(page, "image/png", [40, 30], "red");
   await give(page, "drop", null, file);
   await expect(pictures(page)).toHaveCount(1);
+  await stored(page, YESTERDAY, "<div>one</div><div>two</div><div><img ");
   await page.evaluate(() => window.harness.write("01-12-2026", { blocks: ["<div>old</div>"] }));
   await open(page, "/#date=01-12-2026");
   await expect(page.getByText("Read only")).toBeVisible();
@@ -279,4 +284,124 @@ test("a picture that is marked as code stays, on the page and in the note", asyn
   await expect.poll(read).not.toContain("<code>");
   expect(attributes(/<img [^>]*>/.exec((await read()) ?? "")?.[0] ?? "")).toEqual(attributes(image));
   await expect(pictures(page)).toHaveCount(1);
+});
+
+test("the button puts an image into the entry with the caret, not into the box", async ({ page }) => {
+  await open(page, `/#date=${TODAY}`);
+  await composer(page).pressSequentially("one");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("two");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await entries(page).getByText("one").click();
+  await choose(page, await draw(page, "image/png", [40, 30], "red"));
+  await expect(entries(page).locator("img[data-state=Picture]")).toHaveCount(1);
+  await expect(composer(page).locator("img")).toHaveCount(0);
+  await expect(entries(page)).toHaveCount(1);
+  await stored(page, TODAY, "<div>one</div><div><img ");
+  await stored(page, TODAY, "></div><div>two</div>");
+  // Back in the box, it goes there.
+  await composer(page).click();
+  await choose(page, await draw(page, "image/png", [40, 30], "red"));
+  await expect(composer(page).locator("img[data-state=Picture]")).toHaveCount(1);
+});
+
+test("a picker that covers the app does not disturb the entry that is being written", async ({ page }) => {
+  await open(page, `/#date=${TODAY}`);
+  await composer(page).pressSequentially("before");
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Insert image" }).click();
+  const setVisible = (state: "hidden" | "visible") =>
+    page.evaluate((now) => {
+      Object.defineProperty(document, "visibilityState", { value: now, configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+      dispatchEvent(new Event(now === "hidden" ? "blur" : "focus"));
+    }, state);
+  // As on a phone, where the camera is an app of its own.
+  await setVisible("hidden");
+  await page.clock.runFor(60_000);
+  await setVisible("visible");
+  await (await chooser).setFiles(await draw(page, "image/png", [40, 30], "red"));
+  await expect(composer(page).locator("img[data-state=Picture]")).toHaveCount(1);
+  await expect(composer(page)).toHaveText("before");
+  await expect(entries(page)).toHaveCount(0);
+  await page.keyboard.type(" and after");
+  await expect(composer(page)).toHaveText("before and after");
+});
+
+test("the browser asks before it leaves the page while an image is being stored", async ({ page }) => {
+  await open(page, `/#date=${YESTERDAY}`);
+  await noteOf(page).pressSequentially("text");
+  await stored(page, YESTERDAY, "text");
+  let stays = true;
+  const asked: string[] = [];
+  page.on("dialog", (dialog) => {
+    asked.push(dialog.type());
+    void (stays ? dialog.dismiss() : dialog.accept());
+  });
+  const file = await draw(page, "image/png", [40, 30], "red");
+  await page.evaluate(() => window.harness.holdImages(true));
+  await choose(page, file);
+  await page.evaluate(() => location.reload());
+  await expect.poll(() => asked).toEqual(["beforeunload"]);
+  await page.evaluate(() => window.harness.holdImages(false));
+  await expect(pictures(page)).toHaveCount(1);
+
+  // Whoever leaves all the same loses this one image, and nothing else.
+  await page.evaluate(() => window.harness.holdImages(true));
+  await choose(page, file);
+  stays = false;
+  await page.evaluate(() => location.reload());
+  await expect.poll(() => asked).toHaveLength(2);
+  await page.waitForFunction(() => "harness" in window);
+  await expect(noteOf(page)).toContainText("text");
+  await expect(noteOf(page).locator("img")).toHaveCount(1);
+});
+
+test("a drawing with a background is PNG, and so is a big image with one small hole", async ({ page }) => {
+  test.slow();
+  await open(page, `/#date=${YESTERDAY}`);
+  const svg = Buffer.from(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="50" height="20"><rect width="50" height="20" fill="red"/></svg>',
+  );
+  const holed = await page.evaluate(async () => {
+    const canvas = Object.assign(document.createElement("canvas"), { width: 2000, height: 700 });
+    const context = canvas.getContext("2d") as CanvasRenderingContext2D;
+    const pixels = context.createImageData(2000, 700);
+    for (let i = 0; i < pixels.data.length; i++) {
+      pixels.data[i] = i % 4 === 3 ? 255 : Math.floor(Math.random() * 256);
+    }
+    context.putImageData(pixels, 0, 0);
+    context.clearRect(1001, 351, 6, 6);
+    return canvas.toDataURL("image/png").split(",")[1];
+  });
+  await choose(page, [
+    { name: "drawing.svg", mimeType: "image/svg+xml", buffer: svg },
+    { name: "hole.png", mimeType: "image/png", buffer: Buffer.from(holed, "base64") },
+  ]);
+  await expect(pictures(page)).toHaveCount(2, { timeout: 30_000 });
+  const types = await noteOf(page)
+    .locator("img")
+    .evaluateAll((all) => all.map((one) => (one as HTMLElement).dataset.imageType));
+  expect(types).toEqual(["image/png", "image/png"]);
+});
+
+test("a picture that is dragged with its file moves, and is not added again", async ({ page }) => {
+  await open(page, `/#date=${YESTERDAY}`);
+  await noteOf(page).pressSequentially("one");
+  await choose(page, await draw(page, "image/png", [40, 30], "red"));
+  await expect(pictures(page)).toHaveCount(1);
+  // Some browsers add the file. Only the events are tested here, and not the move.
+  await pictures(page).evaluate((image) => {
+    const data = new DataTransfer();
+    data.items.add(new File(["x"], "photo.png", { type: "image/png" }));
+    const init = { bubbles: true, cancelable: true, dataTransfer: data };
+    image.dispatchEvent(new DragEvent("dragstart", init));
+    for (const target of [image, document.body]) target.dispatchEvent(new DragEvent("drop", init));
+  });
+  await noteOf(page).getByText("one").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type("!");
+  await stored(page, YESTERDAY, "one!");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(noteOf(page).locator("img")).toHaveCount(1);
 });

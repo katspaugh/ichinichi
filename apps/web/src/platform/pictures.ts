@@ -54,16 +54,25 @@ function draw(image: HTMLImageElement, width: number, height: number) {
   return { canvas, context };
 }
 
-/** Looks at a small copy, which is enough to notice a transparent area. */
-function isTransparent(image: HTMLImageElement) {
-  const { canvas, context } = draw(image, 100, 100);
+function isTransparent(image: HTMLImageElement, width: number, height: number) {
+  const { canvas, context } = draw(image, width, height);
   const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
-  return data.some((value, index) => index % 4 === 3 && value < 255);
+  for (let i = 3; i < data.length; i += 4) if (data[i] < 255) return true;
+  return false;
 }
 
-async function convert(image: HTMLImageElement, width: number, height: number): Promise<Picture> {
-  const type = isTransparent(image) ? "image/png" : "image/jpeg";
+async function convert(
+  image: HTMLImageElement,
+  from: string,
+  width: number,
+  height: number,
+): Promise<Picture> {
   let scale = Math.min(1, LONGEST_SIDE / Math.max(width, height));
+  // Lines and areas of one colour look bad as JPEG, and JPEG has no transparency.
+  const isDrawing = from === "image/svg+xml";
+  const isPng =
+    isDrawing || (from !== "image/jpeg" && isTransparent(image, width * scale, height * scale));
+  const type = isPng ? "image/png" : "image/jpeg";
   for (;;) {
     const { canvas } = draw(image, width * scale, height * scale);
     const blob = await new Promise<Blob | null>((resolve) =>
@@ -96,7 +105,7 @@ export const readPicture = (file: Blob): Effect.Effect<Picture, UnreadableImage>
         const bytes = new Uint8Array(yield* attempt(() => file.arrayBuffer()));
         return { bytes, type: file.type, width, height };
       }
-      return yield* attempt(() => convert(image, width, height));
+      return yield* attempt(() => convert(image, file.type, width, height));
     }),
   );
 

@@ -632,4 +632,23 @@ describe("an image that has been stored", () => {
     e.send({ _tag: "ImagesAdded", region: { _tag: "Entry", id }, place, images: [image] });
     expect(e.open().text).toEqual([rule, p("a"), image, line, later, p("b")]);
   });
+
+  it("comes before the empty line with the caret, between two others", () => {
+    const e = run();
+    e.load(note([p("a"), line, p("b")], 1));
+    const at = { index: 1, block: line };
+    e.send({ _tag: "ImagesAdded", region: { _tag: "Note" }, place: at, images: [image] });
+    expect(e.open().text).toEqual([p("a"), image, line, p("b")]);
+  });
+
+  it("brings its entry back if the user has emptied that in the meantime", () => {
+    const e = run();
+    e.load(null);
+    e.write([], [p("a")]);
+    const id = e.open().composer ?? "";
+    e.write([p("a")], [line]);
+    expect(e.open().text).toEqual([]);
+    e.send({ _tag: "ImagesAdded", region: { _tag: "Entry", id }, place, images: [image] });
+    expect(e.open().text).toEqual([rule, image, line]);
+  });
 });

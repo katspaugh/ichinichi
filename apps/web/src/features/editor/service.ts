@@ -141,8 +141,10 @@ export class Editors extends Context.Service<
         if (document.visibilityState === "hidden") keepUnsaved();
       };
       const whenClosing = (event: BeforeUnloadEvent) => {
-        // There is no other place left, so the user has to wait for the save.
-        if (!keepUnsaved()) event.preventDefault();
+        // There is no other place left, so the user has to wait for the save. An image
+        // has no other place either until it is stored.
+        const isAdding = Effect.runSync(FiberSet.size(adding)) > 0;
+        if (!keepUnsaved() || isAdding) event.preventDefault();
       };
       if (typeof window !== "undefined") {
         const listeners = new AbortController();
@@ -170,7 +172,14 @@ export class Editors extends Context.Service<
           { concurrency: "unbounded" },
         ),
       ).pipe(Effect.map((days) => days.flat()));
-      const storeAll = Effect.andThen(FiberSet.awaitEmpty(adding), storeTexts);
+      const storeAll = Effect.gen(function* () {
+        const isAdding = (yield* FiberSet.size(adding)) > 0;
+        const left = yield* storeTexts;
+        if (!isAdding) return left;
+        // Text does not wait for images, but then they become part of it.
+        yield* FiberSet.awaitEmpty(adding);
+        return yield* storeTexts;
+      });
       yield* Effect.addFinalizer(() =>
         storeAll.pipe(
           Effect.timeoutOption(PATIENCE),
@@ -231,7 +240,13 @@ export class Editors extends Context.Service<
         },
         watchImage: (id, type, show) => {
           const fiber = Effect.runForkWith(context)(
-            Stream.runForEach(images.watch(id, type), (shown) => Effect.sync(() => show(shown))),
+            Stream.runForEach(images.watch(id, type), (shown) =>
+              Effect.gen(function* () {
+                show(shown);
+                if (shown._tag !== "Picture" || !shown.notKept) return;
+                yield* notices.send({ _tag: "Problem", error: shown.notKept });
+              }),
+            ),
           );
           return () => fiber.interruptUnsafe();
         },

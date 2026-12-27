@@ -79,7 +79,7 @@ function toggleCode() {
   // inserts into a part of a line, but not into a whole one.
   selection.selectAllChildren(line);
   document.execCommand("insertHTML", false, copy.innerHTML);
-  if (line.querySelectorAll("code").length > copy.querySelectorAll("code").length) {
+  if (line.isConnected && line.querySelectorAll("code").length > copy.querySelectorAll("code").length) {
     // Chromium and WebKit put it inside the old code if there is nothing else in the
     // line. This takes that away, but other marks with it.
     selection.selectAllChildren(line);

@@ -265,7 +265,11 @@ it("stops listening when it is disconnected", () => {
 describe("images", () => {
   // Not in the order in which the page would write it, as in notes from elsewhere.
   const image = `<div><img alt="a" data-image-id="i" width="40" height="30" class="old"></div>`;
-  const picture = (): Shown => ({ _tag: "Picture", blob: new Blob(["x"], { type: "image/png" }) });
+  const picture = (): Shown => ({
+    _tag: "Picture",
+    blob: new Blob(["x"], { type: "image/png" }),
+    notKept: null,
+  });
   const onPage = () => element.querySelector("img") as HTMLImageElement;
   beforeEach(() => {
     URL.createObjectURL = vi.fn(() => "blob:one");
@@ -331,9 +335,28 @@ describe("images", () => {
     paste("", ["photo.png"]);
     // A browser gives a copied picture both ways. A copied table is text first.
     paste('<img src="https://a.example/x.png">', ["x.png"]);
+    // Word and Excel add a picture of the text itself.
     paste("<p>cell</p>", ["table.png"]);
     const place = { index: 1, block: p("b") };
     expect(files).toEqual([[["photo.png"], place], [["x.png"], place]]);
     expect(document.execCommand).toHaveBeenCalledExactlyOnceWith("insertHTML", false, "<p>cell</p>");
+  });
+
+  it("are taken together with the text around them", () => {
+    document.execCommand = vi.fn();
+    region.show({ blocks: [p("a")], seen: 0 });
+    caret(textOf(0), 1);
+    paste('<p>caption</p><img src="https://a.example/x.png">', ["x.png"]);
+    expect(document.execCommand).toHaveBeenCalledExactlyOnceWith("insertHTML", false, "<p>caption</p>");
+    expect(files).toEqual([[["x.png"], { index: 0, block: p("a") }]]);
+  });
+
+  it("with an odd id do no harm, and one without an id is not looked for", () => {
+    const odd = ['<div><img data-image-id=""></div>', '<div><img data-image-id="../x y"></div>'];
+    region.show({ blocks: [...odd, p("a")], seen: 0 });
+    expect([...watching.keys()]).toEqual(["../x y"]);
+    expect(onPage().title).toBe("Failed to load image");
+    type(textOf(2), "ab");
+    expect(edits.at(-1)?.after).toEqual([...odd, p("ab")]);
   });
 });

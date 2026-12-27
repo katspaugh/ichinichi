@@ -6,6 +6,9 @@ export type WatchImage = (id: BlobId, type: string, show: (shown: Shown) => void
 
 type Watched = { shown: Shown | null; url: string | null; readonly stop: () => void };
 
+const waiting = { shown: null, url: null };
+const lost = { shown: { _tag: "Failed" }, url: null } as const;
+
 const texts = { Missing: "Not on this device yet", Failed: "Failed to load image" } as const;
 
 /** An empty picture. It keeps the space, so the text does not jump later. */
@@ -30,7 +33,9 @@ export function showPictures(
   const all = () => element.querySelectorAll<HTMLImageElement>("img[data-image-id]");
 
   function apply(image: HTMLImageElement) {
-    const { shown = null, url = null } = watched.get(image.dataset.imageId ?? "") ?? {};
+    const { imageId: id } = image.dataset;
+    // Nobody can find one without an id.
+    const { shown, url } = id ? (watched.get(id) ?? waiting) : lost;
     const state = shown === null ? "Loading" : shown._tag;
     const src = url ?? empty(image);
     if (image.getAttribute("src") === src && image.dataset.state === state) return;

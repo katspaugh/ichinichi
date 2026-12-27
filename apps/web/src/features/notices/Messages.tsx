@@ -3,6 +3,7 @@ import { Button } from "../../ui/Button";
 import { dayName } from "../../ui/dates";
 import { explain } from "../../ui/problems";
 import { Navigation } from "../navigation";
+import { byReason } from "./machine";
 import styles from "./Messages.module.css";
 import { Notices } from "./service";
 
@@ -24,15 +25,14 @@ export function Messages() {
       </div>
     );
   }
-  if (notAdded) {
-    const names = notAdded.names.map((name) => `“${name}”`).join(", ");
+  if (notAdded.length > 0) {
     return (
       <div className={styles.toast} role="alert">
         <span className={styles.message}>
-          Not added: {names}. {explain(notAdded.error)}
+          {byReason(notAdded).join(" ")}
         </span>
         <div className={styles.actions}>
-          <Button onClick={() => send({ _tag: "Dismissed" })}>Dismiss</Button>
+          <Button onClick={() => send({ _tag: "ImagesDismissed" })}>Dismiss</Button>
         </div>
       </div>
     );

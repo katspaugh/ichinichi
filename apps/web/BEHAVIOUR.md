@@ -127,13 +127,15 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
 - [x] An image that cannot be read shows "Failed to load image".
 - [x] Opening the phone's camera or picker does not disturb the entry being written.
 - [x] **Differs:** an image appears on its own line after the caret's line once it is
-      safely stored. There is no placeholder, so closing the browser halfway leaves
-      no broken image in the note.
+      safely stored. An empty line with the caret stays below it, to go on writing.
+      There is no placeholder, so closing the browser halfway leaves no broken image in
+      the note, and the browser asks before that.
 - [x] **Differs:** formats that can carry scripts, such as SVG, are converted to PNG.
 - [x] **Differs:** several files can be added at once. A file that cannot be added is
-      named in a message with the reason, and the text stays as it was.
+      named in a message with its reason, and the text stays as it was.
 - [x] **Differs:** an image that is not on this device yet keeps its space and says so.
-      It is looked for again when sync starts and when the app is opened again.
+      It is looked for again when sync starts and when the app is opened again. One
+      that arrives but does not fit on this device is shown, and a message says so.
 - [x] **Differs:** a file dropped beside the text is added at the end, and does not
       replace the app in its tab. On a day that is read only, a message says so.
 - [ ] A line that shows where a dragged image will land. [Later]

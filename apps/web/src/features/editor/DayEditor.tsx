@@ -16,7 +16,7 @@ import list from "./Entries.module.css";
 import card from "./Entry.module.css";
 import { modeOf, type EditorEvent, type Open, type Place, type Region } from "./machine";
 import { moonOn } from "./moon";
-import { connectRegion, type Region as TextRegion } from "./region";
+import { connectRegion, isOwnDrag, type Region as TextRegion } from "./region";
 import { Editors } from "./service";
 
 type Send = (event: EditorEvent) => void;
@@ -38,19 +38,26 @@ function useText(day: Day, blocks: Blocks, seen: number, region: () => Region, s
   );
 }
 
-/** Lets the user choose images. They go where the caret was when the button was pressed. */
+/** A text that the user may be writing in. */
+interface TextOnPage {
+  readonly region: () => Region;
+  readonly connection: { readonly current: TextRegion | null };
+}
+
+/**
+ * Lets the user choose images. They go where the caret was when the button was pressed.
+ * If it was in none of the texts that `texts` returns, they go to the end of the first.
+ */
 function ImageButton({
   day,
-  region,
-  text,
+  texts,
 }: {
   readonly day: Day;
-  readonly region: () => Region;
-  readonly text: { readonly current: TextRegion | null };
+  readonly texts: () => readonly [TextOnPage, ...TextOnPage[]];
 }) {
   const { addImages } = useService(Editors);
   const input = useRef<HTMLInputElement>(null);
-  const target = useRef<Place | null>(null);
+  const target = useRef<{ readonly region: Region; readonly place: Place | null }>(null);
   return (
     <div className={list.toolbar}>
       <button
@@ -62,7 +69,10 @@ function ImageButton({
         onPointerDown={(event) => event.preventDefault()}
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => {
-          target.current = text.current?.place() ?? null;
+          const all = texts();
+          const places = all.map(({ connection }) => connection.current?.place() ?? null);
+          const at = Math.max(0, places.findIndex(Boolean));
+          target.current = { region: all[at].region(), place: places[at] };
           input.current?.click();
         }}
       >
@@ -78,7 +88,8 @@ function ImageButton({
           const files = [...(currentTarget.files ?? [])];
           // Or the same file could not be chosen a second time.
           currentTarget.value = "";
-          if (files.length > 0) addImages(day, region(), target.current, files);
+          if (files.length === 0 || !target.current) return;
+          addImages(day, target.current.region, target.current.place, files);
         }}
       />
     </div>
@@ -153,6 +164,7 @@ function EntryCard({
   seen,
   isNew,
   canRemove,
+  onFocus,
   send,
 }: {
   readonly day: Day;
@@ -160,10 +172,12 @@ function EntryCard({
   readonly seen: number;
   readonly isNew: boolean;
   readonly canRemove: boolean;
+  readonly onFocus: (text: TextOnPage) => void;
   readonly send: Send;
 }) {
   const { id, label, blocks } = entry;
-  const [connect] = useText(day, blocks, seen, () => ({ _tag: "Entry", id }), send);
+  const region = (): Region => ({ _tag: "Entry", id });
+  const [connect, connection] = useText(day, blocks, seen, region, send);
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const element = event.currentTarget;
     if (isSubmit(event) || event.key === "Escape") {
@@ -187,6 +201,7 @@ function EntryCard({
         ref={connect}
         className={`${content.content} ${card.cardContent}`}
         aria-label={label ? `Entry at ${label}` : "Entry"}
+        onFocus={() => onFocus({ region, connection })}
         onKeyDown={onKeyDown}
       />
     </div>
@@ -213,6 +228,7 @@ function Entries({
     region,
     send,
   );
+  const focused = useRef<TextOnPage | null>(null);
   const addToNewEntry = useCallback<AddToNewEntry>((blocks) => box.current?.append(blocks), [box]);
   const entries = entriesOf(state.text).filter(({ id }) => id !== state.composer);
   return (
@@ -229,11 +245,15 @@ function Entries({
             seen={state.seen}
             isNew={entry.id === state.finished}
             canRemove={entries.length > 1}
+            onFocus={(text) => void (focused.current = text)}
             send={send}
           />
         ))}
       </div>
-      <ImageButton day={state.day} region={region} text={box} />
+      <ImageButton
+        day={state.day}
+        texts={() => [{ region, connection: box }, ...(focused.current ? [focused.current] : [])]}
+      />
     </>
   );
 }
@@ -283,7 +303,7 @@ function Page({ state, send }: { readonly state: Open; readonly send: Send }) {
         aria-label="Note"
         data-placeholder={emptyMessage(state.day)}
       />
-      <ImageButton day={state.day} region={region} text={text} />
+      <ImageButton day={state.day} texts={() => [{ region, connection: text }]} />
     </div>
   );
 }
@@ -322,6 +342,12 @@ export function DayEditor({ day, header, extras }: DayParts & { readonly day: Da
   useWindowEvent("drop", (event) => {
     const files = [...(event.dataTransfer?.files ?? [])];
     if (event.defaultPrevented || files.length === 0) return;
+    if (isOwnDrag(event.dataTransfer)) {
+      const isOnText = event.target instanceof Element && event.target.closest("[contenteditable]");
+      // There the browser moves it.
+      if (!isOnText) event.preventDefault();
+      return;
+    }
     event.preventDefault();
     const region: Region =
       mode === "entries" ? { _tag: "Composer", rule: ruleFor(new Date()) } : { _tag: "Note" };

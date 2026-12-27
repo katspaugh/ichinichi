@@ -31,6 +31,8 @@ declare global {
       setDeaf: (isDeaf: boolean) => void;
       /** Lets every attempt to store something fail. */
       setFull: (isFull: boolean) => void;
+      /** Lets images wait before they are stored, until it is called with false. */
+      holdImages: (isHeld: boolean) => void;
       /** Puts images on the server, by id, as base64. Turns sync of images on. */
       offerImages: (images: Record<string, string>) => Promise<void>;
       /** What a feature under the box for a new entry gets. */
@@ -40,6 +42,8 @@ declare global {
 }
 
 const trouble = { isDeaf: false, isFull: false };
+let imagesMayPass = Promise.resolve();
+let letImagesPass = () => {};
 const orFull = <A, E>(write: Effect.Effect<A, E>): Effect.Effect<A, E | StoreFull> =>
   Effect.suspend((): Effect.Effect<A, E | StoreFull> =>
     trouble.isFull ? Effect.fail(new StoreFull()) : write,
@@ -59,7 +63,9 @@ const records = Layer.effect(
 const blobs = Layer.effect(
   BlobStore,
   Effect.map(BlobStore, (store) =>
-    BlobStore.of({ ...store, put: (...args) => orFull(store.put(...args)) }),
+    BlobStore.of({ ...store, put: (...args) =>
+        Effect.andThen(Effect.promise(() => imagesMayPass), orFull(store.put(...args))),
+    }),
   ),
 );
 const storage = Layer.mergeAll(records, blobs).pipe(Layer.provideMerge(realStorage));
@@ -101,6 +107,10 @@ window.harness = {
   addToNewEntry: (blocks) => addToNewEntry?.(blocks),
   setDeaf: (isDeaf) => void (trouble.isDeaf = isDeaf),
   setFull: (isFull) => void (trouble.isFull = isFull),
+  holdImages: (isHeld) => {
+    letImagesPass();
+    if (isHeld) imagesMayPass = new Promise((resolve) => (letImagesPass = resolve));
+  },
   offerImages: (images) =>
     runtime.runPromise(
       Effect.gen(function* () {

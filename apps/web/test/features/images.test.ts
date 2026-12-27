@@ -1,14 +1,34 @@
-import { BlobId, BlobStore, JournalCrypto, Offline, type Envelope } from "@ichinichi/contracts";
+import { BlobId, BlobStore, JournalCrypto, Offline, StoreFull, type Envelope } from "@ichinichi/contracts";
 import { FakeCrypto, MemoryBlobStore, runTest } from "@ichinichi/testing";
 import { Deferred, Effect, Layer, Stream, type Scope } from "effect";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Images, type Shown } from "../../src/features/editor/images";
 import { RemoteImages, type FetchImage } from "../../src/platform/remoteImages";
+
+const page = vi.hoisted(() => {
+  // The page itself is not needed here, only what it says when it can be seen again.
+  const document = Object.assign(new EventTarget(), { visibilityState: "visible" });
+  Object.assign(globalThis, { document });
+  return document;
+});
+const wake = () => void page.dispatchEvent(new Event("visibilitychange"));
+
+let isFull = false;
+afterEach(() => void (isFull = false));
+const blobs = Layer.effect(
+  BlobStore,
+  Effect.map(BlobStore, (store) =>
+    BlobStore.of({
+      ...store,
+      put: (...args) => Effect.suspend(() => (isFull ? Effect.fail(new StoreFull()) : store.put(...args))),
+    }),
+  ),
+).pipe(Layer.provide(MemoryBlobStore.layer));
 
 const id = BlobId.make("image");
 const bytes = Uint8Array.from([1, 2, 3]);
 const layer = Images.layer.pipe(
-  Layer.provideMerge(Layer.mergeAll(MemoryBlobStore.layer, FakeCrypto.layer(), RemoteImages.layer)),
+  Layer.provideMerge(Layer.mergeAll(blobs, FakeCrypto.layer(), RemoteImages.layer)),
 );
 const seal = Effect.flatMap(JournalCrypto, (crypto) => crypto.sealBlob(id, bytes));
 
@@ -106,6 +126,38 @@ describe("showing an image", () => {
         yield* (yield* RemoteImages).provideWhileOpen(() => Effect.succeed(wrong));
         expect(tags(yield* watching(1, Effect.void))).toEqual(["Failed"]);
         expect(yield* (yield* BlobStore).get(id)).toBeNull();
+      }),
+    ));
+
+  it("asks the same source again when the app wakes", () =>
+    test(
+      Effect.gen(function* () {
+        const envelope = yield* seal;
+        let asked = 0;
+        // The other device had not sent it yet when it was asked for the first time.
+        const source: FetchImage = () => Effect.sync(() => (++asked > 1 ? envelope : null));
+        yield* (yield* RemoteImages).provideWhileOpen(source);
+        const seen = yield* watching(2, Effect.sync(wake));
+        expect(tags(seen)).toEqual(["Missing", "Picture"]);
+        expect(asked).toBe(2);
+      }),
+    ));
+
+  it("shows an image that cannot be kept, says why, and tries again when the app wakes", () =>
+    test(
+      Effect.gen(function* () {
+        const store = yield* BlobStore;
+        const envelope = yield* seal;
+        yield* (yield* RemoteImages).provideWhileOpen(() => Effect.succeed(envelope));
+        isFull = true;
+        const seen = yield* watching(1, Effect.void);
+        expect(seen).toMatchObject([{ _tag: "Picture", notKept: { _tag: "StoreFull" } }]);
+        expect(yield* store.get(id)).toBeNull();
+        isFull = false;
+        wake();
+        while (!(yield* store.get(id))) yield* Effect.sleep(5);
+        // It is on the screen already.
+        expect(seen).toHaveLength(1);
       }),
     ));
 });
