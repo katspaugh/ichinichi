@@ -86,6 +86,23 @@ test.describe('Note Editing', () => {
     await expect(getEntries(page)).toHaveText(['Entry edited']);
   });
 
+  test('keeps an unfinished edit of an entry after closing the tab', async ({ page, context, helpers }) => {
+    await helpers.openNote(helpers.getTodayDate());
+    await helpers.addEntry('Entry');
+    await helpers.waitForSave();
+    await getEntries(page).first().click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' edited');
+    const url = page.url();
+    const closed = page.waitForEvent('close');
+    await page.close({ runBeforeUnload: true });
+    await closed;
+
+    const newTab = await context.newPage();
+    await newTab.goto(url);
+    await expect(getEntries(newTab)).toHaveText(['Entry edited']);
+  });
+
   test('keeps text typed on a past day just before a reload', async ({ page, helpers }) => {
     const yesterday = new Date();
     yesterday.setDate(yesterday.getDate() - 1);

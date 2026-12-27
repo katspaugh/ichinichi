@@ -147,13 +147,13 @@ export function LogEntry({
     // The entry can have the focus without a click, for example after Tab
     if (!isEditingRef.current) {
       handleStartEdit();
-      startRef.current.html = "";
+      startRef.current.html = html;
     }
     if (editorRef.current) {
       applyTextTransforms(editorRef.current);
       applySectionColors(editorRef.current);
     }
-  }, [handleStartEdit]);
+  }, [handleStartEdit, html]);
 
   useSectionTransform(editorRef, handleInput);
 

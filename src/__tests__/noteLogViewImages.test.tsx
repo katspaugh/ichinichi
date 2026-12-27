@@ -20,10 +20,12 @@ const imageRepository = {
   deleteByNoteDate: vi.fn().mockResolvedValue(ok(undefined)),
 };
 
+const setDraft = vi.hoisted(() => vi.fn());
 vi.mock("../contexts/noteRepositoryContext", () => ({
   useNoteRepositoryContext: () => ({
     imageRepository,
     weather: null,
+    setDraft,
     noteSections: new Map(),
   }),
 }));
@@ -112,6 +114,24 @@ describe("NoteLogView image uploads", () => {
   afterEach(() => {
     window.history.replaceState({}, "", "/");
     delete (globalThis as { caches?: unknown }).caches;
+  });
+
+  it("keeps a photo that is uploading if the page may come back", async () => {
+    const upload = deferUpload("img-1");
+    const { editor, fileInput } = renderView();
+    editor.textContent = "my draft";
+    pickFile(fileInput);
+
+    fireEvent(window, Object.assign(new Event("pagehide"), { persisted: true }));
+    expect(setDraft).toHaveBeenLastCalledWith({
+      content: expect.stringMatching(/>my draft$/), base: expect.any(String),
+    });
+    expect(editor.querySelector('img[data-image-id="uploading"]')).not.toBeNull();
+
+    // The entry waited for the photo
+    await act(async () => upload.resolve());
+    expect(setDraft).toHaveBeenLastCalledWith(null);
+    expect(editor.textContent).toBe("");
   });
 
   it("inserts a picked image into the composer once uploaded", async () => {

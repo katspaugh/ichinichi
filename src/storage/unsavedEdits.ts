@@ -18,6 +18,11 @@ export interface UnsavedEdits {
   keep(edit: UnsavedEdit): void;
   /** The database has this edit now. */
   stored(edit: UnsavedEdit): void;
+  /**
+   * The note with an entry that is still being written, or null. Only needed if
+   * the browser ends the page while it is in the background.
+   */
+  setDraft(edit: UnsavedEdit | null): void;
 }
 
 // Every tab has its own entries, because each knows only its own base
@@ -27,15 +32,20 @@ const prefixOf = (journal: string) => `${STORAGE_PREFIX}unsaved_edit_v1_${journa
 
 export function createUnsavedEdits(journal: string): UnsavedEdits {
   const edits = new Map<string, UnsavedEdit>();
-  const keyOf = (date: string) => `${prefixOf(journal)}${date}_${TAB_ID}`;
+  const keyOf = (name: string) => `${prefixOf(journal)}${name}_${TAB_ID}`;
+
+  function put(key: string, edit: UnsavedEdit | null) {
+    try {
+      if (edit) localStorage.setItem(key, JSON.stringify(edit));
+      else localStorage.removeItem(key);
+    } catch (error) {
+      reportError("unsavedEdits.put", error);
+    }
+  }
 
   function write(edit: UnsavedEdit) {
     edits.set(edit.date, edit);
-    try {
-      localStorage.setItem(keyOf(edit.date), JSON.stringify(edit));
-    } catch (error) {
-      reportError("unsavedEdits.write", error);
-    }
+    put(keyOf(edit.date), edit);
   }
 
   return {
@@ -50,12 +60,9 @@ export function createUnsavedEdits(journal: string): UnsavedEdits {
         return;
       }
       edits.delete(date);
-      try {
-        localStorage.removeItem(keyOf(date));
-      } catch (error) {
-        reportError("unsavedEdits.remove", error);
-      }
+      put(keyOf(date), null);
     },
+    setDraft: (edit) => put(keyOf("draft"), edit),
   };
 }
 
@@ -72,8 +79,11 @@ export async function restoreUnsavedEdits(
   }
   for (const key of keys) {
     try {
-      const edit = parseUnsavedEdit(JSON.parse(localStorage.getItem(key) ?? "null"));
-      if (edit && (await save(edit))) localStorage.removeItem(key);
+      const raw = localStorage.getItem(key);
+      const edit = parseUnsavedEdit(JSON.parse(raw ?? "null"));
+      if (!edit || !(await save(edit))) continue;
+      // Its tab may still be open and have written newer text meanwhile
+      if (localStorage.getItem(key) === raw) localStorage.removeItem(key);
     } catch (error) {
       // Opening the journal matters more; the edit stays for the next start
       reportError("unsavedEdits.restore", error);

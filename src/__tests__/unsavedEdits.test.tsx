@@ -2,29 +2,28 @@
 import { act, fireEvent, render, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { NoteLogView } from "../components/NoteLog/NoteLogView";
+import { NoteRepositoryContext } from "../contexts/noteRepositoryContext";
 import { ServiceContext, type ServiceContextValue } from "../contexts/serviceContext";
 import { AppMode } from "../hooks/useAppMode";
 import { useNoteRepository } from "../hooks/useNoteRepository";
+import { createE2eeService } from "../services/e2eeService";
+import type { ImageRepository } from "../storage/imageRepository";
 import { createAppDatabase, type AppDatabase } from "../storage/rxdb/database";
 import { RxDBNoteRepository } from "../storage/rxdb/noteRepository";
 import { createUnsavedEdits, restoreUnsavedEdits, type UnsavedEdit } from "../storage/unsavedEdits";
 import { mergeNotes } from "../utils/mergeNotes";
+import { fakeSupabase, noteRow } from "./helpers/fakeSupabase";
 
-const imageRepository = vi.hoisted(() => ({
-  upload: vi.fn(() => new Promise(() => {})),
+const imageRepository = {
+  upload: vi.fn(() => new Promise<never>(() => {})),
   get: vi.fn(async () => ({ ok: true, value: null })),
   getUrl: vi.fn(async () => ({ ok: true, value: null })),
   getByNoteDate: vi.fn(async () => ({ ok: true, value: [] })),
-}));
+} as unknown as ImageRepository;
 vi.mock("../contexts/weatherContext", () => ({
   useWeatherContext: () => ({
     state: { showWeather: false, dailyWeather: null },
     formatWeatherLabel: () => null,
-  }),
-}));
-vi.mock("../contexts/noteRepositoryContext", () => ({
-  useNoteRepositoryContext: () => ({
-    imageRepository, weather: null, setWeather: vi.fn(), noteSections: new Map(),
   }),
 }));
 vi.mock("../contexts/routingContext", () => ({
@@ -85,6 +84,16 @@ describe("unsaved edits", () => {
     vi.restoreAllMocks();
   });
 
+  it("are not removed if their tab writes newer text during the restore", async () => {
+    const otherTab = createUnsavedEdits("j");
+    otherTab.keep({ date: day, content: "older", base: "" });
+    await restoreUnsavedEdits("j", async () => {
+      otherTab.keep({ date: day, content: "newer", base: "" });
+      return true;
+    });
+    expect(await readEdits("j")).toEqual([{ date: day, content: "newer", base: "" }]);
+  });
+
   it("are stored even if another one is damaged", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const edits = createUnsavedEdits("j");
@@ -111,12 +120,14 @@ describe("closing the page", () => {
   const Day = () => {
     const notes = useJournal();
     return (
-      <NoteLogView
-        date={day}
-        content={notes.content}
-        onChange={notes.setContent}
-        isContentReady={notes.isContentReady}
-      />
+      <NoteRepositoryContext.Provider value={{ ...notes, imageRepository }}>
+        <NoteLogView
+          date={day}
+          content={notes.content}
+          onChange={notes.setContent}
+          isContentReady={notes.isContentReady}
+        />
+      </NoteRepositoryContext.Provider>
     );
   };
   beforeEach(async () => {
@@ -152,15 +163,89 @@ describe("closing the page", () => {
     view.unmount();
   });
 
-  it("keeps the composer text while a photo is uploading", async () => {
+  async function openWithUpload() {
     const view = await openDay();
     view.getByLabelText("New entry").textContent = "my draft";
     const input = view.container.querySelector<HTMLInputElement>("input[type=file]")!;
     await act(async () => {
       fireEvent.change(input, { target: { files: [new File(["x"], "photo.jpg", { type: "image/jpeg" })] } });
     });
+    return view;
+  }
+  function setVisibility(state: DocumentVisibilityState) {
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue(state);
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+  }
+
+  it("keeps the text of a hidden page that waits for a photo", async () => {
+    const view = await openWithUpload();
+    setVisibility("hidden");
+    // The browser may end the page now, without another event
+    expect((await unsavedText())[0]).toMatch(/>my draft$/);
+
+    setVisibility("visible");
+    expect(entries()).toEqual([]);
+    expect(view.getByLabelText("New entry").textContent).toBe("my draft");
+    expect(view.container.querySelector("img")).not.toBeNull();
+    view.unmount();
+    vi.restoreAllMocks();
+  });
+
+  it("keeps the text while the camera or the file picker covers the page", async () => {
+    const view = await openDay();
+    view.getByLabelText("New entry").textContent = "my draft";
+    fireEvent.click(view.getByRole("button", { name: /photo|image/i }));
+    setVisibility("hidden");
+    expect((await unsavedText())[0]).toMatch(/>my draft$/);
+    expect(view.getByLabelText("New entry").textContent).toBe("my draft");
+    setVisibility("visible");
+    expect(entries()).toEqual([]);
+    view.unmount();
+    vi.restoreAllMocks();
+  });
+
+  it("keeps the composer text while a photo is uploading", async () => {
+    const view = await openWithUpload();
     act(() => void window.dispatchEvent(new Event("pagehide")));
     expect((await unsavedText())[0]).toMatch(/>my draft$/);
+    view.unmount();
+  });
+
+  it("uploads the text of a signed-in user, next to a change from another device", async () => {
+    const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, ["encrypt", "decrypt"]);
+    const e2ee = createE2eeService({ activeKeyId: "known", getKey: () => key });
+    const sealed = await e2ee.encryptNoteContent({ content: entry("08", "one") + entry("10", "other device") });
+    if (!sealed) throw new Error("could not prepare the server note");
+    const rows = [{ ...noteRow(1), ciphertext: sealed.ciphertext, nonce: sealed.nonce }];
+    createUnsavedEdits(db.name).keep({
+      date: day, content: entry("08", "one") + entry("09", "mine"), base: entry("08", "one"),
+    });
+
+    const cloud = {
+      supabase: fakeSupabase(rows), e2eeFactory: { create: createE2eeService },
+    } as unknown as ServiceContextValue;
+    const keyring = new Map([["known", key]]);
+    const view = renderHook(
+      () =>
+        useNoteRepository({
+          mode: AppMode.Cloud, journalId, vaultKey: key, keyring, activeKeyId: "known", date: day, year: 2024,
+        }),
+      {
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <ServiceContext.Provider value={cloud}>{children}</ServiceContext.Provider>
+        ),
+      },
+    );
+    const all = entry("08", "one") + entry("09", "mine") + entry("10", "other device");
+    await waitFor(() => expect(view.result.current.content).toBe(all), { timeout: 3000 });
+    await waitFor(async () => {
+      const [row] = rows;
+      const onServer = await e2ee.decryptNoteRecord({
+        keyId: row.key_id, ciphertext: row.ciphertext, nonce: row.nonce,
+      });
+      expect(onServer?.content).toBe(all);
+    }, { timeout: 3000 });
+    expect(entries()).toEqual([]);
     view.unmount();
   });
 

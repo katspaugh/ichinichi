@@ -45,6 +45,8 @@ export interface UseNoteRepositoryReturn {
   content: string;
   /** `base` is the text the edit started from. */
   setContent: (content: string, base: string) => void;
+  /** Keeps the day with an unfinished entry in case the page ends in the background. */
+  setDraft: (draft: { content: string; base: string } | null) => void;
   hasEdits: boolean;
   isSaving: boolean;
   hasNote: (date: string) => boolean;
@@ -730,6 +732,13 @@ export function useNoteRepository({
     [date, repository, saveEdit, unsavedEdits],
   );
 
+  const setDraft = useCallback(
+    (draft: { content: string; base: string } | null) => {
+      if (date) unsavedEdits?.setDraft(draft && { date, ...draft });
+    },
+    [date, unsavedEdits],
+  );
+
   // Finish the last edit in its original journal when switching accounts.
   useEffect(() => {
     return () => {
@@ -796,6 +805,7 @@ export function useNoteRepository({
     canSync,
     content: state.localContent,
     setContent,
+    setDraft,
     hasEdits: state.hasEdits,
     isSaving: state.isSaving,
     hasNote,

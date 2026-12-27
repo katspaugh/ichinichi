@@ -262,7 +262,7 @@ export function parseSupabaseImageRow(data: unknown): SupabaseImageRow | null {
   return data as unknown as SupabaseImageRow;
 }
 
-// ── IDB Key Arrays ──────────────────────────────────────────────────
+// ── Unsaved Edits ───────────────────────────────────────────────────
 
 export function parseUnsavedEdit(data: unknown): { date: string; content: string; base: string } | null {
   if (!isObject(data)) return null;
@@ -270,6 +270,8 @@ export function parseUnsavedEdit(data: unknown): { date: string; content: string
   if (typeof date !== "string" || typeof content !== "string" || typeof base !== "string") return null;
   return { date, content, base };
 }
+
+// ── IDB Key Arrays ──────────────────────────────────────────────────
 
 export function parseStringArray(data: unknown): string[] | null {
   if (!Array.isArray(data)) return null;

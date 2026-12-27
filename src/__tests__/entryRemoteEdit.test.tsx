@@ -16,7 +16,7 @@ vi.mock("../contexts/weatherContext", () => ({
 }));
 vi.mock("../contexts/noteRepositoryContext", () => ({
   useNoteRepositoryContext: () => ({
-    imageRepository: null, weather: null, setWeather: vi.fn(), noteSections: new Map(),
+    imageRepository: null, weather: null, setWeather: vi.fn(), setDraft: vi.fn(), noteSections: new Map(),
   }),
 }));
 vi.mock("../contexts/routingContext", () => ({
@@ -125,6 +125,18 @@ describe("editing an entry that another device changes meanwhile", () => {
     fireEvent.blur(two);
     await expectStored(entry("08", "one") + entry("09", "two, mine"));
     view.unmount();
+  });
+
+  it("drops an edit cancelled with Escape", async () => {
+    const view = await openDay();
+    const two = view.find("two");
+    two.textContent = "two, mine";
+    fireEvent.input(two);
+    fireEvent.keyDown(two, { key: "Escape" });
+    fireEvent.blur(two);
+    view.unmount();
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    await expectStored(entry("08", "one") + entry("09", "two"));
   });
 
   it("deletes an emptied entry nobody else changed", async () => {
