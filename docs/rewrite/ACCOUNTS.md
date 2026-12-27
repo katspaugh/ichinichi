@@ -42,8 +42,8 @@ Steps, each only after the owner's word:
    migration was only applied after the older ones, so try it alone on a local Supabase first.
 2. Put a trial build on another address, with `VITE_SUPABASE_URL` and
    `VITE_SUPABASE_PUB_KEY` of the new project and `VITE_OLD_SUPABASE_URL` and
-   `VITE_OLD_SUPABASE_PUB_KEY` of the current one. Move one account and compare its notes. So far the import from an
-   account was only tried against a stand-in for the server.
+   `VITE_OLD_SUPABASE_PUB_KEY` of the current one. Move one account and compare
+   its notes. So far the import from an account was only tried against a stand-in.
 3. Build the offer at the first start. **Without it, people would open an empty journal:**
    today the import is only in the settings.
 4. Replace the app **at the same address**. A browser keeps notes for each address, so
