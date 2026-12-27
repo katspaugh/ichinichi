@@ -402,7 +402,7 @@ function SignOut({ scene, send }: Props<"SignOut">) {
       )}
       {unsynced !== null && (
         <Note>
-          They stay in this browser, where somebody else who uses it could still get at them.
+          The notes stay in this browser, where somebody else who uses it could still get at them.
         </Note>
       )}
       <Problem error={error} />
