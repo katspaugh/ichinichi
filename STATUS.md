@@ -133,7 +133,8 @@ Elsewhere:
   refused on the web.
 - The address of the open day goes to the app's own host with every file it loads
   (`Referrer-Policy`).
-- Text in the box for a new entry is lost when the page is closed or loaded again before
-  the entry is saved, also after 12 seconds. The new app keeps it.
+- Text in the box for a new entry is lost when the page is loaded again before the entry
+  is saved, in 4 of 4 tries. `docs/app-spec.md` says that leaving the page saves it. The
+  new app keeps it.
 - With the month hidden, the date covers part of the app's name on a window 1280 pixels
   wide. The new app has the same styles, so it does this as well.
