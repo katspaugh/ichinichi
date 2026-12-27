@@ -24,7 +24,7 @@ vi.mock("../contexts/weatherContext", () => ({
 }));
 vi.mock("../contexts/noteRepositoryContext", () => ({
   useNoteRepositoryContext: () => ({
-    imageRepository, weather: null, setWeather: vi.fn(), noteSections: new Map(),
+    imageRepository, weather: null, setWeather: vi.fn(), setDraft: vi.fn(), noteSections: new Map(),
   }),
 }));
 vi.mock("../contexts/routingContext", () => ({

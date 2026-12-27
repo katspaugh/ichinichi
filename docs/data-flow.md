@@ -14,6 +14,10 @@ the user signs out (`src/storage/deviceJournal.ts`).
 | `notes` | `date` | content, updatedAt, isDeleted, weather, sectionTypes |
 | `images` | `id` | metadata, with the image file as an attachment |
 
+A closing page does not wait for the database. An edit is therefore also written
+to localStorage until the database has it, and what is left there is stored at the
+next start (`src/storage/unsavedEdits.ts`).
+
 **Notes and images are not encrypted on the device.** Encryption happens only on
 the way to Supabase.
 
