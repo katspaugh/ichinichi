@@ -1,6 +1,7 @@
 name: database
 
-# Tests the encrypted journal tables and their client on a throwaway Supabase.
+# Tests the encrypted journal tables, their client, and two devices that sync, on a
+# throwaway Supabase.
 on:
   push:
     branches:
@@ -8,6 +9,7 @@ on:
     paths:
       - "supabase/migrations/**"
       - "packages/**"
+      - "apps/web/**"
       # Shared by all tests. A change there once blocked the server these tests need.
       - "vitest.setup.ts"
       - "vitest.config.ts"
@@ -39,3 +41,16 @@ jobs:
 
       - name: Database tests
         run: yarn vitest run packages/remote-supabase
+
+      - name: Install the browser
+        run: yarn workspace @ichinichi/web playwright install --with-deps chromium
+
+      - name: Two devices
+        run: yarn workspace @ichinichi/web test:cloud
+
+      - name: Keep traces of failed tests
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: two-devices
+          path: apps/web/test-results
