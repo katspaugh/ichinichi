@@ -97,71 +97,73 @@ async function openBuilt(page: Page) {
   return { refused, before };
 }
 
-test.skip(({ browserName }) => browserName === "webkit", NO_BLOBS);
-
 const expectOnce = async (page: Page, day: string, ...texts: string[]) => {
   await page.goto(`${BUILT}/?date=${day}`);
   for (const text of texts) await expect(page.getByText(text)).toHaveCount(1);
 };
 
-test("the built app copies the old app's notes within its security policy, and changes none of them", async ({
-  page,
-}) => {
-  // Two whole imports, next to other tests.
-  test.slow();
-  const { refused, before } = await openBuilt(page);
-  const dialog = await openImport(page);
-  await expect(dialog).toContainText("notes cannot be read");
-  await unlock(dialog, "not the password");
-  await expect(dialog.getByRole("alert")).toHaveText(/does not open the notes/);
-  await unlock(dialog, "old local password");
-  await expect(dialog).toContainText(
-    "Found on this device: 7 days with notes, 2 images, and 2 deleted notes.",
-  );
-  await expect(dialog).toContainText("1 note cannot be read.");
-  // One account, and notes from before it: both are ticked.
-  await expect(dialog.getByRole("checkbox", { checked: true })).toHaveCount(2);
-  await dialog.getByRole("button", { name: "Copy notes" }).click();
-  await expect(dialog).toContainText("7 days and 2 images copied and checked.");
-  await expect(dialog.getByRole("listitem")).toHaveText([/March 5, 2026: not brought over/]);
-  await expect(dialog).toContainText("The old notes are still in the old app");
-  expect(await oldData(page)).toEqual(before);
+test.describe("with images that the old app left in the browser", () => {
+  test.skip(({ browserName }) => browserName === "webkit", NO_BLOBS);
 
-  await expectOnce(page, "10-03-2026", "5 km", "loose & bold text");
-  await openImport(page);
-  await unlock(dialog, "old local password");
-  await dialog.getByRole("button", { name: "Copy notes" }).click();
-  await expect(dialog).toContainText("Nothing new was copied.");
-  await expectOnce(page, "10-03-2026", "5 km", "loose & bold text");
+  test("the built app copies the old app's notes within its security policy, and changes none of them", async ({
+    page,
+  }) => {
+    // Two whole imports, next to other tests.
+    test.slow();
+    const { refused, before } = await openBuilt(page);
+    const dialog = await openImport(page);
+    await expect(dialog).toContainText("notes cannot be read");
+    await unlock(dialog, "not the password");
+    await expect(dialog.getByRole("alert")).toHaveText(/does not open the notes/);
+    await unlock(dialog, "old local password");
+    await expect(dialog).toContainText(
+      "Found on this device: 7 days with notes, 2 images, and 2 deleted notes.",
+    );
+    await expect(dialog).toContainText("1 note cannot be read.");
+    // One account, and notes from before it: both are ticked.
+    await expect(dialog.getByRole("checkbox", { checked: true })).toHaveCount(2);
+    await dialog.getByRole("button", { name: "Copy notes" }).click();
+    await expect(dialog).toContainText("7 days and 2 images copied and checked.");
+    await expect(dialog.getByRole("listitem")).toHaveText([/March 5, 2026: not brought over/]);
+    await expect(dialog).toContainText("The old notes are still in the old app");
+    expect(await oldData(page)).toEqual(before);
 
-  expect(await oldData(page)).toEqual(before);
-  expect(refused).toEqual([]);
-});
+    await expectOnce(page, "10-03-2026", "5 km", "loose & bold text");
+    await openImport(page);
+    await unlock(dialog, "old local password");
+    await dialog.getByRole("button", { name: "Copy notes" }).click();
+    await expect(dialog).toContainText("Nothing new was copied.");
+    await expectOnce(page, "10-03-2026", "5 km", "loose & bold text");
 
-test("the built app copies notes that only the old account has, and only reads the old server", async ({
-  page,
-}) => {
-  test.slow();
-  const writes = await fakeServer(page);
-  const { refused, before } = await openBuilt(page);
-  const dialog = await openImport(page);
-  await signIn(dialog);
-  await expect(dialog).toContainText("Found on this device and in your old account:");
-  await dialog.getByRole("button", { name: "Copy notes" }).click();
-  await expect(dialog).toContainText("5 days and 3 images copied and checked.");
-  await expect(dialog.getByRole("listitem").first()).toHaveText(/March 24, 2026.*Both are kept/);
+    expect(await oldData(page)).toEqual(before);
+    expect(refused).toEqual([]);
+  });
 
-  await expectOnce(page, "21-03-2026", "from the cloud");
-  await openImport(page);
-  await signIn(dialog);
-  await expect(dialog).toContainText("Found on this device and in your old account:");
-  await dialog.getByRole("button", { name: "Copy notes" }).click();
-  await expect(dialog).toContainText("Nothing new was copied.");
-  await expectOnce(page, "21-03-2026", "from the cloud");
+  test("the built app copies notes that only the old account has, and only reads the old server", async ({
+    page,
+  }) => {
+    test.slow();
+    const writes = await fakeServer(page);
+    const { refused, before } = await openBuilt(page);
+    const dialog = await openImport(page);
+    await signIn(dialog);
+    await expect(dialog).toContainText("Found on this device and in your old account:");
+    await dialog.getByRole("button", { name: "Copy notes" }).click();
+    await expect(dialog).toContainText("5 days and 3 images copied and checked.");
+    await expect(dialog.getByRole("listitem").first()).toHaveText(/March 24, 2026.*Both are kept/);
 
-  expect(await oldData(page)).toEqual(before);
-  expect(writes).toEqual([]);
-  expect(refused).toEqual([]);
+    await expectOnce(page, "21-03-2026", "from the cloud");
+    await openImport(page);
+    await signIn(dialog);
+    await expect(dialog).toContainText("Found on this device and in your old account:");
+    await dialog.getByRole("button", { name: "Copy notes" }).click();
+    await expect(dialog).toContainText("Nothing new was copied.");
+    await expectOnce(page, "21-03-2026", "from the cloud");
+
+    expect(await oldData(page)).toEqual(before);
+    expect(writes).toEqual([]);
+    expect(refused).toEqual([]);
+  });
 });
 
 test.describe("where the old app had an account", () => {
@@ -171,15 +173,16 @@ test.describe("where the old app had an account", () => {
     test.slow();
     const oldPassword = "old cloud password";
     const newPassword = "sturdy walnut ferry 27";
+    const day = "21-03-2026";
     const cloud = new Cloud();
     await cloud.connect(page.context());
-    for (const secret of [newPassword, "from the cloud", "21-03-2026", "2026-03-21"]) {
+    for (const secret of [newPassword, "from the cloud", day, "2026-03-21"]) {
       cloud.secrets.add(secret);
     }
     const writes = await fakeServer(page);
+    // The page is loaded only once: in WebKit, a request that a second load cuts off is an error.
+    await page.addInitScript(() => localStorage.setItem("dailynote_has_logged_in_v1", "1"));
     await page.goto(`${BUILT}/?year=2026`);
-    await page.evaluate(() => localStorage.setItem("dailynote_has_logged_in_v1", "1"));
-    await page.reload();
     await page
       .getByRole("dialog", { name: "Welcome back" })
       .getByRole("button", { name: "Sign in" })
@@ -216,7 +219,8 @@ test.describe("where the old app had an account", () => {
       timeout: 20_000,
     });
     expect(cloud.records.size).toBeGreaterThan(1);
-    await expectOnce(page, "21-03-2026", "from the cloud");
+    await page.getByRole("button", { name: "Saturday, March 21, 2026" }).click();
+    await expect(page.getByText("from the cloud")).toHaveCount(1);
     await expect(page.getByRole("dialog")).toHaveCount(0);
 
     expect(writes).toEqual([]);
@@ -226,6 +230,7 @@ test.describe("where the old app had an account", () => {
     ]);
     // Its own files are named by their day. Reading them is all that may tell it one.
     const files = "https://old-notes-test.supabase.co/storage/v1/object/note-images/";
-    expect(cloud.leaks().filter((leak) => !leak.includes(` in GET ${files}`))).toEqual([]);
+    const isItsOwnDay = (leak: string) => leak.startsWith(`${day} in GET ${files}`);
+    expect(cloud.leaks().filter((leak) => !isItsOwnDay(leak))).toEqual([]);
   });
 });

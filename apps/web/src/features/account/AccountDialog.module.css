@@ -34,6 +34,21 @@
   border-radius: var(--radius);
 }
 
+.question {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+  margin-top: var(--spacing-lg);
+  padding: var(--spacing-md);
+  border: 1px solid var(--color-primary);
+  border-radius: var(--radius);
+}
+
+.small {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
 .form,
 .choices {
   display: flex;

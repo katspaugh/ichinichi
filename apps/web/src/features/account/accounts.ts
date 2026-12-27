@@ -175,12 +175,15 @@ const make = Effect.gen(function* () {
   const findOldAccount = (email: string, password: Redacted.Redacted<string>) =>
     Effect.as(old.signIn(email, password), { _tag: "OldAccountFound", email } as const);
 
+  /** For the password of a new account. */
+  const checkNew = (email: string, password: Redacted.Redacted<string>) =>
+    old.isKnown(password) ? Effect.fail(new PasswordReused()) : passwords.check(password, email);
+
   const moveHere = Effect.fnUntraced(function* (
     email: string,
     password: Redacted.Redacted<string>,
   ): Effect.fn.Return<AccountEvent, AccountError> {
-    if (old.isKnown(password)) return yield* new PasswordReused();
-    yield* passwords.check(password, email);
+    yield* checkNew(email, password);
     const { loginSecret, wrappingKey } = yield* passwords.derive(email, password);
     const { auth } = yield* server.connect;
     const account = yield* auth.signUp(email, loginSecret).pipe(
@@ -202,7 +205,7 @@ const make = Effect.gen(function* () {
     AccountEvent,
     AccountError
   > {
-    if (mode === "SignUp") yield* passwords.check(password, email);
+    if (mode === "SignUp") yield* checkNew(email, password);
     const { loginSecret, wrappingKey } = yield* passwords.derive(email, password);
     const { auth } = yield* server.connect;
     if (mode === "SignIn") {

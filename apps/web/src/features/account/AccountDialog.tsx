@@ -40,10 +40,14 @@ function OldAccounts({ scene, send }: Props<"SignedOut">) {
       </Note>
     );
   }
+  // Not an error yet: this is where everybody comes who signs in as before.
   return (
-    <Note>
-      Is this your account from the old Ichinichi?{" "}
-      <Link
+    <div className={styles.question}>
+      <p role="alert">
+        The new Ichinichi has no account with this email and password. Is it the one you used in
+        the old Ichinichi?
+      </p>
+      <Action
         disabled={isBusy}
         onClick={() => {
           const form = document.getElementById("account-password")?.closest("form");
@@ -56,16 +60,19 @@ function OldAccounts({ scene, send }: Props<"SignedOut">) {
           });
         }}
       >
-        Look for it there
-      </Link>
-      . This sends the password to the old server, as the old app did.
-    </Note>
+        Yes, bring my notes
+      </Action>
+      <p className={styles.small}>
+        This sends the password to the old server, as the old app did.
+      </p>
+    </div>
   );
 }
 
 function SignIn({ scene, send, hasOldAccounts }: WithOld<"SignedOut">) {
   const { mode, email, isBusy, error } = scene;
   const isSignIn = mode === "SignIn";
+  const asksForOld = hasOldAccounts && isSignIn && error?._tag === "WrongCredentials";
   return (
     <>
       <Heading title={isSignIn ? "Sign in to Ichinichi" : "Create an account"}>
@@ -74,7 +81,7 @@ function SignIn({ scene, send, hasOldAccounts }: WithOld<"SignedOut">) {
       <Form
         action={isSignIn ? "Sign in" : "Create account"}
         isBusy={isBusy}
-        error={error}
+        error={asksForOld ? null : error}
         onSubmit={(read) =>
           send({
             _tag: "Submitted",

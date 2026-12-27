@@ -95,6 +95,10 @@ describe("somebody with an account of the old app", () => {
             yield* app.scene("Returning", "PasswordReused");
             yield* choose(app, "too short");
             yield* app.scene("Returning", "PasswordTooShort");
+            // Nor by signing up instead.
+            yield* app.send({ _tag: "Closed" });
+            yield* signUp(app, SECOND);
+            yield* app.scene("SignedOut", "PasswordReused");
           }),
         );
         expect(cloud.users.size).toBe(0);

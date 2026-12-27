@@ -310,7 +310,7 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
       unless some are locked or belong to somebody else. The old account is only read.
 - [x] **Differs:** the old password goes to the old server only after the new one has refused
       it, and unasked only in a browser where the old app had an account and this app has
-      none. Elsewhere the user has to press "Look for it there". The old password cannot be
+      none. Elsewhere the user has to press "Yes, bring my notes". The old password cannot be
       chosen again.
 - [x] **Differs:** where the build knows the old server, the message after "Forgot password?"
       says that no link comes for an account of the old app, and what to do.

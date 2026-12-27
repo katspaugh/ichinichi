@@ -298,13 +298,13 @@ test("sends the password to the old server only when told to, where the old app 
   await inHeader(page, "Sign in").click();
   await signIn(page, password);
   const dialog = accountDialog(page);
-  await expect(dialog.getByRole("alert")).toHaveText("Invalid email or password.", {
+  await expect(dialog.getByRole("alert")).toContainText("has no account with this email", {
     timeout: 20_000,
   });
   expect(cloud.sentWith(password)).toEqual([]);
   expect(asked).toEqual([]);
 
-  await dialog.getByRole("button", { name: "Look for it there" }).click();
+  await dialog.getByRole("button", { name: "Yes, bring my notes" }).click();
   await expect(dialog.getByRole("alert")).toContainText("The old Ichinichi does not know them");
   expect(asked).toEqual(["POST /auth/v1/token"]);
   expect(cloud.sentWith(password)).toEqual([`POST ${OLD_SERVER}/auth/v1/token?grant_type=password`]);
