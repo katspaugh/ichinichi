@@ -19,6 +19,7 @@ import {
 } from "../../../src/features/account/journals";
 import { DeviceRegistry, infoOf, withInfo } from "../../../src/features/account/registry";
 import { LastWords } from "../../../src/features/editor/lastWords";
+import { pinnedHabits } from "../../../src/features/habits/list";
 import { Notices } from "../../../src/features/notices";
 import { day, makeDevice, openJournal, p, textsOf, write, type Device } from "./device";
 
@@ -261,6 +262,51 @@ describe("joining the notes on this device with those of an account", () => {
         expect(left).toBe(0);
         expect(texts["07-03-2024"]).toBe(p("last words"));
         expect(localStorage.length).toBe(0);
+      }),
+    ));
+
+  /** Pins habits in the journals of a device, joins them, and reads the account's list. */
+  const joinHabits = (mine: string[] | null, theirs: string[] | null, spoil?: "local" | "cloud") =>
+    Effect.gen(function* () {
+      vi.stubGlobal("localStorage", memoryStorage());
+      yield* Effect.addFinalizer(() => Effect.sync(() => vi.unstubAllGlobals()));
+      localStorage.setItem("dailynote_pinned_habits_v1", JSON.stringify(["old"]));
+      const device = yield* makeDevice;
+      const ids = yield* prepare(device);
+      const listOf = (id: JournalId) =>
+        Effect.flatMap(openJournal(id), ({ crypto }) =>
+          Effect.provideService(pinnedHabits, JournalCrypto, crypto),
+        );
+      const pin = Effect.fnUntraced(function* (which: "local" | "cloud", names: string[] | null) {
+        const list = yield* listOf(ids[which]);
+        if (names) yield* list.write(names);
+        if (spoil === which) localStorage.setItem(list.key, "damaged");
+      });
+      yield* device.run(Effect.andThen(pin("local", mine), pin("cloud", theirs)));
+      yield* device.run(join(ids));
+      yield* expectWhole(device, ids.cloud);
+      return yield* device.run(
+        Effect.gen(function* () {
+          const list = yield* listOf(ids.cloud);
+          return localStorage.getItem(list.key) === "damaged" ? "damaged" : yield* list.read;
+        }),
+      );
+    });
+
+  it.each([
+    ["takes them along", ["run", "read"], null, ["run", "read"]],
+    ["adds them to those of the account", ["run", "read"], ["read", "swim"], ["read", "swim", "run"]],
+    ["remembers that all were given up", [], null, []],
+    ["adds the list of the current app if it was shown until now", null, ["swim"], ["swim", "old"]],
+    ["stores nothing if there is nothing", null, null, null],
+  ])("pinned habits: %s", (_, mine, theirs, after) =>
+    runTest(Effect.map(joinHabits(mine, theirs), (list) => expect(list).toEqual(after))));
+
+  it("moves the notes even if pinned habits cannot be read, and keeps their list", () =>
+    runTest(
+      Effect.gen(function* () {
+        expect(yield* joinHabits(["run"], ["swim"], "local")).toEqual(["swim"]);
+        expect(yield* joinHabits(["run"], ["swim"], "cloud")).toBe("damaged");
       }),
     ));
 

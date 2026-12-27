@@ -44,7 +44,7 @@ export const sealedSetting = Effect.fnUntraced(function* <A, I>(
         Effect.map((sealed) => keepSetting(key, Schema.encodeSync(Sealed)(sealed))),
         Effect.flatMap((isStored) => (isStored ? Effect.void : Effect.fail(new StoreFull()))),
       ),
-    changes: Stream.fromEventListener<StorageEvent>(window, "storage").pipe(
+    changes: Stream.suspend(() => Stream.fromEventListener<StorageEvent>(window, "storage")).pipe(
       Stream.filter((event) => event.key === key),
       Stream.map(() => undefined),
     ),
