@@ -57,6 +57,20 @@ packages/remote-supabase/scripts/local-supabase.sh start     # prints an address
 VITE_SUPABASE_URL=<address> VITE_SUPABASE_PUB_KEY=<key> yarn workspace @ichinichi/web dev
 ```
 
+On a Mac where `node` runs in a Linux container, `yarn install` brings the Supabase
+program for Linux, which the Mac cannot start. Take the one for the Mac, in the version of
+`yarn.lock`, and name it in `SUPABASE_CLI` for `start` and `stop`:
+
+```sh
+mkdir -p ~/supabase-cli && cd ~/supabase-cli
+curl -fsSLO https://github.com/supabase/cli/releases/download/v2.78.1/supabase_darwin_arm64.tar.gz
+curl -fsSL https://github.com/supabase/cli/releases/download/v2.78.1/supabase_2.78.1_checksums.txt \
+  | grep supabase_darwin_arm64.tar.gz | shasum -a 256 -c
+tar xzf supabase_darwin_arm64.tar.gz supabase
+# then in the repository
+SUPABASE_CLI=~/supabase-cli/supabase packages/remote-supabase/scripts/local-supabase.sh start
+```
+
 Variables before a command may not reach a `node` in a container. They can also stand in
 `apps/web/.env.local`, one in each line, which git ignores.
 
