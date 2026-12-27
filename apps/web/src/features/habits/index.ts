@@ -5,6 +5,8 @@ import { HabitChips, HabitSettings, Streaks } from "./HabitViews";
 import { Habits } from "./service";
 import { useHabitMarks } from "./useDayTypes";
 
+export { carryHabits } from "./carry";
+
 export const habits: Feature = {
   name: "habits",
   // The same search as that of its own feature: a layer is built once in an app.

@@ -1,22 +1,8 @@
 import { spawn, type Actor } from "@ichinichi/machine";
-import { Context, Effect, Layer, Option, Schema, Stream } from "effect";
+import { Context, Effect, Layer, Stream } from "effect";
 import { crashed } from "../../platform/crashed";
-import { readSetting } from "../../platform/storage";
+import { pinnedHabits, readOld } from "./list";
 import { machine, type HabitsCommand, type HabitsEvent, type HabitsState } from "./machine";
-import { sealedSetting } from "./sealed";
-
-const Names = Schema.Array(Schema.String);
-
-/**
- * The current app keeps its list here, readable. It is only read: that app still uses
- * it, and moving a user over must not delete what it has.
- */
-const OLD = "dailynote_pinned_habits_v1";
-const readOld = () =>
-  Option.getOrElse(
-    Schema.decodeUnknownOption(Schema.fromJsonString(Names))(readSetting(OLD)),
-    () => [],
-  );
 
 /** The habits that the user has pinned. Notes say on which days they were done. */
 export class Habits extends Context.Service<Habits, Actor<HabitsState, HabitsEvent>>()(
@@ -25,7 +11,7 @@ export class Habits extends Context.Service<Habits, Actor<HabitsState, HabitsEve
   static readonly layer = Layer.effect(
     Habits,
     Effect.gen(function* () {
-      const list = yield* sealedSetting("pinned-habits", Names);
+      const list = yield* pinnedHabits;
 
       const run = (command: HabitsCommand): Effect.Effect<HabitsEvent | void> =>
         command._tag === "Store"
