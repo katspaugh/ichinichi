@@ -57,7 +57,7 @@ it("shows streaks today, and follows the note", async () => {
   await waitFor(() => expect(streaks()).toBe("0 run"));
 });
 
-it("starts a section with a chip, which is filled once the habit is done", { timeout: 20_000 }, async () => {
+it("starts a section with a chip, which is filled once the habit is done", async () => {
   await run(`/?date=${today}`, [habits], { "01-01-2020": [section("read")] });
   expect(screen.queryByRole("group", { name: "Habits" })).toBeNull();
   fireEvent.click(await pin("read"));
