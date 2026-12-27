@@ -1,6 +1,7 @@
+import type { Page } from "@playwright/test";
 import { composer, entries, expect, open, stored, test, TODAY, YESTERDAY } from "./app";
 
-const noteOf = (page: Parameters<typeof composer>[0]) => page.getByRole("textbox", { name: "Note" });
+const noteOf = (page: Page) => page.getByRole("textbox", { name: "Note" });
 
 test("+name and Enter begin a section in the first entry of a day", async ({ page }) => {
   await open(page, `/?date=${TODAY}`);
@@ -129,6 +130,7 @@ test("keys strike text through and mark it as code", async ({ page }) => {
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.press("ControlOrMeta+Shift+x");
   await expect(noteOf(page).locator("s, strike, del")).toHaveText("a <b>");
+  await expect.poll(() => content(page)).toMatch(/^<div><(s|strike|del)>a &lt;b&gt;/);
 });
 
 test("code can be marked anywhere in a line, and undone", async ({ page }) => {
@@ -202,4 +204,162 @@ test("an address that an input method completes becomes a link", async ({ page, 
   await expect(noteOf(page).locator("a")).toHaveCount(0);
   await client.send("Input.insertText", { text });
   await expect(noteOf(page).locator("a")).toHaveCount(1);
+});
+
+const run = '<div data-section-type="run">+run</div>';
+const yoga = '<div data-section-type="yoga">+yoga</div>';
+const press = async (page: Page, keys: string[]) => {
+  for (const key of keys) await page.keyboard.press(key);
+};
+/** Opens a day whose note has these blocks. */
+const openWith = async (page: Page, blocks: string[]) => {
+  await open(page);
+  await page.evaluate(([day, html]) => window.harness.write(day, { blocks: html }), [
+    YESTERDAY,
+    blocks,
+  ] as const);
+  await open(page, `/?date=${YESTERDAY}`);
+};
+const content = (page: Page) =>
+  page.evaluate(async (day) => (await window.harness.read(day))?.blocks.join(""), YESTERDAY);
+
+test("headers below each other each have their own colour", async ({ page }) => {
+  const hues = () =>
+    noteOf(page)
+      .locator("[data-section-type]")
+      .evaluateAll((all) =>
+        all.map((one) => getComputedStyle(one).getPropertyValue("--section-hue")),
+      );
+  await openWith(page, [run, yoga, run]);
+  await expect.poll(hues).toEqual(["225", "180", "225"]);
+});
+
+test("a hostile name of a section does not reach the styles", async ({ page }) => {
+  await openWith(page, [`<div data-section-type='x"], * { display: none } ["'>+x</div>`, run]);
+  await expect(noteOf(page)).toBeVisible();
+  await expect(noteOf(page).locator("div")).toHaveCount(2);
+  expect(await page.evaluate(() => document.adoptedStyleSheets[0].cssRules.length)).toBe(1);
+});
+
+test("a line with more than a name in it stays as it is", async ({ page }) => {
+  const image = '<img data-image-id="i">';
+  await openWith(page, [`<div>+run${image}</div>`, "<div>+ru<br>n</div>", "<div>end</div>"]);
+  await noteOf(page).getByText("end").click();
+  // To the line with the break, then to the one with the image.
+  await press(page, ["Home", "ArrowLeft", "Enter"]);
+  await page.keyboard.type("a");
+  await expect.poll(() => content(page)).toContain("<div>a</div>");
+  await noteOf(page).evaluate((note) => getSelection()?.collapse(note.firstChild?.firstChild ?? null, 4));
+  await press(page, ["Enter"]);
+  await page.keyboard.type("b");
+  await expect.poll(() => content(page)).toContain("b");
+  expect(await content(page)).toContain(image);
+  expect(await content(page)).toMatch(/\+ru<br>n/);
+  await expect(noteOf(page).locator("[data-section-type]")).toHaveCount(0);
+});
+
+test("beginning a section keeps the text when it is undone", async ({ page }) => {
+  await open(page, `/?date=${YESTERDAY}`);
+  await noteOf(page).pressSequentially("before");
+  await press(page, ["Enter"]);
+  await page.keyboard.type("+run ");
+  await press(page, ["Enter"]);
+  await expect(noteOf(page).locator("[data-section-type]")).toHaveText("+run");
+  await press(page, ["ControlOrMeta+z"]);
+  await page.keyboard.type("!");
+  await expect(noteOf(page)).toHaveText(/^before\+run\s*!$/);
+});
+
+test("typing goes on in the right place after code is switched off", async ({ page }) => {
+  await open(page, `/?date=${YESTERDAY}`);
+  await noteOf(page).pressSequentially("a ");
+  await press(page, ["ControlOrMeta+Shift+m"]);
+  await page.keyboard.type("x");
+  await press(page, ["ControlOrMeta+Shift+m"]);
+  await page.keyboard.type("y");
+  await expect.poll(() => content(page)).toMatch(/^<div>a xy(<br>)?<\/div>$/);
+});
+
+test("a note can begin with code", async ({ page }) => {
+  await open(page, `/?date=${YESTERDAY}`);
+  await noteOf(page).focus();
+  await press(page, ["ControlOrMeta+Shift+m"]);
+  await page.keyboard.type("x");
+  await expect.poll(() => content(page)).toMatch(/^<div><code>x<\/code>(<br>)?<\/div>$/);
+});
+
+test("code leaves other marks and line breaks alone", async ({ page }) => {
+  await openWith(page, ["<div>one<br>two <b>bold</b> <i>last</i></div>"]);
+  await noteOf(page).getByText("bold").dblclick();
+  await press(page, ["ControlOrMeta+Shift+m"]);
+  await expect(noteOf(page).locator("b code, code b")).toHaveText("bold");
+  await press(page, ["ControlOrMeta+Shift+m"]);
+  await expect(noteOf(page).locator("code")).toHaveCount(0);
+  await expect(noteOf(page).locator("b")).toHaveText("bold");
+  // Now `two`, right after the break.
+  await noteOf(page).evaluate((note) => {
+    const text = note.firstElementChild?.childNodes[2] as Text;
+    getSelection()?.setBaseAndExtent(text, 0, text, 3);
+  });
+  await press(page, ["ControlOrMeta+Shift+m"]);
+  await expect
+    .poll(() => content(page))
+    .toMatch(/^<div>one<br><code>two<\/code> <b>bold<\/b> <i>last<\/i>(<br>)?<\/div>$/);
+});
+
+test("the character that lets one type into code is not stored", async ({ page }) => {
+  await open(page, `/?date=${YESTERDAY}`);
+  await noteOf(page).pressSequentially("a ");
+  await press(page, ["ControlOrMeta+Shift+m"]);
+  await page.keyboard.type("x");
+  await expect.poll(() => content(page)).toMatch(/^<div>a <code>x<\/code>(<br>)?<\/div>$/);
+  await press(page, ["Enter"]);
+  await page.keyboard.type("+run");
+  await press(page, ["Enter", "ArrowUp", "End", "ControlOrMeta+Shift+m"]);
+  await expect(noteOf(page).locator("[data-section-type]")).toHaveCount(1);
+});
+
+test("an undone link stays undone, and other lines are left alone", async ({ page }) => {
+  await openWith(page, ["<div>see https://old.example now</div>", "<div>end</div>"]);
+  await noteOf(page).getByText("end").click();
+  await press(page, ["End"]);
+  await page.keyboard.type(" https://a.example ");
+  await expect(noteOf(page).locator("a")).toHaveText(["https://a.example"]);
+  await expect.poll(() => content(page)).toContain(
+    '<a href="https://a.example" target="_blank" rel="noopener noreferrer">https://a.example</a>',
+  );
+  await press(page, ["ControlOrMeta+z"]);
+  await expect(async () => {
+    if ((await noteOf(page).locator("a").count()) > 0) await press(page, ["ControlOrMeta+z"]);
+    await expect(noteOf(page).locator("a")).toHaveCount(0, { timeout: 200 });
+  }).toPass();
+  await press(page, ["End"]);
+  await page.keyboard.type(" more words");
+  await expect(noteOf(page)).toContainText("more words");
+  await expect(noteOf(page).locator("a")).toHaveCount(0);
+});
+
+test("typing goes on after the address if the browser makes no link", async ({ page }) => {
+  await page.addInitScript(() => {
+    const original = document.execCommand.bind(document);
+    document.execCommand = (command, ...rest) =>
+      command !== "createLink" && original(command, ...rest);
+  });
+  await open(page, `/?date=${YESTERDAY}`);
+  await noteOf(page).pressSequentially("https://a.example and more");
+  await expect(noteOf(page)).toHaveText("https://a.example and more");
+});
+
+test("only links to the web open from a note", async ({ page, context }) => {
+  await openWith(page, [
+    '<div><a href="javascript:document.title=1">script</a> <a href="data:text/html,x">data</a>' +
+      ' <a href="tel:1">phone</a></div>',
+  ]);
+  let opened = 0;
+  context.on("page", () => opened++);
+  for (const name of ["script", "data", "phone"]) await noteOf(page).getByText(name).click();
+  await page.keyboard.type("!");
+  await expect(noteOf(page)).toContainText("!");
+  expect(opened).toBe(0);
+  expect(await page.title()).not.toBe("1");
 });

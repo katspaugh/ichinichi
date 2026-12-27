@@ -97,12 +97,13 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
 
 - [x] Cmd/Ctrl with B, I, U.
 - [x] Cmd/Ctrl with Shift+X for strikethrough, with Shift+M for inline code. **Differs:**
-      Shift+M leaves a selection alone that has several lines, images or links in it,
-      because it would lose them.
+      Shift+M does not work across several lines, and keeps other marks in the code.
 - [x] Shift+Enter makes a line break.
 - [x] An address becomes a link once a space or Enter follows it, and the caret stays
       where it was. Links open in a new tab. Known sites get a small icon that is
-      built in, not fetched.
+      built in, not fetched. **Differs:** punctuation after an address is not part of the
+      link, only the address that was just completed becomes one, and icons go by the
+      whole name of the site. Links that do not lead to the web do not open.
 - [x] A line `+name` followed by Enter becomes a coloured section header with a new
       line under it. The colour depends only on the name.
 - [x] This also works in the first entry of an empty day. *(Broken today:

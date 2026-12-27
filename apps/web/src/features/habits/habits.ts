@@ -1,5 +1,6 @@
 import { previousDay, sectionTypes, type Day } from "@ichinichi/core";
 import type { DayMark } from "../../ui/feature";
+import { sectionHue } from "../../ui/sections";
 
 /** The section types of each day that has a note. */
 export type DayTypes = ReadonlyMap<Day, ReadonlyArray<string>>;
@@ -10,16 +11,6 @@ export const MAX_DOTS = 3;
 /** Whether a section (`+run`) can have this name. Notes decide what a name is. */
 export const isHabitName = (name: string) =>
   sectionTypes([`<div data-section-type="${name}">`]).includes(name);
-
-const hues = [0, 1, 2, 3, 4, 5, 6, 7] as const;
-
-/** The colour of a section type, the same as that of its headers in notes. */
-export function hueOf(type: string): DayMark["hue"] {
-  let hash = 0;
-  for (let i = 0; i < type.length; i++) hash = ((hash << 5) - hash + type.charCodeAt(i)) | 0;
-  const degrees = ((hash % 360) + 360) % 360;
-  return hues[Math.floor((degrees / 360) * hues.length)];
-}
 
 /**
  * How many days in a row have the habit. A streak lasts until the day is over on
@@ -60,4 +51,4 @@ export const marksOf = (
   pinned
     .filter((type) => types.includes(type))
     .slice(0, MAX_DOTS)
-    .map((type) => ({ label: `habit: ${type}`, hue: hueOf(type) }));
+    .map((type) => ({ label: `habit: ${type}`, hue: sectionHue(type) }));

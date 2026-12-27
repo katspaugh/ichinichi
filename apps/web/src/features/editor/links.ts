@@ -3,10 +3,12 @@ import { charactersBefore, placeAfter } from "./caret";
 interface Address {
   readonly start: number;
   readonly end: number;
+  /** Where the punctuation after it ends, which is not a part of it. */
+  readonly until: number;
   readonly href: string;
 }
 
-/** `URL.canParse` is missing in Safari 16. */
+/** `URL.canParse` is missing before Safari 17. */
 function parse(address: string): URL | null {
   try {
     return new URL(address);
@@ -30,14 +32,12 @@ function trimmed(text: string): string {
   return text.slice(0, end);
 }
 
-/** Addresses in a text, except the one that the caret at `typingAt` is in or behind. */
-export function findAddresses(text: string, typingAt?: number): Address[] {
+export function findAddresses(text: string): Address[] {
   return [...text.matchAll(Candidate)].flatMap(({ index: start, 0: found }) => {
-    const isTyping = typingAt !== undefined && start < typingAt && typingAt <= start + found.length;
     const address = trimmed(found);
     const href = /^www\./i.test(address) ? `https://${address}` : address;
-    if (isTyping || /^www\.?$/i.test(address) || !parse(href)) return [];
-    return [{ start, end: start + address.length, href }];
+    if (/^www\.?$/i.test(address) || !parse(href)) return [];
+    return [{ start, end: start + address.length, until: start + found.length, href }];
   });
 }
 
@@ -68,16 +68,21 @@ export function iconOf(href: string): string | null {
   return Object.keys(icons).find((icon) => icons[icon].some(isPartOf)) ?? null;
 }
 
-/** The addresses in a line that are not links yet. `caret` counts characters of the line. */
-function addressesIn(line: Node, caret: number | undefined): ReadonlyArray<[Text, Address]> {
+/** Characters of a line, both ends included. */
+type Span = readonly [from: number, to: number];
+
+/** The addresses in a line that are over within `span`, and not links yet. */
+function addressesIn(line: Node, [from, to]: Span): ReadonlyArray<[Text, Address]> {
   const texts = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
   const found: Array<[Text, Address]> = [];
   let before = 0;
   while (texts.nextNode()) {
     const text = texts.currentNode as Text;
     if (!text.parentElement?.closest("a")) {
-      const typingAt = caret === undefined ? undefined : caret - before;
-      for (const address of findAddresses(text.data, typingAt)) found.push([text, address]);
+      for (const address of findAddresses(text.data)) {
+        const until = before + address.until;
+        if (from <= until && until <= to) found.push([text, address]);
+      }
     }
     before += text.length;
   }
@@ -85,45 +90,61 @@ function addressesIn(line: Node, caret: number | undefined): ReadonlyArray<[Text
 }
 
 /**
- * Makes links of the addresses that the user has completed: in the line with the caret,
- * and in the one before it, where the caret was until Enter.
+ * Makes links of the addresses that the user has just completed, by Enter or by a
+ * space in `typed`. Others stay as they are: the user may have undone their links.
  */
-export function linkAddresses(element: HTMLElement) {
+export function linkAddresses(element: HTMLElement, inputType: string, typed: string | null) {
   const selection = getSelection();
   const at = selection?.anchorNode;
   if (!selection?.isCollapsed || !at || !element.contains(at)) return;
-  const own = [...element.childNodes].find((line) => line.contains(at));
+  const own = [...element.childNodes].find((child) => child.contains(at));
   if (!own) return;
   const caret = charactersBefore(own, at, selection.anchorOffset);
-  let hasLinked = false;
-  for (const line of [own, own.previousSibling]) {
-    if (!line) continue;
-    const typingAt = line === own ? caret : undefined;
-    const addresses = addressesIn(line, typingAt);
+
+  let line: Node | null = own;
+  let span: Span;
+  if (inputType === "insertParagraph") {
+    line = own.previousSibling;
+    const length = line?.textContent?.length ?? 0;
+    span = [length, length];
+  } else if (inputType === "insertLineBreak") {
+    // Some browsers write the break as a character, others as an element.
+    span = [caret - 1, caret];
+  } else if (typed && /\s/.test(typed)) {
+    span = [caret - typed.length, caret - 1];
+  } else return;
+  if (!line) return;
+
+  const addresses = addressesIn(line, span);
+  if (addresses.length === 0) return;
+  try {
     for (let left = addresses.length; left > 0; left--) {
       // Every new link divides the text around it.
-      const [next] = addressesIn(line, typingAt);
+      const [next] = addressesIn(line, span);
       if (!next) break;
       const [text, { start, end, href }] = next;
       selection.setBaseAndExtent(text, start, text, end);
       // Unlike a change to the page, the user can undo this.
-      hasLinked = document.execCommand("createLink", false, href) || hasLinked;
+      if (!document.execCommand("createLink", false, href)) break;
+      for (const link of element.querySelectorAll<HTMLAnchorElement>("a:not([target])")) {
+        if (link.getAttribute("href") !== href) continue;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        const icon = iconOf(href);
+        if (icon) link.setAttribute("data-favicon", icon);
+      }
     }
-    if (!hasLinked || !(line instanceof Element)) continue;
-    for (const link of line.querySelectorAll<HTMLAnchorElement>("a:not([target])")) {
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      const icon = iconOf(link.href);
-      if (icon) link.setAttribute("data-favicon", icon);
-    }
+  } finally {
+    // Or the next letter would replace the address.
+    selection.collapse(...placeAfter(own, caret));
   }
-  if (hasLinked) selection.collapse(...placeAfter(own, caret));
 }
 
 /** A click opens a link in a new tab. In text that can be edited, browsers do nothing. */
 export function openLink(event: MouseEvent) {
   const link = event.target instanceof Element ? event.target.closest("a") : null;
-  if (!link?.href) return;
+  if (!link) return;
   event.preventDefault();
+  if (link.protocol !== "https:" && link.protocol !== "http:") return;
   window.open(link.href, "_blank", "noopener,noreferrer");
 }

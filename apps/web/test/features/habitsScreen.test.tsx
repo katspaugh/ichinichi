@@ -4,7 +4,7 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { habits } from "../../src/features/habits";
 import { search } from "../../src/features/search";
-import { hueOf } from "../../src/features/habits/habits";
+import { sectionHue } from "../../src/ui/sections";
 import { run, write } from "./screens";
 
 const section = (type: string) => `<div data-section-type="${type}">+${type}</div>`;
@@ -26,7 +26,7 @@ it("lists the section types of notes in the settings, and pins them", async () =
   const cell = await waitFor(() =>
     screen.getByRole("button", { name: "Wednesday, January 1, 2020, has note, habit: run" }),
   );
-  expect(cell.querySelector(`[data-hue-slot="${hueOf("run")}"]`)).toBeTruthy();
+  expect(cell.querySelector(`[data-hue-slot="${sectionHue("run")}"]`)).toBeTruthy();
   const isOn = async () => (await pin("run")).getAttribute("aria-checked");
   await waitFor(async () => expect(await isOn()).toBe("true"));
   expect(JSON.stringify({ ...localStorage })).not.toMatch(/\brun\b/);

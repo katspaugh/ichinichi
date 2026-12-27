@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { findAddresses, iconOf } from "../../src/features/editor/links";
 
-const found = (text: string, typingAt?: number) =>
-  findAddresses(text, typingAt).map(({ start, end, href }) => [text.slice(start, end), href]);
+const found = (text: string) =>
+  findAddresses(text).map(({ start, end, href }) => [text.slice(start, end), href]);
 
 describe("addresses in a text", () => {
   it("are found when they are complete, and get a scheme", () => {
@@ -12,10 +12,8 @@ describe("addresses in a text", () => {
     ]);
   });
 
-  it("are left alone while they are being typed", () => {
-    expect(found("https://a.example", 17)).toEqual([]);
-    expect(found("https://a.example ", 18)).toHaveLength(1);
-    expect(found("https://a.example")).toHaveLength(1);
+  it("say where they are over, with the punctuation after them", () => {
+    expect(findAddresses("see https://a.example, and")).toMatchObject([{ end: 21, until: 22 }]);
   });
 
   it("do not include the punctuation after them", () => {

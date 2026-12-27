@@ -1,7 +1,7 @@
 import { isBlank } from "@ichinichi/core";
 import { charactersBefore, placeAfter } from "./caret";
 import type { Blocks } from "./entries";
-import { format } from "./format";
+import { FILLER, format } from "./format";
 import { sanitize } from "./html";
 import { linkAddresses, openLink } from "./links";
 import { match } from "./match";
@@ -77,6 +77,11 @@ function blockOf(node: HTMLElement): string {
   if (origin?.html === html) return origin.block;
   const box = document.createElement("div");
   box.append(sanitize(html));
+  for (const code of box.querySelectorAll("code")) {
+    const first = code.firstChild;
+    if (first instanceof Text && first.data.startsWith(FILLER)) first.deleteData(0, FILLER.length);
+    if (!code.textContent) code.remove();
+  }
   return box.innerHTML;
 }
 
@@ -200,23 +205,23 @@ export function connectRegion(element: HTMLElement, onEdit: (edit: RegionEdit) =
   }
 
   const edited = () => {
-    colourSections(element);
     const after = read(element);
     if (same(after, shown)) return;
     sent = ++edits;
     onEdit({ before: shown, after, seq: sent });
     shown = after;
     markEmpty();
+    colourSections(element);
   };
 
   /** What the user did may complete an address or the name of a section. */
   let isTidying = false;
-  const tidy = () => {
+  const tidy = (inputType: string, typed: string | null) => {
     isTidying = true;
     try {
       wrapLooseText(element);
       renameSections(element);
-      linkAddresses(element);
+      linkAddresses(element, inputType, typed);
     } finally {
       isTidying = false;
     }
@@ -224,19 +229,28 @@ export function connectRegion(element: HTMLElement, onEdit: (edit: RegionEdit) =
   const input = (event: Event) => {
     // Making a link is an input of its own.
     if (isTidying) return;
-    const isUndo = event instanceof InputEvent && event.inputType.startsWith("history");
+    const { inputType = "", data = null, dataTransfer = null } =
+      event instanceof InputEvent ? event : {};
     try {
-      if (!isComposing && !isUndo) tidy();
+      if (!isComposing && !inputType.startsWith("history")) {
+        tidy(inputType, data ?? dataTransfer?.getData("text/plain") ?? null);
+      }
     } finally {
       // Whatever happens, what the user typed counts.
       edited();
     }
   };
   const beforeInput = (event: InputEvent) => {
+    if (isTidying) return;
     if (event.inputType !== "insertParagraph" && event.inputType !== "insertLineBreak") return;
     wrapLooseText(element);
-    if (!beginSection(element)) return;
-    event.preventDefault();
+    isTidying = true;
+    try {
+      if (!beginSection(element)) return;
+      event.preventDefault();
+    } finally {
+      isTidying = false;
+    }
     edited();
   };
 
@@ -279,10 +293,10 @@ export function connectRegion(element: HTMLElement, onEdit: (edit: RegionEdit) =
   element.addEventListener("compositionstart", () => void (isComposing = true), { signal });
   element.addEventListener(
     "compositionend",
-    () => {
+    ({ data }) => {
       isComposing = false;
       try {
-        tidy();
+        tidy("insertText", data);
       } finally {
         edited();
         update();

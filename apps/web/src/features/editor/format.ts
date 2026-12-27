@@ -18,42 +18,67 @@ export function format(event: KeyboardEvent) {
   mark();
 }
 
-/** Uses the browser's own commands, because only those can be undone. */
+const LINES = "div, p, h1, h2, h3, h4, h5, h6, blockquote";
+/** A caret cannot stand in an empty element, so new code begins with this. It has no width. */
+export const FILLER = "\u200b";
+
+/** The same place in a copy of `original`. */
+function placeIn(copy: Node, original: Node, node: Node, offset: number): readonly [Node, number] {
+  if (node === original) return [copy, offset];
+  const parent = node.parentNode as Node;
+  const [found] = placeIn(copy, original, parent, 0);
+  return [found.childNodes[[...parent.childNodes].indexOf(node as ChildNode)], offset];
+}
+
+const lineAt = (node: Node | null) =>
+  (node instanceof Element ? node : node?.parentElement)?.closest(LINES);
+
+/** Marks the selection as code, or takes the marks away that it touches. */
 function toggleCode() {
   const selection = getSelection();
   if (!selection?.rangeCount) return;
   const range = selection.getRangeAt(0);
-  const { commonAncestorContainer } = range;
-  const around =
-    commonAncestorContainer instanceof Element
-      ? commonAncestorContainer
-      : commonAncestorContainer.parentElement;
-  const known = around?.closest("code");
-  if (known) selection.selectAllChildren(known);
-  const selected = range.cloneContents();
-  if (known || selected.querySelector("code")) {
-    document.execCommand("removeFormat");
-    return;
-  }
-  // Only the text goes into the code, so there must be nothing else to lose.
-  const line = around?.closest("div, p, h1, h2, h3, h4, h5, h6, blockquote");
-  if (!line || selected.querySelector("div, p, br, img, a")) return;
+  const { startContainer, endContainer } = range;
+  const line = lineAt(range.commonAncestorContainer);
+  // A header is only its name, and code cannot go over several lines.
+  if (!line || line.hasAttribute("data-section-type")) return;
+  if (range.cloneContents().querySelector(LINES)) return;
+  // The caret can also stand between the lines, and then this is the whole note.
+  if (line.querySelector(LINES)) return;
 
-  // Chromium drops the mark when it inserts into a part of a line, but not into a whole one.
-  const start = charactersBefore(line, range.startContainer, range.startOffset);
-  // A caret cannot stand in an empty element, so there is a character without width.
-  const text = range.toString() || "\u200b";
-  const box = line.cloneNode(true);
-  const inBox = document.createRange();
-  inBox.setStart(...placeAfter(box, start));
-  inBox.setEnd(...placeAfter(box, start + range.toString().length));
-  inBox.deleteContents();
-  const code = document.createElement("code");
-  code.textContent = text;
-  inBox.insertNode(code);
+  let start = charactersBefore(line, startContainer, range.startOffset);
+  let end = charactersBefore(line, endContainer, range.endOffset);
+  const copy = line.cloneNode(true) as Element;
+  const copies = copy.querySelectorAll("code");
+  const touched = [...line.querySelectorAll("code")].flatMap((code, index) =>
+    range.intersectsNode(code) ? [copies[index]] : [],
+  );
+  if (touched.length > 0) {
+    for (const code of touched) {
+      const first = code.firstChild;
+      if (first instanceof Text && first.data.startsWith(FILLER)) {
+        const before = charactersBefore(copy, code, 0);
+        if (start > before) start--;
+        if (end > before) end--;
+        first.deleteData(0, FILLER.length);
+      }
+      code.replaceWith(...code.childNodes);
+    }
+  } else {
+    const code = document.createElement("code");
+    const inCopy = document.createRange();
+    inCopy.setStart(...placeIn(copy, line, startContainer, range.startOffset));
+    inCopy.setEnd(...placeIn(copy, line, endContainer, range.endOffset));
+    if (range.collapsed) end += FILLER.length;
+    code.append(range.collapsed ? FILLER : inCopy.extractContents());
+    inCopy.insertNode(code);
+    start = end;
+  }
+
+  // Only the browser's own commands can be undone. Chromium drops `<code>` when it
+  // inserts into a part of a line, but not into a whole one.
   selection.selectAllChildren(line);
-  const html = (box as Element).innerHTML;
-  document.execCommand("insertHTML", false, html);
-  const now = line.isConnected ? line : getSelection()?.anchorNode;
-  if (now) selection.collapse(...placeAfter(now, start + text.length));
+  document.execCommand("insertHTML", false, copy.innerHTML);
+  const now = line.isConnected ? line : lineAt(selection.anchorNode);
+  if (now) selection.setBaseAndExtent(...placeAfter(now, start), ...placeAfter(now, end));
 }
