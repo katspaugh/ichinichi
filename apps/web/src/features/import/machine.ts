@@ -21,6 +21,8 @@ export interface Choosing {
   /** Null if the browser does not show the old app's data. */
   readonly device: OldDevice | null;
   readonly cloud: OldJournal | null;
+  /** Whether to copy a journal, by its id, where the user changed what is suggested. */
+  readonly picked: Readonly<Record<string, boolean>>;
   readonly busy: "Unlocking" | "SigningIn" | null;
   readonly problem:
     | "WrongLocalPassword"
@@ -47,6 +49,7 @@ export type ImportEvent =
   | { readonly _tag: "SignInAsked"; readonly signIn: SignIn }
   | { readonly _tag: "SignedIn"; readonly cloud: OldJournal }
   | { readonly _tag: "SignInFailed"; readonly error: WrongSignIn | RemoteError }
+  | { readonly _tag: "JournalToggled"; readonly id: string }
   | { readonly _tag: "ImportAsked" }
   | { readonly _tag: "Progressed"; readonly progress: Progress }
   | { readonly _tag: "Imported"; readonly report: Report }
@@ -66,11 +69,6 @@ export type ImportCommand =
     }
   | { readonly _tag: "Import"; readonly journals: ReadonlyArray<OldJournal> };
 
-export const journalsOf = ({ device, cloud }: Choosing): ReadonlyArray<OldJournal> => [
-  ...(device?.journals ?? []),
-  ...(cloud ? [cloud] : []),
-];
-
 /** How much there is. Copies of the same day or image count once. */
 export interface Found {
   /** With text. */
@@ -86,8 +84,7 @@ export interface Found {
   readonly databases: number;
 }
 
-export function found(state: Choosing): Found {
-  const journals = journalsOf(state);
+export function found(journals: ReadonlyArray<OldJournal>): Found {
   const notes = journals
     .flatMap((journal) => journal.notes)
     .filter(({ blocks }) => !isBlank(blocks));
@@ -112,9 +109,44 @@ export function found(state: Choosing): Found {
   };
 }
 
-/** Whether an import would do or report anything. */
-export const hasSomething = (state: Choosing) =>
-  Object.values(found(state)).some((amount) => amount > 0);
+/** One of the old app's journals. Each account had its own. */
+export interface JournalChoice {
+  readonly id: string;
+  /** From the device and the account. */
+  readonly copies: ReadonlyArray<OldJournal>;
+  readonly found: Found;
+  readonly isChosen: boolean;
+}
+
+/** Written on this device without an account. */
+export const WITHOUT_ACCOUNT = "local";
+
+/**
+ * Every journal with something in it. If there are several accounts, other people may
+ * have used this browser, and their notes must not end up in this journal unasked.
+ */
+export function choicesOf({ device, cloud, picked }: Choosing): ReadonlyArray<JournalChoice> {
+  const journals = [...(device?.journals ?? []), ...(cloud ? [cloud] : [])];
+  const present = [...new Set(journals.map(({ id }) => id))].flatMap((id) => {
+    const copies = journals.filter((journal) => journal.id === id);
+    const amounts = found(copies);
+    return Object.values(amounts).some((amount) => amount > 0)
+      ? [{ id, copies, found: amounts }]
+      : [];
+  });
+  const accounts = new Set(present.map(({ id }) => id));
+  if (cloud) accounts.add(cloud.id);
+  accounts.delete(WITHOUT_ACCOUNT);
+  return present.map((journal) => {
+    const isTheirs =
+      journal.id === WITHOUT_ACCOUNT || journal.id === cloud?.id || accounts.size === 1;
+    return { ...journal, isChosen: picked[journal.id] ?? isTheirs };
+  });
+}
+
+/** What an import would copy. */
+export const chosenJournals = (state: Choosing): ReadonlyArray<OldJournal> =>
+  choicesOf(state).flatMap(({ copies, isChosen }) => (isChosen ? copies : []));
 
 function choose(state: Choosing, event: ImportEvent): readonly [ImportState, ImportCommand[]?] {
   switch (event._tag) {
@@ -145,12 +177,19 @@ function choose(state: Choosing, event: ImportEvent): readonly [ImportState, Imp
         { ...state, busy: "SigningIn", problem: null },
         [{ _tag: "ReadCloud", key: "read", signIn: event.signIn, device: state.device }],
       ];
-    case "ImportAsked":
-      if (state.busy || !hasSomething(state)) return [state];
+    case "ImportAsked": {
+      const journals = chosenJournals(state);
+      if (state.busy || journals.length === 0) return [state];
       return [
         { _tag: "Importing", progress: { done: 0, total: 0 } },
-        [{ _tag: "Import", journals: journalsOf(state) }],
+        [{ _tag: "Import", journals }],
       ];
+    }
+    case "JournalToggled": {
+      const choice = choicesOf(state).find(({ id }) => id === event.id);
+      if (!choice) return [state];
+      return [{ ...state, picked: { ...state.picked, [choice.id]: !choice.isChosen } }];
+    }
     default:
       return [state];
   }
@@ -171,6 +210,7 @@ export const machine: Machine<ImportState, ImportEvent, ImportCommand> = {
             _tag: "Choosing",
             device: event._tag === "DeviceRead" ? event.device : null,
             cloud: null,
+            picked: {},
             busy: null,
             problem: event._tag === "StepCrashed" ? "Crashed" : null,
           },

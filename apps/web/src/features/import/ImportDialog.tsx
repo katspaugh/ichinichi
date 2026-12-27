@@ -7,7 +7,15 @@ import { dayName } from "../../ui/dates";
 import { Dialog } from "../../ui/Dialog";
 import { Preferences } from "../preferences";
 import styles from "./Import.module.css";
-import { found, hasSomething, type Choosing, type ImportEvent, type ImportState } from "./machine";
+import {
+  chosenJournals,
+  choicesOf,
+  found,
+  WITHOUT_ACCOUNT,
+  type Choosing,
+  type ImportEvent,
+  type ImportState,
+} from "./machine";
 import { describe, obstacles, outcome, summary, textOf } from "./texts";
 import { Importer } from "./service";
 
@@ -77,9 +85,15 @@ function Choices({
   readonly send: Send;
 }) {
   const { device, cloud, busy, problem } = state;
-  const amounts = found(state);
-  const isEmpty = !hasSomething(state);
-  const copyable = summary(amounts);
+  const choices = choicesOf(state);
+  const isEmpty = choices.length === 0;
+  const amounts = found(choices.flatMap(({ copies }) => copies));
+  const nameOfJournal = (id: string) => {
+    if (id === WITHOUT_ACCOUNT) return "Written without an account";
+    if (id === cloud?.id) return "The account you signed in to";
+    // An id is all that the old app kept of an account, and sometimes only a number.
+    return id.startsWith("account ") ? `Old ${id}` : `Old account ${id.slice(0, 8)}`;
+  };
   const places = [device && "on this device", cloud && "in your old account"].filter(Boolean);
   return (
     <>
@@ -97,7 +111,7 @@ function Choices({
       )}
       {!isEmpty && (
         <p className={styles.text}>
-          Found {places.join(" and ")}: {copyable ?? "nothing that can be copied"}.
+          Found {places.join(" and ")}: {summary(amounts)}.
         </p>
       )}
       {obstacles(amounts).map((line) => (
@@ -109,6 +123,25 @@ function Choices({
         <p className={styles.text}>
           Notes are copied into this app. The old ones stay as they are.
         </p>
+      )}
+      {choices.length > 1 && (
+        <fieldset className={styles.form}>
+          <legend className={styles.formTitle}>Whose notes?</legend>
+          <p className={styles.formText}>
+            The old app kept more than one journal in this browser. Copy only your own: they all go
+            into the journal that is open now.
+          </p>
+          {choices.map(({ id, found: its, isChosen }) => (
+            <label key={id} className={styles.choice}>
+              <input
+                type="checkbox"
+                checked={isChosen}
+                onChange={() => send({ _tag: "JournalToggled", id })}
+              />
+              {nameOfJournal(id)}: {summary(its)}
+            </label>
+          ))}
+        </fieldset>
       )}
       {problem && (
         <p className={styles.problem} role="alert">
@@ -139,7 +172,7 @@ function Choices({
         {!isEmpty && (
           <Button
             variant="primary"
-            disabled={busy !== null}
+            disabled={busy !== null || chosenJournals(state).length === 0}
             onClick={() => send({ _tag: "ImportAsked" })}
           >
             Copy notes

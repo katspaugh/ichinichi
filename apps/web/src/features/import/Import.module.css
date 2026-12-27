@@ -68,6 +68,13 @@
   font-size: var(--font-size-sm);
 }
 
+.choice {
+  display: flex;
+  align-items: baseline;
+  gap: var(--spacing-sm);
+  font-size: var(--font-size-sm);
+}
+
 .field input {
   width: 100%;
   padding: var(--spacing-sm);

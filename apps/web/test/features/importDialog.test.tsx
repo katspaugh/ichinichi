@@ -18,8 +18,8 @@ const server = { url: "https://old.example.com", publicKey: "public" };
 let runtime: Awaited<ReturnType<typeof start>> | undefined;
 
 /** What the old app stores for a journal without an account. */
-async function installOldNotes(rows: ReadonlyArray<object>) {
-  const request = indexedDB.open("rxdb-dexie-ichinichi-local--1--notes", 10);
+async function installOldNotes(rows: ReadonlyArray<object>, id = "local") {
+  const request = indexedDB.open(`rxdb-dexie-ichinichi-${id}--1--notes`, 10);
   request.onupgradeneeded = () => {
     const docs = request.result.createObjectStore("docs", { keyPath: "date" });
     for (const row of rows) docs.put(row);
@@ -168,4 +168,25 @@ it("cannot be closed while it copies", async () => {
   expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
   fireEvent.keyDown(window, { key: "Escape" });
   expect(screen.getByRole("progressbar")).toBeTruthy();
+});
+
+it("lets the user choose whose notes to copy when several people used this browser", async () => {
+  await installOldNotes([note("01-03-2026", "<p>mine</p>")], "aaaaaaaa-1");
+  await installOldNotes([note("02-03-2026", "<p>somebody else's</p>")], "bbbbbbbb-2");
+  await run([importNotes(null)]);
+  expect(copy().disabled).toBe(true);
+  fireEvent.click(screen.getByRole("checkbox", { name: /^Old account aaaaaaaa.*1 day/ }));
+  await waitFor(() => expect(copy().disabled).toBe(false));
+  fireEvent.click(copy());
+  await screen.findByText("1 day and 0 images copied and checked.");
+  const read = (day: string) =>
+    runtime?.runPromise(Effect.flatMap(Journal, (journal) => journal.read(parseDay(day) as Day)));
+  expect((await read("01-03-2026"))?.blocks).toEqual(["<p>mine</p>"]);
+  expect(await read("02-03-2026")).toBeNull();
+});
+
+it("does not ask whose notes they are when there is one journal", async () => {
+  await installOldNotes([note("01-03-2026", "<p>mine</p>")]);
+  await run([importNotes(null)]);
+  expect(screen.queryByRole("checkbox")).toBeNull();
 });

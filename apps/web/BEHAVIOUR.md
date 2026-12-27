@@ -180,6 +180,7 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
 - [x] Moving existing notes over: from the settings, for what the current app stored in
       this browser. Notes sealed with its local password ask for that password. It can
       be repeated, adds nothing twice, lists what could not be read, and changes
-      nothing in the old storage.
+      nothing in the old storage. If several accounts were used in this browser, the
+      user picks whose notes to copy.
 - [ ] Moving over what only the old account has. The screen offers it in builds that
       know the old server, and has only been tried against a stand-in for it. [Task 6]

@@ -28,14 +28,14 @@ const from = { device: "on this device", cloud: "in your old account" };
 
 const imageName = (name: string) => (name ? `the image "${name}"` : "an image");
 
-/** What there is, or null if there is nothing to copy. */
-export function summary({ days, deleted, images }: Found): string | null {
+/** What there is to copy. */
+export function summary({ days, deleted, images }: Found): string {
   const parts = [
     days > 0 && count(days, "day with notes", "days with notes"),
     images > 0 && count(images, "image"),
     deleted > 0 && count(deleted, "deleted note"),
   ].filter((part) => part !== false);
-  return parts.length > 0 ? list.format(parts) : null;
+  return parts.length > 0 ? list.format(parts) : "nothing that can be copied";
 }
 
 /** What is there but cannot be copied as things are now. */

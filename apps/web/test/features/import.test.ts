@@ -11,6 +11,7 @@ import {
 import { Effect, Redacted } from "effect";
 import { describe, expect, it } from "vitest";
 import {
+  choicesOf,
   found,
   machine,
   type Choosing,
@@ -192,6 +193,51 @@ describe("what was found", () => {
     cloud,
     busy: null,
     problem: null,
+    picked: {},
+  });
+  const written = (id: string) => journal({ id, notes: [note("01-03-2026")], unreadNotes: [] });
+  const copied = (state: ImportState) => {
+    const [, commands = []] = machine.transition(state, { _tag: "ImportAsked" });
+    return commands.flatMap((command) =>
+      command._tag === "Import" ? command.journals.map(({ id }) => id) : [],
+    );
+  };
+  const toggle = (state: ImportState, id: string) =>
+    machine.transition(state, { _tag: "JournalToggled", id })[0];
+
+  it("copies one account's notes, and those from before it, without asking", () => {
+    expect(copied(choosing([written("local"), written("a")]))).toEqual(["local", "a"]);
+    // An empty journal of another account is no reason to ask.
+    const empty = journal({ id: "b", unreadNotes: [] });
+    expect(copied(choosing([written("a"), empty]))).toEqual(["a"]);
+  });
+
+  it("copies no account's notes unasked if several people may have used this browser", () => {
+    const shared = choosing([written("local"), written("a"), written("b")]);
+    expect(choicesOf(shared).map(({ id, isChosen }) => [id, isChosen])).toEqual([
+      ["local", true],
+      ["a", false],
+      ["b", false],
+    ]);
+    expect(copied(shared)).toEqual(["local"]);
+    expect(copied(toggle(shared, "b"))).toEqual(["local", "b"]);
+    expect(copied(toggle(toggle(shared, "b"), "b"))).toEqual(["local"]);
+    // Nothing chosen, nothing to do.
+    expect(toggle(shared, "local")).toMatchObject({ _tag: "Choosing" });
+    expect(copied(toggle(shared, "local"))).toEqual([]);
+  });
+
+  it("takes the account that the user signed in to for theirs, and no other", () => {
+    expect(copied(choosing([written("a"), written("b")], written("b")))).toEqual(["b", "b"]);
+    expect(copied(choosing([written("a")], written("b")))).toEqual(["b"]);
+    // What the user picked stays picked.
+    const state = toggle(choosing([written("a"), written("b")]), "a");
+    const signedIn = [
+      { _tag: "SignInAsked", signIn },
+      { _tag: "SignedIn", cloud: written("b") },
+    ] satisfies ImportEvent[];
+    const after = signedIn.reduce((now, event) => machine.transition(now, event)[0], state);
+    expect(copied(after)).toEqual(["a", "b", "b"]);
   });
 
   it("counts every day and image once, however many copies there are", () => {
@@ -206,7 +252,7 @@ describe("what was found", () => {
       images: [image("a"), image("b"), image("c", true)],
       unreadNotes: [],
     });
-    expect(found(choosing([copies, copies], copies))).toEqual({
+    expect(found([copies, copies, copies])).toEqual({
       days: 2,
       deleted: 1,
       images: 2,
@@ -230,7 +276,7 @@ describe("what was found", () => {
       ],
       unreadDatabases: ["x"],
     });
-    expect(found(choosing([one]))).toMatchObject({
+    expect(found([one])).toMatchObject({
       days: 1,
       unread: 3,
       onlyInCloud: 1,

@@ -136,6 +136,8 @@ test("the built app copies the old app's notes within its security policy, and c
     "Found on this device: 7 days with notes, 2 images, and 2 deleted notes.",
   );
   await expect(dialog).toContainText("1 note cannot be read.");
+  // One account, and notes from before it: nobody has to choose.
+  await expect(dialog.getByRole("checkbox", { checked: true })).toHaveCount(2);
   await dialog.getByRole("button", { name: "Copy notes" }).click();
   await expect(dialog).toContainText("7 days and 2 images copied and checked.");
   await expect(dialog.getByRole("listitem")).toHaveText([/March 5, 2026: not brought over/]);
