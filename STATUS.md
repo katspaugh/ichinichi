@@ -34,6 +34,10 @@ yarn workspace @ichinichi/web build && yarn workspace @ichinichi/web preview   #
 It keeps its notes in databases of its own, so notes of the current app are neither
 shown nor changed.
 
+**Only try it with notes you can lose for now.** When the account part is merged, the app
+opens a new, empty journal. Notes written in a build before that stay in the browser's
+database `sealed-journal/local`, but are no longer shown.
+
 ## What works
 
 - Writing and editing the entries of a day, with formats, undo and clean pasting.
@@ -41,6 +45,8 @@ shown nor changed.
 - Notes are encrypted before they are stored on the device.
 - Text that was not stored yet when a page closes is kept and stored at the next start.
 - Today's weather, saved once with the note, with settings for place and unit.
+- Search over all notes and by section type (Cmd/Ctrl+K), and pinned habits with streaks
+  and dots in the calendar. The list of habits is stored encrypted.
 - Export of notes and images as Markdown. It lists what it could not read.
 - Several tabs at once, use without a connection, and an offer to update.
 
@@ -48,9 +54,10 @@ shown nor changed.
 
 | Part | State |
 |---|---|
-| Account, recovery key, sync | written, before review |
-| Search, pinned habits | in review; activity tags follow |
-| Section headers, links, images, Restore | being written |
+| Account, recovery key, sync | reviewed, findings are being fixed |
+| Activity tags | being written |
+| Section headers, links | reviewed, findings are being fixed |
+| Images, Restore, phone gestures | next |
 | Import of existing notes | the import itself is merged and tested, its screen is being written |
 
 ## Known gaps
@@ -68,6 +75,9 @@ Privacy:
 
 - The first load of a day's address sends `?date=` to the host of the app. Supabase does
   not see it. `#date=` would close this.
+- The current app keeps the names of pinned habits readable in the browser
+  (`dailynote_pinned_habits_v1`). The new app copies that list, encrypted, but leaves the
+  old one, because the current app still uses it. Delete it when that app is retired.
 - Signing out keeps the notes and their key in the browser, so it does not protect them
   from somebody who uses the same browser profile.
 
