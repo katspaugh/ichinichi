@@ -246,8 +246,12 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
       search. Only the year in view is looked at, the newest day first.
 - [x] Results are stored encrypted, each as soon as it is there. After a restart only
       new or changed notes are looked at, or all when the user has a new section type.
-- [x] After a failure it pauses, says why, and goes on where it was with "Try again".
-      Stored results that cannot be read are found again.
+- [x] After a failure it pauses, says why, and goes on where it was with "Try again",
+      also when another year is opened meanwhile. Stored results that cannot be read
+      are found again.
+- [x] The consent is the setting of the current app, so it counts in both.
+- [x] Switching them off keeps the encrypted results on the device, for the next time.
+- [x] Two open tabs each look at the notes. The one that stores a year last wins.
 - [x] **Differs:** results of the current app cannot be read, because they are encrypted
       with its key. Each year is looked at once more.
 - [x] **Differs:** an edit is looked at three seconds later and does not interrupt the

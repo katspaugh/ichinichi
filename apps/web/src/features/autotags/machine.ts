@@ -60,7 +60,7 @@ export type AutoTagsEvent =
   | { readonly _tag: "ModelFailed"; readonly message: string }
   /** Notes could not be read, or results not be read or stored. */
   | { readonly _tag: "Paused"; readonly message: string }
-  /** Reads and stores everything again. */
+  /** Reads everything again, and stores what is not on the device yet. */
   | { readonly _tag: "Retry" }
   /** The page is seen again, and may have missed changes. */
   | { readonly _tag: "Woke" };
@@ -89,7 +89,10 @@ const save = ({ year, results }: On): AutoTagsCommand => ({
   results: [...results.values()],
 });
 
-const begin = (year: number, running: Entry | null = null): On => ({
+const begin = (
+  year: number,
+  { running, problem }: Pick<On, "running" | "problem"> = { running: null, problem: null },
+): On => ({
   _tag: "On",
   year,
   isLoaded: false,
@@ -98,13 +101,13 @@ const begin = (year: number, running: Entry | null = null): On => ({
   results: new Map(),
   running,
   message: "",
-  problem: null,
+  problem,
 });
 
 /** Reads the list again. What is known counts until it is there. */
-const reload = (state: On, before: ReadonlyArray<AutoTagsCommand> = []): Next => [
+const reload = (state: On): Next => [
   { ...state, isLoaded: false, changed: new Set() },
-  [...before, load(state.year)],
+  [load(state.year)],
 ];
 
 const customOf = ({ entries }: On): Names =>
@@ -121,17 +124,26 @@ export function pendingOf(state: On): Entry[] {
     .sort((a, b) => compareDays(b.day, a.day));
 }
 
-/** Tags of the texts as they are now. */
-export function tagsOf(state: AutoTagsState): ReadonlyMap<Day, Names> {
-  if (state._tag === "Off") return new Map();
+type Tags = ReadonlyMap<Day, Names>;
+const noTags: Tags = new Map();
+const known = new WeakMap<On["results"], { readonly entries: On["entries"]; readonly tags: Tags }>();
+
+/** Tags of the texts as they are now. The same map as before if nothing else has changed. */
+export function tagsOf(state: AutoTagsState): Tags {
+  if (state._tag === "Off") return noTags;
+  const { entries, results } = state;
+  const before = known.get(results);
+  if (before?.entries === entries) return before.tags;
   const custom = customOf(state);
-  return new Map(
-    [...state.results.values()].flatMap((result): Array<[Day, Names]> => {
-      const entry = state.entries.get(result.day);
+  const tags = new Map(
+    [...results.values()].flatMap((result): Array<[Day, Names]> => {
+      const entry = entries.get(result.day);
       const isCurrent = entry && isFor(result, entry, custom);
       return isCurrent && result.tags.length > 0 ? [[result.day, result.tags]] : [];
     }),
   );
+  known.set(results, { entries, tags });
+  return tags;
 }
 
 /** Gives the model something to do if it has nothing. */
@@ -172,19 +184,26 @@ export const machine = (
         ];
       case "YearSeen":
         if (event.year === state.year) return [state];
-        return [begin(event.year, state.running), [load(event.year)]];
+        // A pause lasts until the user tries again.
+        return [begin(event.year, state), [load(event.year)]];
       case "Loaded": {
         if (event.year !== state.year) return [state];
         const entries = new Map(event.entries.map((entry) => [entry.day, entry]));
-        const stored = event.results.filter(({ day }) => entries.has(day));
-        const results = new Map([
-          ...stored.map((result): [Day, Result] => [result.day, result]),
-          ...[...state.results].filter(([day]) => entries.has(day)),
-        ]);
-        return proceed(
-          { ...state, isLoaded: true, changed: new Set(), entries, results },
-          [...state.changed].map(look),
+        const custom = customOf({ ...state, entries });
+        const stored = new Map(event.results.map((result) => [result.day, result]));
+        const missing = [...state.results.values()].filter((result) => {
+          const entry = entries.get(result.day);
+          return entry && isFor(result, entry, custom) && !isFor(stored.get(result.day), entry, custom);
+        });
+        const results = new Map(
+          [...stored.values(), ...missing]
+            .filter(({ day }) => entries.has(day))
+            .map((result) => [result.day, result]),
         );
+        const next = { ...state, isLoaded: true, changed: new Set<Day>(), entries, results };
+        // Something could not be stored or removed before.
+        const isStale = missing.length > 0 || event.results.some(({ day }) => !entries.has(day));
+        return proceed(next, [...(isStale ? [save(next)] : []), ...[...state.changed].map(look)]);
       }
       case "Changed":
         if (dayParts(event.day).year !== state.year) return [state];
@@ -218,7 +237,7 @@ export const machine = (
         return [{ ...state, problem: event.message }];
       case "Retry":
         if (state.problem === null) return [state];
-        return reload({ ...state, problem: null }, state.results.size > 0 ? [save(state)] : []);
+        return reload({ ...state, problem: null });
       case "Woke":
         return reload(state);
     }

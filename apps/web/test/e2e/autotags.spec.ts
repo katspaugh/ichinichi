@@ -1,46 +1,92 @@
+import type { Page } from "@playwright/test";
 import { BUILT, composer, expect, open, test, TODAY } from "./app";
+import { fakeDownload, isModelHost, MARK } from "./fakeActivityModel";
 
 const agree = "Find activities in notes";
-const isModelHost = /huggingface\.co|hf\.co/;
 
 // There the tests would download the real one.
 test.skip(({ browserName }) => browserName === "webkit", "A worker's requests are not caught");
 
-test("the activity model is fetched only after consent, within the security policy", async ({
+/** Everything that leaves the page: requests, addresses, logs, and what the policy refused. */
+async function listen(page: Page) {
+  const asked: { url: string; body: string }[] = [];
+  const logged: string[] = [];
+  const refused: string[] = [];
+  page.context().on("request", (request) =>
+    asked.push({ url: request.url(), body: request.postData() ?? "" }),
+  );
+  page.on("console", (message) => {
+    logged.push(message.text());
+    // A worker tells of a refusal only here.
+    if (/security.policy/i.test(message.text())) refused.push(message.text());
+  });
+  await page.exposeFunction("onRefused", (address: string) => refused.push(address));
+  await page.addInitScript(() =>
+    document.addEventListener("securitypolicyviolation", ({ blockedURI }) =>
+      (window as unknown as { onRefused: (address: string) => void }).onRefused(blockedURI),
+    ),
+  );
+  return { asked, logged, refused };
+}
+
+test("the model runs in the built app after consent, and nothing of a note leaves it", async ({
   page,
   context,
 }) => {
-  const asked: { url: string; body: string }[] = [];
-  const logged: string[] = [];
-  context.on("request", (request) =>
-    asked.push({ url: request.url(), body: request.postData() ?? "" }),
-  );
-  page.on("console", (message) => logged.push(message.text()));
-  // Never the real model: it is 90 MB.
-  await context.route(isModelHost, (route) => route.fulfill({ status: 503 }));
+  test.slow();
+  const { asked, logged, refused } = await listen(page);
+  await fakeDownload(context);
   await page.goto(`${BUILT}/?date=${TODAY}`);
-  await composer(page).pressSequentially("I went for a wordofnote run.");
+  await composer(page).pressSequentially("+wordoftag");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type(`${MARK} today`);
   await page.getByRole("button", { name: "Save entry" }).click();
   // The offline copy is complete now, and does not have the model's parts either.
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
   const offline = await (await page.request.get(`${BUILT}/sw.js`)).text();
   expect(offline).toContain("assets/index-");
-  expect(offline).not.toMatch(/assets\/online-|\.wasm/);
-  const isPart = ({ url }: { url: string }) =>
-    isModelHost.test(url) || /activityWorker|\.wasm/.test(url);
-  expect(asked.filter(isPart)).toEqual([]);
+  // The worker of the account is needed offline.
+  expect(offline).toContain("assets/derive.worker-");
+  expect(offline).not.toMatch(/online-|\.wasm/);
+  const isPart = (url: string) => isModelHost.test(url) || /\/assets\/online-|\.wasm/.test(url);
+  expect(asked.filter(({ url }) => isPart(url))).toEqual([]);
 
+  await page.getByRole("button", { name: "Open settings" }).click();
+  await page.getByRole("switch", { name: agree }).click();
+  // The runtime alone has 21 MB.
+  await expect(page.getByText(/Up to date/)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("button", { name: "trombone, 1 day" })).toBeVisible();
+  await page.getByRole("button", { name: "wordoftag, 1 day" }).click();
+  await page.getByRole("combobox").fill(MARK);
+  await expect(page.getByText("1 note found")).toBeVisible();
+  await page.getByRole("combobox").fill("wordofquery");
+  await expect(page.getByText(/No notes found/)).toBeVisible();
+
+  const models = asked.filter(({ url }) => isModelHost.test(url));
+  expect(models.length).toBeGreaterThan(0);
+  for (const { url } of models) expect(url).toContain("262ae02f29173eec1c250f90804dc7edc677dcff");
+  const own = asked.filter(({ url }) => url.startsWith(`${BUILT}/assets/`));
+  const wasm = own.filter(({ url }) => url.endsWith(".wasm"));
+  expect(wasm.length).toBeGreaterThan(0);
+  for (const { url } of wasm) expect(url).toContain("/assets/online-");
+  expect(refused).toEqual([]);
+  const kept = await page.evaluate(() => JSON.stringify({ ...localStorage }));
+  expect(kept).toContain("ichinichi_sealed_v1:");
+  expect(JSON.stringify([asked, logged, page.url(), kept])).not.toMatch(/wordof|trombone/);
+});
+
+test("a download that fails is told, and nothing of the note with it", async ({ page, context }) => {
+  const { asked, logged, refused } = await listen(page);
+  await context.route(isModelHost, (route) => route.fulfill({ status: 503 }));
+  await page.goto(`${BUILT}/?date=${TODAY}`);
+  await composer(page).pressSequentially(MARK);
+  await page.getByRole("button", { name: "Save entry" }).click();
   await page.getByRole("button", { name: "Open settings" }).click();
   await page.getByRole("switch", { name: agree }).click();
   await expect(page.getByText(/The model could not be loaded/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
-  const worker = asked.filter(({ url }) => url.includes("activityWorker"));
-  expect(worker[0].url).toMatch(/\/assets\/online-activityWorker-/);
-  const models = asked.filter(({ url }) => isModelHost.test(url));
-  expect(models.length).toBeGreaterThan(0);
-  for (const { url } of models) expect(url).toContain("262ae02f29173eec1c250f90804dc7edc677dcff");
-  expect(JSON.stringify(asked)).not.toContain("wordofnote");
-  expect(logged.join("\n")).not.toMatch(/wordofnote|security policy/i);
+  expect(refused).toEqual([]);
+  expect(JSON.stringify([asked, logged])).not.toContain(MARK);
 });
 
 for (const isKept of [true, false]) {

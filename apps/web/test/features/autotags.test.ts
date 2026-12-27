@@ -181,15 +181,51 @@ describe("trouble", () => {
     expect(last(loaded(tea), failed, { _tag: "Looked", day: second, entry: ran })).toEqual([]);
   });
 
-  it("reads and stores everything again on request, then goes on", () => {
+  it("reads everything again on request, then goes on", () => {
     expect(last(loaded(tea), failed, retry)).toEqual([load]);
     expect(last(loaded(tea), failed, retry, loaded(tea))).toEqual([classify(tea)]);
-    expect(last(loaded(tea, ran), tagged(ran, ["run"]), paused, retry)).toEqual([
-      save(ran, "run"),
-      load,
-    ]);
     expect(last(paused, retry)).toEqual([load]);
     expect(last(loaded(tea), retry)).toEqual([]);
+  });
+
+  it("stores what is not on the device yet as soon as that was read", () => {
+    const events = [loaded(ran), tagged(ran, ["run"]), paused, retry] as const;
+    expect(last(...events, loaded(ran))).toEqual([save(ran, "run")]);
+    const isStored: AutoTagsEvent = {
+      _tag: "Loaded",
+      year: 2026,
+      entries: [ran],
+      results: [{ day: second, hash: ran.hash, custom: [], tags: ["run"] }],
+    };
+    expect(last(...events, isStored)).toEqual([]);
+  });
+
+  it("removes the result of a deleted note from the device, also if that failed before", () => {
+    const old = { day: second, hash: ran.hash, custom: [], tags: ["run"] };
+    const stale: AutoTagsEvent = { _tag: "Loaded", year: 2026, entries: [], results: [old] };
+    const empty = { _tag: "Save", key: "save:2026", year: 2026, results: [] };
+    const gone: AutoTagsEvent = { _tag: "Looked", day: second, entry: null };
+    const events = [loaded(ran), tagged(ran, ["run"]), gone, paused, retry] as const;
+    expect(last(...events, stale)).toEqual([empty]);
+    // After a restart.
+    expect(last(stale)).toEqual([empty]);
+  });
+
+  it("stays paused in another year, where stored results still count", () => {
+    const old = entry(day("01-01-2025"), "old");
+    const more = entry(day("02-01-2025"), "more");
+    const seen: AutoTagsEvent = { _tag: "YearSeen", year: 2025 };
+    const oldYear: AutoTagsEvent = {
+      _tag: "Loaded",
+      year: 2025,
+      entries: [old, more],
+      results: [{ day: old.day, hash: old.hash, custom: [], tags: ["run"] }],
+    };
+    const [state] = after(true, loaded(tea), failed, seen, oldYear);
+    expect(state).toMatchObject({ year: 2025, problem: "No connection.", running: null });
+    expect(tagsOf(state).size).toBe(1);
+    expect(last(loaded(tea), failed, seen, oldYear)).toEqual([]);
+    expect(last(loaded(tea), failed, seen, oldYear, retry, oldYear)).toEqual([classify(more)]);
   });
 
   it("lets the model finish its text when only a note or the storage is the problem", () => {

@@ -10,7 +10,7 @@ function statusOf(state: On): string {
   if (!state.isLoaded) return "Reading your notes…";
   const pending = pendingOf(state).length;
   if (pending === 0) return "Up to date. Found days are estimates.";
-  const total = state.entries.size;
+  const total = [...state.entries.values()].filter(({ text }) => text !== "").length;
   return `Looking at note ${total - pending + 1} of ${total}`;
 }
 

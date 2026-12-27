@@ -3,6 +3,7 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { autotags } from "../../src/features/autotags";
 import { habits } from "../../src/features/habits";
+import { useDayTypes } from "../../src/features/habits/useDayTypes";
 import { search } from "../../src/features/search";
 import { fakeModel, found } from "./fakeModel";
 import { run, write } from "./screens";
@@ -123,4 +124,49 @@ it("leaves no trace of notes and tags, also when the model fails", async () => {
   const traces = [JSON.stringify({ ...localStorage }), window.location.href, ...logged.map(String)];
   expect(traces.join("\n")).not.toMatch(/wordof|jogged|\brun\b/);
   expect(fetched).not.toHaveBeenCalled();
+});
+
+it("ends the model in the middle of a note when it is switched off", async () => {
+  answer = () => undefined;
+  await run("/?date=05-01-2020", features, notes);
+  agree();
+  await screen.findByText("Passage 1/1");
+  agree();
+  await waitFor(() => expect(model.workers[0].isEnded).toBe(true));
+  // An answer that comes too late changes nothing.
+  act(() => model.workers[0].say(found("run")));
+  expect(screen.queryByRole("button", { name: /^run,/, hidden: true })).toBeNull();
+  expect(model.workers).toHaveLength(1);
+});
+
+it("counts only notes with text", async () => {
+  answer = () => undefined;
+  await run("/?date=05-01-2020", features, { ...notes, "03-01-2020": ['<div><img alt=""></div>'] });
+  agree();
+  await screen.findByText("Looking at note 1 of 2");
+});
+
+it("draws the habits again for new tags, not for each word from the model", async () => {
+  let isSilent = true;
+  answer = () => (isSilent ? undefined : found("run"));
+  let draws = 0;
+  const DayExtra = () => {
+    useDayTypes();
+    draws++;
+    return null;
+  };
+  await run("/?date=05-01-2020", [...features, { name: "probe", DayExtra }], {
+    "01-01-2020": [div("jogged")],
+  });
+  agree();
+  await screen.findByText("Passage 1/1");
+  const before = draws;
+  for (let i = 0; i < 5; i++) {
+    act(() => model.workers[0].say({ type: "progress", message: `Passage ${i}` }));
+    await screen.findByText(`Passage ${i}`);
+  }
+  expect(draws).toBe(before);
+  isSilent = false;
+  act(() => model.workers[0].say(found("run")));
+  await waitFor(() => expect(draws).toBeGreaterThan(before));
 });
