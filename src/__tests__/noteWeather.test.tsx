@@ -30,6 +30,7 @@ vi.mock("../contexts/noteRepositoryContext", () => ({
     imageRepository: null,
     weather: null,
     setWeather,
+    setDraft: vi.fn(),
     noteSections: new Map(),
   }),
 }));

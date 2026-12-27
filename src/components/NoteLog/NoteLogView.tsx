@@ -90,7 +90,7 @@ export function NoteLogView({
   const pickerOpenRef = useRef(false);
   // Uploads still in flight; a save requested meanwhile runs when they finish
   // so the entry stores the real image id instead of the placeholder.
-  const pendingUploadsRef = useRef(0);
+  const pendingUploadsRef = useRef<Set<HTMLImageElement>>(new Set());
   const saveAfterUploadRef = useRef(false);
   // Blob preview URLs of images currently shown in the composer. They stay
   // alive until the entry is saved because the composer is not part of
@@ -106,7 +106,7 @@ export function NoteLogView({
   }, [navigateToDate]);
   const weather = useWeatherContext();
   const { state: weatherState } = weather;
-  const { weather: storedWeather, setWeather: setNoteWeather } =
+  const { weather: storedWeather, setWeather: setNoteWeather, setDraft } =
     useNoteRepositoryContext();
   const liveWeather = weatherState.dailyWeather;
 
@@ -170,21 +170,28 @@ export function NoteLogView({
     previewUrlsRef.current.clear();
   }, []);
 
+  const withEntry = useCallback(
+    (el: HTMLElement, timestamp: string) => {
+      const label = getTimestampLabel(timestamp);
+      const labelAttr = label ? ` data-label="${label}"` : "";
+      const hrHtml = `<hr data-timestamp="${timestamp}"${labelAttr} contenteditable="false">`;
+      return content + hrHtml + serializeContent(el);
+    },
+    [content],
+  );
+
   const saveCard = useCallback(() => {
     const el = editorRef.current;
     if (!el || !hasEditorContent()) return;
 
-    if (pendingUploadsRef.current > 0) {
+    if (pendingUploadsRef.current.size > 0) {
       saveAfterUploadRef.current = true;
       return;
     }
 
     const timestamp = new Date().toISOString();
-    const label = getTimestampLabel(timestamp);
-    const labelAttr = label ? ` data-label="${label}"` : "";
-    const hrHtml = `<hr data-timestamp="${timestamp}"${labelAttr} contenteditable="false">`;
-    const entryHtml = serializeContent(el);
-    onChange(content + hrHtml + entryHtml, content);
+    onChange(withEntry(el, timestamp), content);
+    setDraft(null);
 
     // Blink the newly saved card
     setJustSavedId(timestamp);
@@ -200,7 +207,7 @@ export function NoteLogView({
       clearTimeout(autoSaveTimerRef.current);
       autoSaveTimerRef.current = null;
     }
-  }, [content, onChange, hasEditorContent, releasePreviewUrls]);
+  }, [content, onChange, setDraft, withEntry, hasEditorContent, releasePreviewUrls]);
 
   const resetAutoSaveTimer = useCallback(() => {
     if (autoSaveTimerRef.current) {
@@ -211,11 +218,32 @@ export function NoteLogView({
     }, AUTO_SAVE_MS);
   }, [saveCard]);
 
-  // Keep latest saveCard reachable from stable event listeners below.
-  const saveCardRef = useRef(saveCard);
+  // Save the card, or keep a copy of its text while it has to wait for a photo
+  const saveOrKeepCard = useCallback(() => {
+    const el = editorRef.current;
+    if (el && (pickerOpenRef.current || pendingUploadsRef.current.size > 0)) {
+      const copy = el.cloneNode(true) as HTMLElement;
+      copy.querySelectorAll('img[data-image-id="uploading"]').forEach((img) => img.remove());
+      const isEmpty = !copy.textContent?.trim() && !copy.querySelector("img");
+      setDraft(isEmpty ? null : { content: withEntry(copy, new Date().toISOString()), base: content });
+    }
+    if (!pickerOpenRef.current) saveCard();
+  }, [content, saveCard, setDraft, withEntry]);
+
+  // Keep the latest callbacks reachable from the stable event listeners below.
+  const latestRef = useRef({ saveCard, saveOrKeepCard, setDraft });
   useEffect(() => {
-    saveCardRef.current = saveCard;
-  }, [saveCard]);
+    latestRef.current = { saveCard, saveOrKeepCard, setDraft };
+  }, [saveCard, saveOrKeepCard, setDraft]);
+
+  // Nothing can add a photo to the entry later, so save it without those
+  // that are still uploading.
+  const saveCardNow = useCallback(() => {
+    pendingUploadsRef.current.forEach((img) => img.remove());
+    pendingUploadsRef.current.clear();
+    saveAfterUploadRef.current = false;
+    latestRef.current.saveCard();
+  }, []);
 
   // Save pending top-card input when the card goes away: the day is closed, or
   // switched to one without a composer. Without this, that silently drops the
@@ -224,14 +252,10 @@ export function NoteLogView({
   const composerRef = useCallback((el: HTMLDivElement) => {
     editorRef.current = el;
     return () => {
-      // Nothing can add a photo to the entry once it is saved
-      el.querySelectorAll('img[data-image-id="uploading"]').forEach((img) => img.remove());
-      pendingUploadsRef.current = 0;
-      saveAfterUploadRef.current = false;
-      saveCardRef.current();
+      saveCardNow();
       editorRef.current = null;
     };
-  }, []);
+  }, [saveCardNow]);
 
   // Also save it when the tab goes to the background (visibilitychange) or
   // closes (pagehide).
@@ -241,21 +265,25 @@ export function NoteLogView({
     const saveIfHidden = () => {
       if (document.visibilityState !== "hidden") {
         pickerOpenRef.current = false;
+        latestRef.current.setDraft(null);
         return;
       }
-      if (pickerOpenRef.current) return;
-      saveCardRef.current();
+      latestRef.current.saveOrKeepCard();
     };
-    const savePending = () => saveCardRef.current();
+    const saveOnLeaving = (event: PageTransitionEvent) => {
+      // A persisted page may come back, and its photos finish uploading
+      if (event.persisted) latestRef.current.saveOrKeepCard();
+      else saveCardNow();
+    };
     const pickerClosed = () => {
       pickerOpenRef.current = false;
     };
     document.addEventListener("visibilitychange", saveIfHidden);
-    window.addEventListener("pagehide", savePending);
+    window.addEventListener("pagehide", saveOnLeaving);
     window.addEventListener("focus", pickerClosed);
     return () => {
       document.removeEventListener("visibilitychange", saveIfHidden);
-      window.removeEventListener("pagehide", savePending);
+      window.removeEventListener("pagehide", saveOnLeaving);
       window.removeEventListener("focus", pickerClosed);
       if (autoSaveTimerRef.current) {
         clearTimeout(autoSaveTimerRef.current);
@@ -265,7 +293,7 @@ export function NoteLogView({
       }
       previewUrls.clear();
     };
-  }, [readOnly]);
+  }, [readOnly, saveCardNow]);
 
   const handleInput = useCallback(() => {
     const el = editorRef.current;
@@ -400,7 +428,7 @@ export function NoteLogView({
       insertNodeAtCursor(placeholder);
       handleInput();
 
-      pendingUploadsRef.current += 1;
+      pendingUploadsRef.current.add(placeholder);
       onImageDrop(file)
         .then(({ id, width, height, filename }) => {
           // Promote the placeholder in place, keeping the preview as its src.
@@ -418,13 +446,12 @@ export function NoteLogView({
           URL.revokeObjectURL(previewUrl);
         })
         .finally(() => {
-          // The entry was saved without this photo when the composer went away
-          if (!el.isConnected) return;
+          // The entry may have been saved without this photo
+          if (!pendingUploadsRef.current.delete(placeholder)) return;
           handleInput();
-          pendingUploadsRef.current -= 1;
-          if (pendingUploadsRef.current === 0 && saveAfterUploadRef.current) {
+          if (pendingUploadsRef.current.size === 0 && saveAfterUploadRef.current) {
             saveAfterUploadRef.current = false;
-            saveCardRef.current();
+            latestRef.current.saveCard();
           }
         });
     },
