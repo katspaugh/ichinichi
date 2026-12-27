@@ -58,6 +58,29 @@ for (const [name, day] of [
   });
 }
 
+for (const [name, day] of [
+  ["today", TODAY],
+  ["an older day", YESTERDAY],
+] as const) {
+  test(`a note that is deleted letter by letter comes back whole: ${name}`, async ({ page }) => {
+    await open(page, `/?date=${day}`);
+    const blocks = [div("dear"), div("diary")];
+    await page.evaluate(([on, text]) => window.harness.write(on, { blocks: text }), [
+      day,
+      blocks,
+    ] as const);
+    const text = day === TODAY ? entries(page) : note(page);
+    await expect(text).toHaveText("deardiary");
+    await text.press("ControlOrMeta+End");
+    // Nine letters and the end of a line. The pauses let the editor store in between.
+    for (let presses = 0; presses < 10; presses++) await page.keyboard.press("Backspace", { delay: 30 });
+    await restore(page).click();
+    await expect(text).toHaveText("deardiary");
+    const read = () => page.evaluate(async (on) => (await window.harness.read(on))?.blocks, day);
+    await expect.poll(read).toEqual(blocks);
+  });
+}
+
 test("a day whose note was deleted stays open, and new text replaces the old for good", async ({
   page,
 }) => {

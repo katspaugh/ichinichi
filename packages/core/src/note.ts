@@ -52,16 +52,28 @@ export const decodeNote = Effect.fnUntraced(function* (
   return note;
 });
 
+/** What a reader sees: the text without its markup, and one character for each image. */
+const shownText = (blocks: readonly string[]) =>
+  blocks
+    .join("")
+    .replace(/<img\b[^>]*>/gi, "\uFFFC")
+    .replace(/<[^>]*>/g, "")
+    .replace(/&nbsp;|&#160;|&#xa0;|\u00A0/gi, " ");
+
 /** True when the note has neither text nor an image. */
-export function isBlank(blocks: readonly string[]): boolean {
-  return blocks.every(
-    (block) =>
-      !/<img\b/i.test(block) &&
-      block
-        .replace(/<[^>]*>/g, "")
-        .replace(/&nbsp;|&#160;|&#xa0;/gi, " ")
-        .trim() === "",
-  );
+export const isBlank = (blocks: readonly string[]): boolean => shownText(blocks).trim() === "";
+
+/** How much there is to read. An image counts as one character. */
+export const lengthOf = (blocks: readonly string[]): number => shownText(blocks).trim().length;
+
+/** True if `after` is `before` with nothing added, so all it has was there in this order. */
+export function onlyRemoves(before: readonly string[], after: readonly string[]): boolean {
+  const left = shownText(after);
+  let found = 0;
+  for (const character of shownText(before).split("")) {
+    if (character === left[found]) found++;
+  }
+  return found === left.length;
 }
 
 /** Section types (`+run`) present in the note, in order of first use. */
