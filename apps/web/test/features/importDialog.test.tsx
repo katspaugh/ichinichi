@@ -124,7 +124,7 @@ it("says plainly that nothing was found, and where to look, instead of reporting
 });
 
 it("says that the browser hides the old notes, which is not the same as having none", async () => {
-  vi.stubGlobal("indexedDB", { databases: () => Promise.reject(new Error("refused")) });
+  vi.spyOn(indexedDB, "databases").mockRejectedValue(new Error("refused"));
   await run([importNotes(null)]);
   expect(screen.getByText(/does not show what the old app stored/)).toBeTruthy();
   expect(screen.queryByText(/There are no notes/)).toBeNull();
