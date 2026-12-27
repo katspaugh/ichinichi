@@ -373,6 +373,8 @@ test("the form says what is wrong, and sends nothing that is no address", async 
   await button(page, "Sign up").click();
   await expect(dialog.getByRole("heading", { name: "Create an account" })).toBeVisible();
   await button(page, "Sign in").last().click();
+  // The other form has a password field of its own.
+  await expect(dialog.getByRole("heading", { name: "Sign in to Ichinichi" })).toBeVisible();
 
   const submit = dialog.getByRole("button", { name: "Sign in", exact: true }).first();
   await page.getByLabel("Email").fill("no address");
