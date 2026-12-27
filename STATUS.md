@@ -160,6 +160,8 @@ Elsewhere:
 - In Firefox, text from an input method can get a format that was just switched off, if
   another one was switched on at once.
 - In WebKit, the formats get mixed up when underline is switched off inside struck text.
+- In WebKit, undo and redo take bigger steps than elsewhere. Undoing a link on a new line
+  can take back the text with it, and redo in a new note adds an empty line.
 - Sharing pictures to the installed app is missing. Debug mode is not planned.
 
 ## To try by hand
