@@ -6,6 +6,9 @@ const env = {
   VITE_SUPABASE_PUB_KEY: "public",
 };
 
+/** As in a build whose settings name no server. An `.env` must not add one either. */
+const noServer = { VITE_SUPABASE_URL: "", VITE_SUPABASE_PUB_KEY: "" };
+
 /** Runs against the dev server, which has the test harness, and a built app. */
 export default defineConfig({
   testDir: "test/e2e",
@@ -34,7 +37,12 @@ export default defineConfig({
     },
   ],
   webServer: [
-    { command: "yarn dev", url: "http://127.0.0.1:5174" },
-    { command: "yarn build && yarn preview", url: "http://127.0.0.1:5175" },
-  ].map((server) => ({ ...server, reuseExistingServer: !process.env.CI, timeout: 60_000, env })),
+    { command: "yarn dev", url: "http://127.0.0.1:5174", env },
+    { command: "yarn build && yarn preview", url: "http://127.0.0.1:5175", env },
+    {
+      command: "yarn build --outDir dist-no-server && yarn preview --outDir dist-no-server --port 5176",
+      url: "http://127.0.0.1:5176",
+      env: noServer,
+    },
+  ].map((server) => ({ ...server, reuseExistingServer: !process.env.CI, timeout: 60_000 })),
 });

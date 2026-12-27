@@ -4,6 +4,8 @@ import { expect, test as base, type BrowserContext, type Page } from "@playwrigh
 export const NOW = new Date("2026-12-26T12:00:00+01:00");
 /** Where the built app is served. It has no harness. */
 export const BUILT = "http://127.0.0.1:5175";
+/** The same, built without the settings of a server. */
+export const NO_SERVER = "http://127.0.0.1:5176";
 export const TODAY = "26-12-2026";
 export const YESTERDAY = "25-12-2026";
 
