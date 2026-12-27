@@ -24,6 +24,8 @@ export class Cloud {
   /** What must never be sent or logged. */
   readonly secrets = new Set<string>();
   isOnline = true;
+  /** Loading an address of the current app sends the day in it. That may happen once. */
+  oldAddress: string | null = null;
   private change = 0;
 
   /** Makes it answer for a browser profile, and listen to all that goes out from there. */
@@ -41,12 +43,17 @@ export class Cloud {
 
   private note(request: Request) {
     const body = request.postDataBuffer()?.toString("latin1") ?? "";
-    const url = request.url();
-    // Loading a page sends its own address, which names the day. Nothing else may.
+    // A browser never sends what comes after `#`.
+    const [url] = request.url().split("#");
+    let address = url;
     // The weather service is asked about today, whatever was written. No other day may go there.
-    const isWeather = new URL(url).hostname === "api.open-meteo.com";
-    const own = isWeather ? url.replaceAll(/(start|end)_date=2026-12-26/g, "") : url;
-    const address = request.isNavigationRequest() ? "" : own;
+    if (new URL(url).hostname === "api.open-meteo.com") {
+      address = url.replaceAll(/(start|end)_date=2026-12-26/g, "");
+    }
+    if (request.isNavigationRequest() && url === this.oldAddress) {
+      address = "";
+      this.oldAddress = null;
+    }
     this.sent.push({
       what: `${request.method()} ${url}`,
       text: [address, JSON.stringify(request.headers()), body].join("\n"),

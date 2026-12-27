@@ -14,13 +14,17 @@ const INTRO = "dailynote_intro_seen_v1";
 /** Set by the current app. Someone who has signed in needs no introduction. */
 const HAS_SIGNED_IN = "dailynote_has_logged_in_v1";
 
+const address = () => window.location.search + window.location.hash;
+/** The path alone, so that nothing stays behind `?`. */
+const at = (next: string) => window.location.pathname + next;
+
 const run = (command: NavigationCommand) =>
   Effect.sync(() => {
     switch (command._tag) {
       case "Push":
-        return window.history.pushState(null, "", command.search);
+        return window.history.pushState(null, "", at(command.address));
       case "Replace":
-        return window.history.replaceState(null, "", command.search);
+        return window.history.replaceState(null, "", at(command.address));
       case "Remember":
         return writeSetting(VIEW, command.view);
       case "RememberIntro":
@@ -37,12 +41,10 @@ export class Navigation extends Context.Service<
     Navigation,
     Effect.gen(function* () {
       const { day } = yield* Today;
-      const address = Effect.sync(
-        (): NavigationEvent => ({ _tag: "AddressChanged", search: window.location.search }),
-      );
+      const moved = (): NavigationEvent => ({ _tag: "AddressChanged", address: address() });
       const actor = yield* spawn(
         machine({
-          search: window.location.search,
+          address: address(),
           today: yield* SubscriptionRef.get(day),
           // The oldest versions wrote "month".
           lastView: ["day", "month"].includes(readSetting(VIEW) ?? "") ? "day" : "year",
@@ -50,14 +52,12 @@ export class Navigation extends Context.Service<
         }),
         {
           run: (command) => Effect.asVoid(run(command)),
-          onCrash: (): NavigationEvent => ({
-            _tag: "AddressChanged",
-            search: window.location.search,
-          }),
+          onCrash: moved,
         },
       );
+      // Also sent when somebody types another address by hand.
       yield* Stream.fromEventListener(window, "popstate").pipe(
-        Stream.runForEach(() => Effect.flatMap(address, actor.send)),
+        Stream.runForEach(() => Effect.suspend(() => actor.send(moved()))),
         Effect.forkScoped({ startImmediately: true }),
       );
       yield* Today.changes.pipe(

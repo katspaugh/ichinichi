@@ -44,7 +44,7 @@ test.setTimeout(45_000);
 test.use({ actionTimeout: 15_000 });
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
-const indicator = (page: Page, label: string) => page.locator("header").getByRole("button", { name: label });
+const indicator = (page: Page, label: string) => page.locator("header").getByRole("button", { name: label, exact: true });
 const synced = (page: Page) => expect(indicator(page, "Synced")).toBeVisible({ timeout: 20_000 });
 
 async function openSignIn(page: Page) {
@@ -95,7 +95,7 @@ test("signs up, syncs to a second device, and sends no secret, text or date", as
   cloud,
   device,
 }) => {
-  await page.goto(`${BUILT}/?date=${YESTERDAY}`);
+  await page.goto(`${BUILT}/#date=${YESTERDAY}`);
   const text = "Zebras waltz über the piano";
   const editor = page.getByRole("textbox").first();
   await editor.click();
@@ -104,13 +104,13 @@ test("signs up, syncs to a second device, and sends no secret, text or date", as
   const recoveryKey = await signUp(page, cloud);
 
   const second = await device();
-  await second.goto(`${BUILT}/?date=${TODAY}`);
+  await second.goto(`${BUILT}/#date=${TODAY}`);
   await write(second, cloud, "Written on the second device");
   await signIn(second);
   await button(second, "Add them").click({ timeout: 20_000 });
   await synced(second);
   await expect(entries(second)).toHaveText("Written on the second device");
-  await second.goto(`${BUILT}/?date=${YESTERDAY}`);
+  await second.goto(`${BUILT}/#date=${YESTERDAY}`);
   await expect(second.getByText(text)).toBeVisible();
 
   // Change the password there as well.
@@ -130,8 +130,19 @@ test("signs up, syncs to a second device, and sends no secret, text or date", as
   for (const secret of [PASSWORD, NEXT_PASSWORD, recoveryKey, text]) expect(kept).not.toContain(secret);
 });
 
+test("an old address sends its day once, and never again", async ({ page, cloud }) => {
+  const old = `${BUILT}/?date=${YESTERDAY}`;
+  cloud.oldAddress = old;
+  await page.goto(old);
+  await expect(page).toHaveURL(`${BUILT}/#date=${YESTERDAY}`);
+  await expect(page.getByRole("button", { name: "Open settings" })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Open settings" })).toBeVisible();
+  expect(cloud.sent.filter(({ what }) => what.includes(YESTERDAY))).toHaveLength(1);
+});
+
 test("a reload halfway sends nothing, and sync can still be set up", async ({ page, cloud }) => {
-  await page.goto(`${BUILT}/?date=${TODAY}`);
+  await page.goto(`${BUILT}/#date=${TODAY}`);
   await write(page, cloud, "Early words");
   await openSignUp(page);
   await page.getByLabel("Email").fill(EMAIL);
@@ -149,18 +160,18 @@ test("a reload halfway sends nothing, and sync can still be set up", async ({ pa
 });
 
 test("one tab syncs, and another takes over when it closes", async ({ page, context, cloud }) => {
-  await page.goto(`${BUILT}/?date=${TODAY}`);
+  await page.goto(`${BUILT}/#date=${TODAY}`);
   await signUp(page, cloud);
   const other = await context.newPage();
   await other.clock.install({ time: new Date("2026-12-26T12:00:00+01:00") });
-  await other.goto(`${BUILT}/?date=${TODAY}`);
+  await other.goto(`${BUILT}/#date=${TODAY}`);
   await expect(indicator(other, "Other tab")).toBeVisible();
   await page.close();
   await synced(other);
 });
 
 test("offline it says so, and catches up", async ({ page, cloud }) => {
-  await page.goto(`${BUILT}/?date=${TODAY}`);
+  await page.goto(`${BUILT}/#date=${TODAY}`);
   await signUp(page, cloud);
   cloud.isOnline = false;
   await write(page, cloud, "Offline words");
@@ -172,7 +183,7 @@ test("offline it says so, and catches up", async ({ page, cloud }) => {
 });
 
 test("signing out puts the notes aside, and signing in brings them back", async ({ page, cloud }) => {
-  await page.goto(`${BUILT}/?date=${TODAY}`);
+  await page.goto(`${BUILT}/#date=${TODAY}`);
   await write(page, cloud, "Put aside");
   await signUp(page, cloud);
   cloud.isOnline = false;
@@ -191,7 +202,7 @@ test("signing out puts the notes aside, and signing in brings them back", async 
 });
 
 test("a reset link asks for a new password, then for the recovery key", async ({ page, cloud, device }) => {
-  await page.goto(`${BUILT}/?date=${TODAY}`);
+  await page.goto(`${BUILT}/#date=${TODAY}`);
   await write(page, cloud, "Worth keeping");
   const recoveryKey = await signUp(page, cloud);
   const second = await device();
@@ -215,12 +226,29 @@ test("a reset link asks for a new password, then for the recovery key", async ({
   await second.getByLabel("Recovery key").fill(recoveryKey.toLowerCase(), { timeout: 20_000 });
   await button(second, "Unlock").click();
   await synced(second);
-  await second.goto(`${BUILT}/?date=${TODAY}`);
+  await second.goto(`${BUILT}/#date=${TODAY}`);
   await expect(second.getByText("Worth keeping")).toBeVisible();
 });
 
+test("a link from an email works in a tab where the app is open", async ({ page, cloud, device }) => {
+  await page.goto(`${BUILT}/#date=${TODAY}`);
+  await signUp(page, cloud);
+  const second = await device();
+  await second.goto(`${BUILT}/#date=${TODAY}`);
+  await write(second, cloud, "Typed just before");
+  const token = cloud.tokenFor(cloud.users[0]);
+  const link = `#access_token=${token}&refresh_token=refresh-${cloud.users[0].id}&type=recovery`;
+  // Only the part after `#` changes, so the browser does not load the page by itself.
+  await second.evaluate((hash) => void (location.hash = hash), link);
+  await expect(second.getByText("Set new password")).toBeVisible();
+  expect(second.url()).not.toContain("access_token");
+  await second.keyboard.press("Escape");
+  await second.goto(`${BUILT}/#date=${TODAY}`);
+  await expect(entries(second)).toHaveText("Typed just before");
+});
+
 test("the form says what is wrong, and sends nothing that is no address", async ({ page, cloud }) => {
-  await page.goto(`${BUILT}/?date=${TODAY}`);
+  await page.goto(`${BUILT}/#date=${TODAY}`);
   await openSignIn(page);
   const dialog = page.getByRole("dialog", { name: "Account" });
   await expect(dialog.getByRole("heading", { name: "Sign in to Ichinichi" })).toBeVisible();
@@ -253,7 +281,7 @@ test("checks a new password with a word list that loads only then, and derives k
   cloud.secrets.add(weak);
   const workers: string[] = [];
   page.on("worker", (worker) => workers.push(worker.url()));
-  await page.goto(`${BUILT}/?date=${TODAY}`);
+  await page.goto(`${BUILT}/#date=${TODAY}`);
   await openSignUp(page);
   await page.getByLabel("Email").fill(EMAIL);
   await page.getByLabel("Password").fill(weak);

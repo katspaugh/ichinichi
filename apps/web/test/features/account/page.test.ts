@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { StoreFull } from "@ichinichi/contracts";
 import { dayFromDate, type Day } from "@ichinichi/core";
 import { runTest } from "@ichinichi/testing";

@@ -1,6 +1,6 @@
 import { Context, Effect, Layer, Option, Queue, Stream } from "effect";
 import { Editors } from "../editor";
-import type { EmailLink } from "./link";
+import { parseLink, type EmailLink } from "./link";
 
 /** The browser tab, as far as the account needs it. */
 export class Page extends Context.Service<
@@ -42,15 +42,20 @@ const PATIENCE = "3 seconds";
 export const layer = (link: EmailLink | null) =>
   Layer.effect(
     Page,
-    Effect.map(Editors, ({ storeAll }) =>
-      Page.of({
-        link,
-        settled: storeAll.pipe(
-          Effect.timeoutOption(PATIENCE),
-          Effect.map((unstored) => Option.isSome(unstored) && unstored.value.length === 0),
-        ),
-        reload: Effect.sync(() => location.reload()),
-        wakes,
-      }),
-    ),
+    Effect.gen(function* () {
+      const { storeAll } = yield* Editors;
+      const settled = storeAll.pipe(
+        Effect.timeoutOption(PATIENCE),
+        Effect.map((unstored) => Option.isSome(unstored) && unstored.value.length === 0),
+      );
+      const reload = Effect.sync(() => location.reload());
+      // A link opened in this tab differs only behind `#`, for which no browser loads the
+      // page. The next start takes it.
+      yield* Stream.fromEventListener(window, "hashchange").pipe(
+        Stream.filter(() => parseLink(location.hash) !== null),
+        Stream.runForEach(() => Effect.andThen(settled, reload)),
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      return Page.of({ link, settled, reload, wakes });
+    }),
   );
