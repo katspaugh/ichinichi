@@ -1,7 +1,7 @@
 name: database
 
-# Tests the encrypted journal tables, their client, and two devices that sync, on a
-# throwaway Supabase.
+# Tests the encrypted journal tables, their client, two devices that sync, and copying an
+# account of the current app, on a throwaway Supabase.
 on:
   push:
     branches:
@@ -40,7 +40,7 @@ jobs:
           SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
 
       - name: Database tests
-        run: yarn vitest run packages/remote-supabase
+        run: yarn vitest run packages/remote-supabase packages/legacy-import/test/realServer.test.ts
 
       - name: Install the browser
         run: yarn workspace @ichinichi/web playwright install --with-deps chromium
