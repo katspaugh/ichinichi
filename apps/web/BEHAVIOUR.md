@@ -40,7 +40,7 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
       snap while scrolling.
 - [x] Clearing a note removes its dot. *(Broken today: `tests/note-editing.spec.ts`
       expects this to fail.)*
-- [ ] Coloured dots for pinned habits. [Task 7, the place for them is there]
+- [x] Coloured dots for pinned habits, three at most, in the order they were pinned.
 - [ ] Calendar drawn into the HTML at build time, before scripts load. [Task 9]
 
 ## Addresses and navigation
@@ -162,8 +162,35 @@ from `docs/app-spec.md`. This is the checklist for the rewrite.
 - [x] **Differs:** notes are encrypted before they are stored on the device. The first
       start makes the keys, which cannot be copied out of the browser.
 - [ ] Weather, location and temperature unit. [Task 8]
-- [ ] Pinned habits, streaks and habit chips. [Task 7]
-- [ ] Search (Cmd/Ctrl+K), tags and on-device auto tags. [Task 7]
+- [ ] On-device activity tags. [Task 7]
+
+## Search
+
+- [x] Cmd/Ctrl+K and the button in the header open it. Escape or a click beside it
+      closes it, and the focus goes back to where it was.
+- [x] Finds text without regard to capitals, the newest day first, with the text around
+      the match. A search for a section type lists its days, and can be narrowed.
+- [x] Arrow keys and Enter, or a click, open a day.
+- [x] **Differs:** results are there at once, without a delay or a progress bar. The
+      notes are read when search is first used, and stay in memory only.
+- [x] **Differs:** results follow changes while the search is open.
+- [x] **Differs:** a word of which a part is bold or a link is found as one word.
+- [x] **Differs:** the count is that of all matches. The first 50 are drawn, and more
+      while scrolling.
+
+## Habits
+
+- [x] The settings list the section types of all notes with their number of days. A
+      click searches for that type.
+- [x] **Differs:** a switch beside each type pins it as a habit. The current app lost
+      its switches, so nothing can be pinned there any more. A list pinned earlier is
+      taken over.
+- [x] **Differs:** the list of pinned habits is stored encrypted. If the device is out
+      of space, a message says so.
+- [x] Beside today's date: for how many days in a row each habit was done. A streak
+      lasts until the day is over.
+- [ ] Chips under the box for a new entry, which start a section. [Task 7, waits for
+      the slot]
 - [ ] Export as Markdown. [Task 8]
 - [ ] Update prompt, offline installation, share target. [Task 9]
 - [ ] Debug mode and the key inspector. [Not planned]

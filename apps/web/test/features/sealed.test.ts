@@ -2,7 +2,7 @@
 import { JournalCrypto, JournalId } from "@ichinichi/contracts";
 import { createJournalKey, layer as cryptoLayer } from "@ichinichi/crypto";
 import { runTest } from "@ichinichi/testing";
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { beforeEach, expect, it } from "vitest";
 import { sealedSetting } from "../../src/features/autotags";
 

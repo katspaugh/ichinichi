@@ -18,7 +18,9 @@ export type HabitsEvent =
   | { readonly _tag: "Known"; readonly pinned: Names }
   | { readonly _tag: "Toggled"; readonly type: string }
   /** Another tab has stored a list. */
-  | { readonly _tag: "ChangedElsewhere" };
+  | { readonly _tag: "ChangedElsewhere" }
+  /** A bug stopped a command. */
+  | { readonly _tag: "Crashed" };
 
 export type HabitsCommand = Command &
   ({ readonly _tag: "Read" } | { readonly _tag: "Store"; readonly pinned: Names });
@@ -49,6 +51,9 @@ export const machine: Machine<HabitsState, HabitsEvent, HabitsCommand> = {
       case "ChangedElsewhere":
         if (state._tag === "Reading") return [state, [read]];
         return [{ _tag: "Reading", pinned: state.pinned, toggled: [] }, [read]];
+      case "Crashed":
+        // What is on screen stays. Asking again would only crash again.
+        return [state];
     }
   },
 };

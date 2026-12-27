@@ -1,24 +1,33 @@
 // @vitest-environment jsdom
 import { JournalCrypto, JournalId } from "@ichinichi/contracts";
 import { createJournalKey, layer as cryptoLayer } from "@ichinichi/crypto";
-import { runTest } from "@ichinichi/testing";
+import { layer as journalLayer } from "@ichinichi/journal";
+import { MemoryRecordStore, runTest } from "@ichinichi/testing";
 import { Context, Effect, Layer, SubscriptionRef } from "effect";
-import { beforeEach, expect, it } from "vitest";
-import { Habits } from "../../src/features/habits";
+import { beforeEach, expect, it, vi } from "vitest";
+import { Habits } from "../../src/features/habits/service";
+import { Notices } from "../../src/features/notices";
 
 const OLD = "dailynote_pinned_habits_v1";
 const kept = () => JSON.stringify({ ...localStorage });
 
 const start = (crypto: Layer.Layer<JournalCrypto>) =>
   Effect.gen(function* () {
-    const habits = Context.get(yield* Layer.build(Layer.provide(Habits.layer, crypto)), Habits);
+    const context = yield* Layer.build(
+      Habits.layer.pipe(
+        Layer.provideMerge(Notices.layer),
+        Layer.provide(journalLayer),
+        Layer.provide(Layer.merge(crypto, MemoryRecordStore.layer)),
+      ),
+    );
+    const habits = Context.get(context, Habits);
     const pinned = Effect.fnUntraced(function* (...names: string[]) {
       const isThere = ({ _tag, pinned }: Effect.Success<ReturnType<typeof now>>) =>
         _tag === "Ready" && JSON.stringify(pinned) === JSON.stringify(names);
       while (!isThere(yield* now())) yield* Effect.sleep(5);
     });
     const now = () => SubscriptionRef.get(habits.state);
-    return { habits, pinned };
+    return { habits, notices: Context.get(context, Notices), pinned };
   });
 
 const journal = Effect.map(createJournalKey, (key) => cryptoLayer(JournalId.make("j"), key));
@@ -87,3 +96,18 @@ it("hears of a change in another tab", () =>
       yield* here.pinned("run");
     }),
   ));
+
+it("keeps a change for now and says so when it cannot be stored", () =>
+  runTest(
+    Effect.gen(function* () {
+      const { habits, notices, pinned } = yield* start(yield* journal);
+      yield* pinned();
+      vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+        throw new DOMException("full", "QuotaExceededError");
+      });
+      yield* habits.send({ _tag: "Toggled", type: "run" });
+      while ((yield* SubscriptionRef.get(notices.state)).problem === null) yield* Effect.sleep(5);
+      yield* pinned("run");
+      expect((yield* SubscriptionRef.get(notices.state)).problem?._tag).toBe("StoreFull");
+    }),
+  ).finally(() => vi.restoreAllMocks()));

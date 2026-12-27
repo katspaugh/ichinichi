@@ -1,5 +1,7 @@
-import { Messages } from "../features/notices";
+import { habits } from "../features/habits";
 import { Intro } from "../features/intro";
+import { Messages } from "../features/notices";
+import { search } from "../features/search";
 import type { Feature } from "../ui/feature";
 
 /**
@@ -7,6 +9,8 @@ import type { Feature } from "../ui/feature";
  * its `index.ts` and add one line here. Order is the order on screen.
  */
 export const features: ReadonlyArray<Feature> = [
+  search,
+  habits,
   { name: "intro", Overlay: Intro },
   { name: "messages", Overlay: Messages },
 ];

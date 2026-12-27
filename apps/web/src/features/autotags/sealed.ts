@@ -1,4 +1,4 @@
-import { JournalCrypto, KeyId } from "@ichinichi/contracts";
+import { JournalCrypto, KeyId, StoreFull } from "@ichinichi/contracts";
 import { Effect, Schema, Stream } from "effect";
 import { keepSetting, readSetting } from "../../platform/storage";
 
@@ -12,8 +12,7 @@ export interface SealedSetting<A> {
   readonly key: string;
   /** Null if nothing is stored, or nothing that this app and journal can read. */
   readonly read: Effect.Effect<A | null>;
-  /** A value that does not fit on the device is forgotten when the app is closed. */
-  readonly write: (value: A) => Effect.Effect<void>;
+  readonly write: (value: A) => Effect.Effect<void, StoreFull>;
   /** Emits when another tab has stored a value. */
   readonly changes: Stream.Stream<void>;
 }
@@ -41,7 +40,8 @@ export const sealedSetting = Effect.fnUntraced(function* <A, I>(
     }).pipe(Effect.catch(() => Effect.succeed(null))),
     write: (value) =>
       crypto.seal(id, Schema.encodeSync(Value)(value)).pipe(
-        Effect.map((sealed) => void keepSetting(key, Schema.encodeSync(Sealed)(sealed))),
+        Effect.map((sealed) => keepSetting(key, Schema.encodeSync(Sealed)(sealed))),
+        Effect.flatMap((isStored) => (isStored ? Effect.void : Effect.fail(new StoreFull()))),
       ),
     changes: Stream.fromEventListener<StorageEvent>(window, "storage").pipe(
       Stream.filter((event) => event.key === key),

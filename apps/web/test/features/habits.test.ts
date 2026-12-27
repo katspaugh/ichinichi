@@ -112,7 +112,8 @@ it("adds found tags to the section types of a day, without repeating any", () =>
 
 describe("pinning", () => {
   function after(...events: HabitsEvent[]): [HabitsState, HabitsCommand[]] {
-    let [state, first = []] = machine.initial;
+    const [initial, first = []] = machine.initial;
+    let state = initial;
     const all = [...first];
     for (const event of events) {
       const [next, commands = []] = machine.transition(state, event);
@@ -152,6 +153,14 @@ describe("pinning", () => {
   it("ignores names that no section can have", () => {
     expect(after({ _tag: "Known", pinned: ["run", "Run", "run"] })[0].pinned).toEqual(["run"]);
     expect(after({ _tag: "Known", pinned: [] }, toggled("no way"))[1]).toEqual([read]);
+  });
+
+  it("keeps what is on screen when a command crashes, and does not repeat it", () => {
+    const known = { _tag: "Known", pinned: [] } as const;
+    const [state, commands] = after(known, toggled("run"), { _tag: "Crashed" });
+    expect(state.pinned).toEqual(["run"]);
+    expect(commands).toEqual([read, store("run")]);
+    expect(after({ _tag: "Crashed" })[1]).toEqual([read]);
   });
 
   it("follows another tab", () => {

@@ -28,7 +28,8 @@ const typed = (query: string): SearchEvent => ({ _tag: "Typed", query });
 
 /** The state after these events, and everything that was asked of the world. */
 function after(...events: SearchEvent[]): [SearchState, SearchCommand[]] {
-  let [state, first = []] = machine.initial;
+  const [initial, first = []] = machine.initial;
+  let state = initial;
   const all = [...first];
   for (const event of events) {
     const [next, commands = []] = machine.transition(state, event);

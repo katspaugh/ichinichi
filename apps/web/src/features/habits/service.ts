@@ -2,6 +2,7 @@ import { spawn, type Actor } from "@ichinichi/machine";
 import { Context, Effect, Layer, Option, Schema, Stream } from "effect";
 import { readSetting } from "../../platform/storage";
 import { sealedSetting } from "../autotags";
+import { Notices } from "../notices";
 import { machine, type HabitsCommand, type HabitsEvent, type HabitsState } from "./machine";
 
 const Names = Schema.Array(Schema.String);
@@ -23,14 +24,19 @@ export class Habits extends Context.Service<Habits, Actor<HabitsState, HabitsEve
     Effect.gen(function* () {
       const list = yield* sealedSetting("pinned-habits", Names);
 
+      const notices = yield* Notices;
+
       const run = (command: HabitsCommand): Effect.Effect<HabitsEvent | void> =>
         command._tag === "Store"
-          ? list.write(command.pinned)
+          ? // The habit stays pinned until the app is closed.
+            Effect.catch(list.write(command.pinned), (error) =>
+              notices.send({ _tag: "Problem", error }),
+            )
           : Effect.map(list.read, (pinned) => ({ _tag: "Known", pinned: pinned ?? readOld() }));
 
       const actor = yield* spawn(machine, {
         run,
-        onCrash: (): HabitsEvent => ({ _tag: "ChangedElsewhere" }),
+        onCrash: (): HabitsEvent => ({ _tag: "Crashed" }),
       });
       yield* list.changes.pipe(
         Stream.runForEach(() => actor.send({ _tag: "ChangedElsewhere" })),
