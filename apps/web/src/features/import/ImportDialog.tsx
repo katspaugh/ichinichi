@@ -261,7 +261,7 @@ function Choices({
 }
 
 function Result({
-  state: { report, leftOut },
+  state: { report, leftOut, isAll },
   send,
 }: {
   readonly state: Extract<ImportState, { readonly _tag: "Finished" }>;
@@ -302,8 +302,8 @@ function Result({
         </>
       )}
       <p className={styles.text}>
-        The earlier notes are still where they were, and nothing there was changed. You can copy again
-        at any time: nothing is added twice.
+        The earlier notes are still where they were, and nothing there was changed.
+        {!isAll && " You can copy again at any time: nothing is added twice."}
       </p>
       <div className={styles.actions}>
         <Button variant="primary" onClick={() => send({ _tag: "Closed" })}>
@@ -397,10 +397,25 @@ export function ImportDialog({ useSignIn }: { readonly useSignIn: UseSignIn }) {
   );
 }
 
+/** Finds out whether there is anything to offer. */
+function Look() {
+  const [, send] = useActor(useService(Importer).entry);
+  useVisit(
+    () => send({ _tag: "Visited" }),
+    () => undefined,
+  );
+  return null;
+}
+
 /** In the settings, which close, because Escape would close both. */
 export function ImportSettings() {
-  const [, send] = useActor(useService(Importer).actor);
-  const [, prefer] = useActor(useService(Preferences));
+  const { actor, entry } = useService(Importer);
+  const [, send] = useActor(actor);
+  const [{ _tag }] = useActor(entry);
+  const [{ isPanelOpen }, prefer] = useActor(useService(Preferences));
+  // The settings are part of the page also while they are closed.
+  if (_tag === "Unsure" && isPanelOpen) return <Look />;
+  if (_tag !== "Shown") return null;
   return (
     <div className={styles.settings}>
       <p className={styles.settingsLabel}>Earlier notes</p>

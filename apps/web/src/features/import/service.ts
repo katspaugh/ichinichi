@@ -10,22 +10,26 @@ import { spawn, type Actor } from "@ichinichi/machine";
 import { Context, Effect, Layer, Redacted } from "effect";
 import { readSetting, writeSetting } from "../../platform/storage";
 import { OldAccounts, WrongCredentials } from "../account";
+import { entryMachine, type EntryEvent, type EntryState } from "./entry";
 import { machine, type ImportCommand, type ImportEvent, type ImportState, type Mark } from "./machine";
 
-/** "1" once the import was finished or declined in this browser, "0" while it is unfinished. */
 const SETTLED = "ichinichi_import_settled_v1";
+/** On the day of the release, "1" also stood for a finished copy. */
+const stored = { Begun: "0", Settled: "1", Copied: "2", DeviceCopied: "3" } as const;
 const readMark = (): Mark => {
-  const stored = readSetting(SETTLED);
-  if (stored === null) return null;
-  return stored === "0" ? "Begun" : "Settled";
+  const value = readSetting(SETTLED);
+  if (value === null) return null;
+  const marks = Object.keys(stored) as ReadonlyArray<keyof typeof stored>;
+  return marks.find((mark) => stored[mark] === value) ?? "Settled";
 };
-const writeMark = (mark: NonNullable<Mark>) => writeSetting(SETTLED, mark === "Settled" ? "1" : "0");
 
 /** Brings over the notes of the old app. */
 export class Importer extends Context.Service<
   Importer,
   {
     readonly actor: Actor<ImportState, ImportEvent>;
+    /** The button in the settings. */
+    readonly entry: Actor<EntryState, EntryEvent>;
     /** False if this build does not know the old app's server. */
     readonly hasCloud: boolean;
     /** For the sign-in, which finds old accounts and brings their notes. */
@@ -37,6 +41,15 @@ export class Importer extends Context.Service<
       Importer,
       Effect.gen(function* () {
         const reader = Effect.promise(loadReader);
+        const entry: Actor<EntryState, EntryEvent> = yield* spawn(entryMachine(readMark()), {
+          run: () =>
+            Effect.map(findTraces, (traces): EntryEvent => ({ _tag: "TracesFound", traces })),
+          onCrash: (): EntryEvent => ({ _tag: "TracesFound", traces: null }),
+        });
+        const remember = (mark: NonNullable<Mark>) => {
+          writeSetting(SETTLED, stored[mark]);
+          return entry.send({ _tag: "Marked", mark });
+        };
         /** Every password that the old server was sent. Only in memory. */
         const sent = new Set<string>();
         const run = Effect.fnUntraced(function* (command: ImportCommand) {
@@ -44,7 +57,7 @@ export class Importer extends Context.Service<
             case "FindTraces":
               return { _tag: "TracesFound", traces: yield* findTraces } satisfies ImportEvent;
             case "Remember":
-              return writeMark(command.mark);
+              return yield* remember(command.mark);
             case "ReadDevice": {
               const { readDevice } = yield* reader;
               return yield* readDevice(command.password).pipe(
@@ -106,7 +119,7 @@ export class Importer extends Context.Service<
             Effect.catchTag("WrongSignIn", () => Effect.fail(new WrongCredentials())),
           );
           arrival = { device, cloud };
-          writeMark("Begun");
+          yield* remember("Begun");
         });
         const accounts = OldAccounts.of({
           wereUsedHere: Effect.map(findTraces, (traces) => traces?.hasSignedIn ?? false),
@@ -119,7 +132,7 @@ export class Importer extends Context.Service<
             return actor.send({ _tag: "Arrived", device, cloud });
           }),
         });
-        return { actor, hasCloud: server !== null, accounts };
+        return { actor, entry, hasCloud: server !== null, accounts };
       }),
     );
 }

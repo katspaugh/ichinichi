@@ -4,7 +4,7 @@ import { parseDay, type Day } from "@ichinichi/core";
 import { Journal } from "@ichinichi/journal";
 import { FakeCrypto, MemoryBlobStore, MemoryRecordStore } from "@ichinichi/testing";
 import { act, cleanup, configure, fireEvent, screen, waitFor } from "@testing-library/react";
-import { Effect, Layer } from "effect";
+import { Context, Effect, Layer } from "effect";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { start } from "../../src/app/start";
@@ -59,7 +59,14 @@ afterEach(async () => {
 
 it("copies what is on this device, says what is wrong, and adds nothing the second time", async () => {
   await installOldNotes([note("01-03-2026", "<p>old text</p>"), note("02-03-2026", 5)]);
-  await run();
+  // It outlives the app, as the one of a browser does.
+  const store = Layer.succeed(
+    RecordStore,
+    await Effect.runPromise(
+      Effect.map(Effect.scoped(Layer.build(MemoryRecordStore.layer)), Context.get(RecordStore)),
+    ),
+  );
+  await run(undefined, store);
   expect(screen.getByText(/^Found on this device: 1 day with notes\.$/)).toBeTruthy();
   expect(screen.getByText(/1 note cannot be read/)).toBeTruthy();
   fireEvent.click(copy());
@@ -78,9 +85,12 @@ it("copies what is on this device, says what is wrong, and adds nothing the seco
   await waitFor(() =>
     expect(screen.queryByRole("dialog", { name: "Copy your earlier notes" })).toBeNull(),
   );
-  fireEvent.click(
-    screen.getByRole("button", { name: "Copy earlier notes", hidden: true }),
-  );
+  // Nothing is left to copy, so the settings do not offer it any more.
+  expect(screen.queryByRole("button", { name: "Copy earlier notes", hidden: true })).toBeNull();
+  cleanup();
+  await runtime?.dispose();
+  localStorage.setItem("ichinichi_import_settled_v1", "1");
+  await run(undefined, store);
   fireEvent.click(await screen.findByRole("button", { name: "Copy notes" }));
   await screen.findByText("Nothing new was copied. 1 day was here already.");
   expect(screen.getByText(oldNotesStay)).toBeTruthy();

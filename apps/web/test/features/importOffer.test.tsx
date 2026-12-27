@@ -215,3 +215,48 @@ it("promises no sign-in in a build that does not know the old server", async () 
   await wait();
   expect(offer()).toBeNull();
 });
+
+const notInSettings = async () => {
+  press("Open settings");
+  await wait();
+  expect(screen.queryByRole("button", { name: "Copy earlier notes" })).toBeNull();
+  press("Close settings");
+};
+
+it("is in the settings only while there is something to copy", async () => {
+  await open();
+  await wait();
+  await notInSettings();
+  await close();
+
+  await installOldNotes([oldNote("01-03-2026", "<p>old text</p>")]);
+  await open();
+  await offered();
+  press("Not now");
+  await waitFor(() => expect(offer()).toBeNull());
+  press("Open settings");
+  fireEvent.click(await screen.findByRole("button", { name: "Copy earlier notes" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Copy notes" }));
+  await screen.findByText("1 day and 0 images copied and checked.");
+  expect(offer()?.textContent).not.toContain("You can copy again");
+  press("Done");
+  await waitFor(() => expect(offer()).toBeNull());
+  await notInSettings();
+  await close();
+  await open();
+  await wait();
+  await notInSettings();
+});
+
+it("stays in the settings if an account was used here whose notes nobody has fetched", async () => {
+  await installOldNotes([oldNote("01-03-2026", "<p>old text</p>")]);
+  hadAccount();
+  await open();
+  await offered();
+  press("Copy notes");
+  await screen.findByText("1 day and 0 images copied and checked.");
+  press("Done");
+  await waitFor(() => expect(offer()).toBeNull());
+  press("Open settings");
+  await screen.findByRole("button", { name: "Copy earlier notes" });
+});

@@ -147,6 +147,18 @@ test("offers the old notes at the first start, copies them, and leaves them as t
   await settle(page);
   await expect(offer(page)).toHaveCount(0);
   expect(await oldData(page)).toEqual(before);
+
+  // Nor is it in the settings, and no empty place is left there.
+  await button(page, "Open settings").click();
+  await expect(page.getByText("Export").first()).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(button(page, "Copy earlier notes")).toHaveCount(0);
+  const lines = await page.getByRole("dialog", { name: "Settings" }).evaluate((settings) => {
+    const shown = [...settings.querySelectorAll("*")].filter((one) => one.getClientRects().length > 0);
+    const isLine = (one?: Element | null) => /separator/.test(one?.className.toString() ?? "");
+    return shown.filter((one) => isLine(one) && isLine(one.previousElementSibling)).length;
+  });
+  expect(lines).toBe(0);
 });
 
 test("begins at the top in a window that is too small for all of it", async ({ page }) => {

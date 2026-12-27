@@ -150,7 +150,7 @@ it("goes on where it stopped when the app is closed halfway, and adds nothing tw
 
   const report = await withApp(store, importAll);
   expect(report).toMatchObject({ imported: days.slice(1), alreadyImported: days.slice(0, 1) });
-  expect(kept.get(SETTLED)).toBe("1");
+  expect(kept.get(SETTLED)).toBe("3");
   expect(await textsOf(store)).toEqual(allTexts);
 });
 
@@ -165,7 +165,7 @@ it("lists what could not be stored, and copies it the next time", async () => {
   // Not finished, so the next start offers it again.
   expect(kept.get(SETTLED)).toBe("0");
   expect(await withApp(store, importAll)).toMatchObject({ imported: days, problems: [] });
-  expect(kept.get(SETTLED)).toBe("1");
+  expect(kept.get(SETTLED)).toBe("3");
 });
 
 /** The old server, with one account that has one note. */
@@ -208,7 +208,7 @@ it("brings the notes of an old account and of this device once the new account i
     expect(report.imported).toEqual(days);
     // What cannot be read is not passed over in silence.
     expect(report.problems).toMatchObject([{ _tag: "NoteNotRead", date: "09-03-2026", place: "cloud" }]);
-    expect(kept.get(SETTLED)).toBe("1");
+    expect(kept.get(SETTLED)).toBe("2");
   });
   expect(await textsOf(store)).toEqual(allTexts);
   expect(JSON.stringify([...kept])).not.toContain("right");

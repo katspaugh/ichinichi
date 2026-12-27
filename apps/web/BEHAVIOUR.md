@@ -304,6 +304,9 @@ from `docs/previous/app-spec.md`. This is the checklist for the rewrite.
       are and that the import stays in the settings. "Not now" and a finished import are
       remembered in this browser. If it was only closed, or the page closed while copying, or
       something could not be stored or fetched, the next start offers it again. Where nothing was left behind, nothing is shown.
+- [x] The settings have "Copy earlier notes" only where that may bring something: not where the
+      old app was never used, nor once everything has been copied. If an account was used here,
+      everything includes the notes of that account.
 - [x] **Differs:** if somebody had an account, the offer leads to the usual sign-in instead.
       Notes that are on the device can also be copied without it. A build that does not know
       the old server says so.

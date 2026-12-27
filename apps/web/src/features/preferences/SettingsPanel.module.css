@@ -93,6 +93,12 @@
   background-color: var(--color-control);
 }
 
+/* A section may have nothing to show. */
+.separator + .separator,
+.separator:last-child {
+  display: none;
+}
+
 .section {
   display: flex;
   flex-direction: column;

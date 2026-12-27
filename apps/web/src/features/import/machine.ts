@@ -45,11 +45,16 @@ export interface Choosing {
 type LeftOut = ReadonlyArray<JournalChoice>;
 
 /**
- * What this browser remembers of earlier starts. Settled: the import was finished or declined.
- * Begun: it did not reach its end. Null: neither.
+ * What this browser remembers of earlier starts. Begun: the import did not reach its end.
+ * Settled: it was declined, or finished with something left that another try may bring over.
+ * Copied: there is no more to copy. DeviceCopied: the same, but nobody signed in to an old
+ * account. Null: none of these.
  */
-export type Mark = "Settled" | "Begun" | null;
-type Unsettled = Exclude<Mark, "Settled">;
+export type Mark = "Settled" | "Copied" | "DeviceCopied" | "Begun" | null;
+type Unsettled = "Begun" | null;
+
+/** What may be remembered if all that was chosen is copied. */
+type Goal = "Settled" | "Copied" | "DeviceCopied";
 
 export type ImportState =
   /** Nothing is on screen in this state and the next two. No answer is remembered here. */
@@ -60,8 +65,9 @@ export type ImportState =
   | { readonly _tag: "Looking" }
   | Choosing
   /** Cannot be closed, so that nobody thinks it has stopped. */
-  | { readonly _tag: "Importing"; readonly progress: Progress; readonly leftOut: LeftOut }
-  | { readonly _tag: "Finished"; readonly report: Report; readonly leftOut: LeftOut }
+  | { readonly _tag: "Importing"; readonly progress: Progress; readonly leftOut: LeftOut; readonly goal: Goal }
+  /** `isAll`: another try would bring nothing. */
+  | { readonly _tag: "Finished"; readonly report: Report; readonly leftOut: LeftOut; readonly isAll: boolean }
   | { readonly _tag: "Crashed" };
 
 export type ImportEvent =
@@ -190,6 +196,13 @@ export function choicesOf({
 export const chosenJournals = (state: Choosing): ReadonlyArray<OldJournal> =>
   choicesOf(state).flatMap(({ copies, isChosen }) => (isChosen ? copies : []));
 
+function goalOf(state: Choosing): Goal {
+  const { device, cloud } = state;
+  if (!device || device.isLocked || choicesOf(state).some(({ isChosen }) => !isChosen)) return "Settled";
+  if (cloud) return "Copied";
+  return device.journals.every(({ id }) => id === WITHOUT_ACCOUNT) ? "DeviceCopied" : "Settled";
+}
+
 function choose(state: Choosing, event: ImportEvent): Next {
   switch (event._tag) {
     case "DeviceRead": {
@@ -230,6 +243,7 @@ function choose(state: Choosing, event: ImportEvent): Next {
           _tag: "Importing",
           progress: { done: 0, total: 0 },
           leftOut: choicesOf(state).filter(({ isChosen }) => !isChosen),
+          goal: goalOf(state),
         },
         // If the page closes before the end, the next start offers it again.
         [
@@ -286,7 +300,7 @@ function offer(
 function arrive({ device, cloud }: Extract<ImportEvent, { _tag: "Arrived" }>): Next {
   const state = choosing(device, { cloud, account: cloud.id });
   const choices = choicesOf(state);
-  if (choices.length === 0) return [{ _tag: "Closed" }, [{ _tag: "Remember", mark: "Settled" }]];
+  if (choices.length === 0) return [{ _tag: "Closed" }, [{ _tag: "Remember", mark: goalOf(state) }]];
   const isOthers = choices.some(({ id, isSignedIn }) => id !== WITHOUT_ACCOUNT && !isSignedIn);
   return device?.isLocked || isOthers ? [state] : choose(state, { _tag: "ImportAsked" });
 }
@@ -300,8 +314,16 @@ const isUnfinished = ({ problems }: Report): boolean =>
       ("reason" in problem && problem.reason === "Unreachable"),
   );
 
+/** Something was left where it is, and could be copied from there. */
+const hasMore = ({ problems }: Report): boolean =>
+  problems.some(
+    (problem) =>
+      problem._tag === "DatabaseNotRead" ||
+      ("reason" in problem && problem.reason === "OnlyInCloud"),
+  );
+
 export const machine = (mark: Mark): Machine<ImportState, ImportEvent, ImportCommand> => ({
-  initial: [mark === "Settled" ? { _tag: "Closed" } : { _tag: "Unasked", mark }],
+  initial: [mark === null || mark === "Begun" ? { _tag: "Unasked", mark } : { _tag: "Closed" }],
   transition,
 });
 
@@ -337,10 +359,13 @@ function transition(state: ImportState, event: ImportEvent): Next {
       if (event._tag === "Progressed") return [{ ...state, progress: event.progress }];
       if (event._tag === "Imported") {
         const { report } = event;
-        const finished: ImportState = { _tag: "Finished", report, leftOut: state.leftOut };
-        return isUnfinished(report)
-          ? [finished]
-          : [finished, [{ _tag: "Remember", mark: "Settled" }]];
+        const { leftOut, goal } = state;
+        if (isUnfinished(report)) return [{ _tag: "Finished", report, leftOut, isAll: false }];
+        const mark = hasMore(report) ? "Settled" : goal;
+        return [
+          { _tag: "Finished", report, leftOut, isAll: mark !== "Settled" },
+          [{ _tag: "Remember", mark }],
+        ];
       }
       return [event._tag === "StepCrashed" ? { _tag: "Crashed" } : state];
     case "Finished":

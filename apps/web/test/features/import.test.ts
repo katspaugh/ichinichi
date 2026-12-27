@@ -155,7 +155,7 @@ describe("the import", () => {
       progress,
     });
     const [finished] = machine.transition(importing, { _tag: "Imported", report });
-    expect(finished).toEqual({ _tag: "Finished", report, leftOut: [] });
+    expect(finished).toEqual({ _tag: "Finished", report, leftOut: [], isAll: true });
     const [crashed] = machine.transition(importing, { _tag: "StepCrashed" });
     expect(crashed).toEqual({ _tag: "Crashed" });
     for (const state of [finished, crashed]) {
@@ -191,7 +191,7 @@ describe("the offer at the first start", () => {
   const read = (found: OldDevice | null): ImportEvent => ({ _tag: "DeviceRead", device: found });
   const nothing = journal({ unreadNotes: [] });
   const closed = { _tag: "Closed" };
-  const remember = (mark: "Settled" | "Begun") => ({ _tag: "Remember", mark });
+  const remember = (mark: "Settled" | "DeviceCopied" | "Begun") => ({ _tag: "Remember", mark });
 
   it("does nothing before the app is drawn, and then looks for the old app once", () => {
     const [idle, commands] = start();
@@ -271,7 +271,7 @@ describe("the offer at the first start", () => {
     expect(begin?.[0]).toEqual(remember("Begun"));
     expect(machine.transition(importing, { _tag: "Declined" })).toEqual([importing]);
     const [finished, end] = machine.transition(importing, { _tag: "Imported", report });
-    expect(end).toEqual([remember("Settled")]);
+    expect(end).toEqual([remember("DeviceCopied")]);
     expect(machine.transition(finished, { _tag: "Closed" })).toEqual([closed]);
     expect(machine.transition(importing, { _tag: "StepCrashed" })).toEqual([{ _tag: "Crashed" }]);
   });
@@ -362,7 +362,33 @@ describe("an import that did not reach its end", () => {
     // Another try would not bring this one over either.
     expect(
       commandsAfter({ _tag: "ImageNotRead", ...image, reason: "Damaged", place: "cloud" }),
+    ).toEqual([{ _tag: "Remember", mark: "DeviceCopied" }]);
+    // This one would come with the account.
+    expect(
+      commandsAfter({ _tag: "ImageNotRead", ...image, reason: "OnlyInCloud", place: "device" }),
     ).toEqual([{ _tag: "Remember", mark: "Settled" }]);
+  });
+
+  it("leaves nothing to copy only if all was there to choose, and chosen", () => {
+    const cloud = journal({ id: "me" });
+    const markAfter = (...events: ImportEvent[]) => {
+      const [importing] = after(...events);
+      return machine.transition(importing, { _tag: "Imported", report })[1];
+    };
+    const arrived = (found: OldDevice | null): ImportEvent => ({ _tag: "Arrived", device: found, cloud });
+    const read = (found: OldDevice): ImportEvent[] => [
+      { _tag: "Opened" },
+      { _tag: "DeviceRead", device: found },
+      { _tag: "ImportAsked" },
+    ];
+    expect(markAfter(arrived(device()))).toEqual([{ _tag: "Remember", mark: "Copied" }]);
+    const settled = [{ _tag: "Remember", mark: "Settled" }];
+    expect(markAfter(arrived(null))).toEqual(settled);
+    expect(markAfter(...read(device(true)))).toEqual(settled);
+    // The account that these are from may have more.
+    expect(markAfter(...read(device(false, [cloud])))).toEqual(settled);
+    const others = device(false, [journal({ id: "someone else" })]);
+    expect(markAfter(arrived(others), { _tag: "ImportAsked" })).toEqual(settled);
   });
 });
 
