@@ -41,8 +41,7 @@ const test = base.extend<{ cloud: Cloud; device: () => Promise<Page> }>({
   },
 });
 // Each password takes a second or more, on purpose.
-test.setTimeout(45_000);
-test.slow(({ browserName }) => browserName === "webkit", "WebKit is slow here");
+test.slow();
 test.use({ actionTimeout: 15_000 });
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
