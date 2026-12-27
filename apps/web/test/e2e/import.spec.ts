@@ -198,7 +198,7 @@ test.describe("where the old app had an account", () => {
     await dialog.getByLabel("New password").fill(oldPassword);
     await dialog.getByLabel("Confirm password").fill(oldPassword);
     await dialog.getByRole("button", { name: "Continue" }).click();
-    await expect(dialog.getByRole("alert")).toHaveText("This is your old password. Choose another one.");
+    await expect(dialog.getByRole("alert")).toHaveText("The old server has seen this password. Choose another one.");
     expect(cloud.users).toHaveLength(0);
     await dialog.getByLabel("New password").fill(newPassword);
     await dialog.getByLabel("Confirm password").fill(newPassword);

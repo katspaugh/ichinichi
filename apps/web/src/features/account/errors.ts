@@ -78,7 +78,7 @@ export function explainAccountError(error: AccountError): string {
     case "AlreadyMoved":
       return "You have moved to the new Ichinichi before. Sign in with the password you chose then.";
     case "PasswordReused":
-      return "This is your old password. Choose another one.";
+      return "The old server has seen this password. Choose another one.";
     case "AccountExists":
       return "An account with this email already exists.";
     case "EmailNotConfirmed":

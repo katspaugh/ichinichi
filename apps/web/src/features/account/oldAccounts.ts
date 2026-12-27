@@ -15,7 +15,7 @@ export class OldAccounts extends Context.Service<
      * They wait for `bring`.
      */
     signIn(email: string, password: Password): Effect.Effect<void, WrongCredentials | RemoteError>;
-    /** Whether this is the password that has signed in, so that the old server knows it. */
+    /** Whether the old server was sent this password since the page was loaded, right or wrong. */
     isKnown(password: Password): boolean;
     /** Copies the notes that `signIn` has read into the journal on screen. */
     readonly bring: Effect.Effect<void>;

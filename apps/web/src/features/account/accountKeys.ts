@@ -193,7 +193,6 @@ export const changePassword = Effect.fn("changePassword")(function* (
 ) {
   const passwords = yield* Passwords;
   const { email } = account;
-  yield* passwords.check(password, email);
   const old = current && (yield* passwords.derive(email, current));
   if (old) {
     yield* auth

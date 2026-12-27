@@ -193,6 +193,8 @@ it("brings the notes of an old account and of this device once the new account i
     const signIn = (password: string) =>
       Effect.runPromise(Effect.flip(accounts.signIn("a@example.com", Redacted.make(password))));
     expect((await signIn("wrong"))._tag).toBe("WrongCredentials");
+    // Right or wrong, that server has seen it.
+    expect(accounts.isKnown(Redacted.make("wrong"))).toBe(true);
     expect(kept.has(SETTLED)).toBe(false);
     await Effect.runPromise(accounts.signIn("a@example.com", Redacted.make("right")));
     expect(accounts.isKnown(Redacted.make("right"))).toBe(true);
@@ -201,6 +203,7 @@ it("brings the notes of an old account and of this device once the new account i
     expect(kept.get(SETTLED)).toBe("0");
     expect((await until("Unasked"))._tag).toBe("Unasked");
     await Effect.runPromise(accounts.bring);
+    expect(accounts.isKnown(Redacted.make("right"))).toBe(true);
     const { report } = await until("Finished");
     expect(report.imported).toEqual(days);
     // What cannot be read is not passed over in silence.

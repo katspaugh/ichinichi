@@ -175,9 +175,11 @@ const make = Effect.gen(function* () {
   const findOldAccount = (email: string, password: Redacted.Redacted<string>) =>
     Effect.as(old.signIn(email, password), { _tag: "OldAccountFound", email } as const);
 
-  /** For the password of a new account. */
-  const checkNew = (email: string, password: Redacted.Redacted<string>) =>
-    old.isKnown(password) ? Effect.fail(new PasswordReused()) : passwords.check(password, email);
+  /** For every password that somebody chooses. */
+  const checkNew = Effect.fnUntraced(function* (email: string, password: Redacted.Redacted<string>) {
+    if (old.isKnown(password)) return yield* new PasswordReused();
+    yield* passwords.check(password, email);
+  });
 
   const moveHere = Effect.fnUntraced(function* (
     email: string,
@@ -361,7 +363,8 @@ const make = Effect.gen(function* () {
       case "SyncNow":
         return sync.now;
       case "ChangePassword":
-        return (command.current ? Effect.void : openLink).pipe(
+        return checkNew(command.account.email, command.password).pipe(
+          Effect.andThen(command.current ? Effect.void : openLink),
           Effect.andThen(connectAs(command.account)),
           Effect.flatMap((connection) =>
             changePassword(connection, command.account, command.password, command.current),

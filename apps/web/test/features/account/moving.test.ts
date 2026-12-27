@@ -105,6 +105,37 @@ describe("somebody with an account of the old app", () => {
       }),
     ));
 
+  it("may not go back to it later either", () =>
+    live(
+      Effect.gen(function* () {
+        const { cloud, profile } = yield* setUp;
+        cloud.old.passwords.set(EMAIL, SECOND);
+        cloud.old.wereUsedHere = true;
+        yield* life(profile, cloud, (app) =>
+          Effect.gen(function* () {
+            yield* signIn(app, SECOND);
+            yield* app.scene("Returning");
+            yield* choose(app, FIRST);
+            yield* confirmKey(app);
+            yield* app.synced;
+            yield* app.send({ _tag: "ChangePasswordAsked" });
+            yield* app.send({
+              _tag: "PasswordChosen",
+              password: secretText(SECOND),
+              again: secretText(SECOND),
+              current: secretText(FIRST),
+            });
+            yield* app.until(
+              ({ scene }) =>
+                scene._tag === "Linked" &&
+                scene.task?._tag === "ChangePassword" &&
+                scene.task.error?._tag === "PasswordReused",
+            );
+          }),
+        );
+      }),
+    ));
+
   it("goes on with the same new password after the app was closed halfway", () =>
     live(
       Effect.gen(function* () {

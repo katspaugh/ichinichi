@@ -180,7 +180,6 @@ const passwords = Passwords.of({
 });
 
 const oldAccountsOf = ({ old }: Cloud) => {
-  let known: string | null = null;
   return Layer.succeed(
     OldAccounts,
     OldAccounts.of({
@@ -192,10 +191,9 @@ const oldAccountsOf = ({ old }: Cloud) => {
           if (old.passwords.get(email) !== Redacted.value(password)) {
             return Effect.fail(new WrongCredentials());
           }
-          known = Redacted.value(password);
           return Effect.void;
         }),
-      isKnown: (password) => Redacted.value(password) === known,
+      isKnown: (password) => old.asked.includes(Redacted.value(password)),
       bring: Effect.sync(() => void old.brought++),
     }),
   );

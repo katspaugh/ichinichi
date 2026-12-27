@@ -37,6 +37,8 @@ export class Importer extends Context.Service<
       Importer,
       Effect.gen(function* () {
         const reader = Effect.promise(loadReader);
+        /** Every password that the old server was sent. Only in memory. */
+        const sent = new Set<string>();
         const run = Effect.fnUntraced(function* (command: ImportCommand) {
           switch (command._tag) {
             case "FindTraces":
@@ -55,6 +57,7 @@ export class Importer extends Context.Service<
               const { readCloud } = yield* reader;
               const { email, password } = command.signIn;
               const keys = command.device?.keys ?? new Map();
+              sent.add(Redacted.value(password));
               return yield* readCloud(server, email, password, keys).pipe(
                 Effect.map((cloud): ImportEvent => ({ _tag: "SignedIn", cloud })),
                 Effect.catch((error) =>
@@ -80,7 +83,6 @@ export class Importer extends Context.Service<
         let arrival: {
           readonly device: OldDevice | null;
           readonly cloud: OldJournal;
-          readonly password: Redacted.Redacted<string>;
         } | null = null;
         const signIn = Effect.fnUntraced(function* (
           email: string,
@@ -99,17 +101,17 @@ export class Importer extends Context.Service<
             const opened = yield* readHere(password);
             if (opened && !opened.isLocked) device = opened;
           }
+          sent.add(Redacted.value(password));
           const cloud = yield* readCloud(server, email, password, device?.keys ?? new Map()).pipe(
             Effect.catchTag("WrongSignIn", () => Effect.fail(new WrongCredentials())),
           );
-          arrival = { device, cloud, password };
+          arrival = { device, cloud };
           writeMark("Begun");
         });
         const accounts = OldAccounts.of({
           wereUsedHere: Effect.map(findTraces, (traces) => traces?.hasSignedIn ?? false),
           signIn,
-          isKnown: (password) =>
-            arrival !== null && Redacted.value(arrival.password) === Redacted.value(password),
+          isKnown: (password) => sent.has(Redacted.value(password)),
           bring: Effect.suspend(() => {
             if (!arrival) return Effect.void;
             const { device, cloud } = arrival;
