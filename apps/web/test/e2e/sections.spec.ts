@@ -280,6 +280,42 @@ test("typing goes on in the right place after code is switched off", async ({ pa
   await expect.poll(() => content(page)).toMatch(/^<div>a xy(<br>)?<\/div>$/);
 });
 
+test("code keeps links, pictures and text that looks like HTML", async ({ page }) => {
+  const kept = [
+    '<a href="https://a.example/" target="_blank" rel="noopener noreferrer" data-favicon="youtube">link</a>',
+    '<img data-image-id="i" data-image-type="image/png" alt="a.png">',
+    "&lt;img src=x onerror=alert(1)&gt;",
+  ];
+  /** The same elements and text, whatever the order of the attributes. */
+  const parts = () =>
+    page.evaluate(async (day) => {
+      const box = document.createElement("div");
+      const parsed = new DOMParser().parseFromString(
+        (await window.harness.read(day))?.blocks.join("") ?? "",
+        "text/html",
+      );
+      box.append(...parsed.body.childNodes);
+      const attributes = [...box.querySelectorAll("a, img")].map((one) =>
+        Object.fromEntries([...one.attributes].map(({ name, value }) => [name, value])),
+      );
+      const codes = [...box.querySelectorAll("code")].map((one) => one.textContent).join("");
+      return { text: box.textContent, attributes, codes };
+    }, YESTERDAY);
+  await openWith(page, [`<div>word ${kept.join(" ")} end</div>`]);
+  const before = await parts();
+  expect(before.attributes).toHaveLength(2);
+
+  await noteOf(page).getByText("word").click();
+  await noteOf(page).evaluate((note) => {
+    const line = note.firstElementChild as Element;
+    getSelection()?.setBaseAndExtent(line, 0, line, line.childNodes.length);
+  });
+  await press(page, ["ControlOrMeta+Shift+m"]);
+  await expect.poll(parts).toEqual({ ...before, codes: before.text });
+  await press(page, ["ControlOrMeta+Shift+m"]);
+  await expect.poll(parts).toEqual(before);
+});
+
 test("a note can begin with code", async ({ page }) => {
   await open(page, `/?date=${YESTERDAY}`);
   await noteOf(page).focus();
