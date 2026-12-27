@@ -1,4 +1,4 @@
-import { expect, test as base, type Page } from "@playwright/test";
+import { expect, test as base, type BrowserContext, type Page } from "@playwright/test";
 
 /** Noon on a Saturday, so that no test runs over midnight by accident. */
 export const NOW = new Date("2026-12-26T12:00:00+01:00");
@@ -22,11 +22,39 @@ export const stored = (page: Page, day: string, text: string) =>
     .poll(() => page.evaluate(async (on) => (await window.harness.read(on))?.blocks.join(""), day))
     .toContain(text);
 
+/** Lets no request leave this computer, and answers in place of the weather services. */
+const stayLocal = async (context: BrowserContext, onEscape: (address: string) => void) => {
+  await context.route(
+    ({ hostname }) => hostname !== "127.0.0.1",
+    (route) => {
+      onEscape(route.request().url());
+      return route.abort();
+    },
+  );
+  // The route that was added last is asked first.
+  await Promise.all([
+    context.route("https://api.open-meteo.com/**", (route) => {
+      const day = new URL(route.request().url()).searchParams.get("start_date");
+      const daily = {
+        time: [day],
+        temperature_2m_max: [8.6],
+        temperature_2m_min: [3.2],
+        weather_code: [61],
+      };
+      return route.fulfill({ json: { daily } });
+    }),
+    context.route("https://nominatim.openstreetmap.org/**", (route) =>
+      route.fulfill({ json: { address: { city: "Athens", country_code: "gr" } } }),
+    ),
+  ]);
+};
+
 /** A page whose clock runs from NOW, where the introduction was already seen. */
 export const test = base.extend({
   page: async ({ page }, provide) => {
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(String(error)));
+    await stayLocal(page.context(), (address) => errors.push(`A request to ${address}`));
     await page.clock.install({ time: NOW });
     await page.addInitScript(() => localStorage.setItem("dailynote_intro_seen_v1", "1"));
     await provide(page);

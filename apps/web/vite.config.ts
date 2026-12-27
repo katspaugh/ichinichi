@@ -1,3 +1,4 @@
+import { execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
@@ -47,8 +48,21 @@ const headers = Object.fromEntries(
 const isOnlineOnly = (moduleIds: ReadonlyArray<string>) =>
   moduleIds.some((id) => id.includes("@zxcvbn-ts/"));
 
+/** Shown in the settings. */
+const commit = (() => {
+  try {
+    return execSync("git rev-parse --short HEAD", { stdio: ["ignore", "pipe", "ignore"] })
+      .toString()
+      .trim();
+  } catch {
+    // INTENTIONAL: the app can be built from a copy without git.
+    return "unknown";
+  }
+})();
+
 export default defineConfig({
   root: import.meta.dirname,
+  define: { "import.meta.env.VITE_COMMIT": JSON.stringify(commit) },
   plugins: [
     react(),
     harness,
