@@ -25,6 +25,10 @@ beforeEach(async () => {
   vi.stubGlobal("indexedDB", new IDBFactory());
   kept.clear();
   vi.stubGlobal("localStorage", {
+    get length() {
+      return kept.size;
+    },
+    key: (index: number) => [...kept.keys()][index] ?? null,
     getItem: (name: string) => kept.get(name) ?? null,
     setItem: (name: string, value: string) => void kept.set(name, value),
     removeItem: (name: string) => void kept.delete(name),

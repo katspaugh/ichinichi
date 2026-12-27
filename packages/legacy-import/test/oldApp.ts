@@ -75,6 +75,10 @@ const answer = <A>(request: IDBRequest<A>) =>
 function memoryStorage(values: Record<string, string>) {
   const items = new Map(Object.entries(values));
   return {
+    get length() {
+      return items.size;
+    },
+    key: (index: number) => [...items.keys()][index] ?? null,
     getItem: (name: string) => items.get(name) ?? null,
     setItem: (name: string, value: string) => void items.set(name, value),
     removeItem: (name: string) => void items.delete(name),

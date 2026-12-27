@@ -314,3 +314,97 @@ describe("damaged rows are listed, and hide nothing else", () => {
     expect(await runTest(Effect.flip(readDevice()))).toMatchObject({ _tag: "OldDataUnavailable" });
   });
 });
+
+describe("text that the old app's database does not have yet", () => {
+  const DAY = "10-03-2026";
+  const keep = (old: Golden, name: string, edit: unknown, journal = "local", tab = "tab1") => {
+    old.localStorage[`dailynote_unsaved_edit_v1_ichinichi-${journal}_${name}_${tab}`] =
+      typeof edit === "string" ? edit : JSON.stringify(edit);
+  };
+  const rowOf = (old: Golden) =>
+    rowsOf(old, "rxdb-dexie-ichinichi-local--1--notes", "docs").find(
+      ({ value }) => value.date === DAY,
+    )!.value;
+  /** What is found of a day, with `<p>` for every line. */
+  const found = async (change: (old: Golden) => void, date = DAY, id = "local") => {
+    const device = await read(change);
+    const notes = device.journals
+      .filter((journal) => journal.id === id)
+      .flatMap((journal) => journal.notes)
+      .filter(({ day }) => day === date);
+    expect(notes).toHaveLength(1);
+    return notes[0];
+  };
+
+  it("replaces the text it was made from", async () => {
+    const note = await found((old) => {
+      const row = rowOf(old);
+      Object.assign(row, { content: "<p>one</p><p>two</p>", isDeleted: false });
+      keep(old, DAY, { date: DAY, base: row.content, content: "<p>one</p><p>two and more</p>" });
+    });
+    expect(note.blocks).toEqual(["<p>one</p>", "<p>two and more</p>"]);
+    expect(note.isDeleted).toBe(false);
+  });
+
+  it("is a note of its own on a day without one, or without any database", async () => {
+    const date = "11-03-2026";
+    const edit = { date, base: "<p>lost</p>", content: "<p>lost</p><p>new</p>" };
+    const blocks = ["<p>lost</p>", "<p>new</p>"];
+    expect(await found((old) => keep(old, date, edit), date)).toMatchObject({ blocks });
+    const alone = await found((old) => keep(old, date, edit, "somebody"), date, "somebody");
+    expect(alone).toMatchObject({ blocks });
+  });
+
+  it("is merged if the database has moved on, and keeps the weather", async () => {
+    const weather = { icon: "sun", temperatureHigh: 9, temperatureLow: 1, unit: "C", city: "Berlin" };
+    const note = await found((old) => {
+      Object.assign(rowOf(old), { content: "<p>here</p><p>one</p>", isDeleted: false, weather });
+      keep(old, DAY, { date: DAY, base: "<p>one</p>", content: "<p>one</p><p>there</p>" });
+    });
+    expect(note.blocks).toEqual(["<p>here</p>", "<p>one</p>", "<p>there</p>"]);
+    expect(note.weather).toMatchObject({ city: "Berlin" });
+  });
+
+  it("counts an unfinished entry last, which was made from the edit before", async () => {
+    const note = await found((old) => {
+      Object.assign(rowOf(old), { content: "<p>one</p>", isDeleted: false });
+      const base = "<p>one</p><p>two</p>";
+      keep(old, "draft", { date: DAY, base, content: `${base}<p>three</p>` });
+      keep(old, DAY, { date: DAY, base: "<p>one</p>", content: base });
+    });
+    expect(note.blocks).toEqual(["<p>one</p>", "<p>two</p>", "<p>three</p>"]);
+  });
+
+  it("keeps what two tabs have written", async () => {
+    const note = await found((old) => {
+      Object.assign(rowOf(old), { content: "<p>one</p>", isDeleted: false });
+      keep(old, DAY, { date: DAY, base: "<p>one</p>", content: "<p>one</p><p>a</p>" }, "local", "a");
+      keep(old, DAY, { date: DAY, base: "<p>one</p>", content: "<p>one</p><p>b</p>" }, "local", "b");
+    });
+    expect([...note.blocks].sort()).toEqual(["<p>a</p>", "<p>b</p>", "<p>one</p>"]);
+  });
+
+  it("deletes a note that was cleared, so that it can be restored", async () => {
+    const note = await found((old) => {
+      Object.assign(rowOf(old), { content: "<p>one</p>", isDeleted: false });
+      keep(old, DAY, { date: DAY, base: "<p>one</p>", content: "" });
+    });
+    expect(note).toMatchObject({ blocks: ["<p>one</p>"], isDeleted: true });
+  });
+
+  it("is listed if it cannot be read, and the rest is still found", async () => {
+    const intact = await read();
+    const device = await read((old) => {
+      keep(old, DAY, "{");
+      keep(old, "31-02-2026", { date: "31-02-2026", base: "", content: "<p>x</p>" });
+    });
+    expect(notesOf(device)).toEqual(notesOf(intact));
+    const added = unreadOf(device).filter(
+      (note) => !unreadOf(intact).some((other) => other.date === note.date),
+    );
+    expect(added.map(({ date, reason }) => [date, reason]).sort()).toEqual([
+      ["31-02-2026", "Damaged"],
+      ["?", "Damaged"],
+    ]);
+  });
+});
