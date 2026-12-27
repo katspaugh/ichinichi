@@ -1,9 +1,9 @@
 import { spawn, type Actor } from "@ichinichi/machine";
 import { Context, Effect, Layer, Option, Schema, Stream } from "effect";
 import { crashed } from "../../platform/crashed";
+import { sealedSetting } from "../../platform/sealed";
 import { readSetting } from "../../platform/storage";
 import { machine, type HabitsCommand, type HabitsEvent, type HabitsState } from "./machine";
-import { sealedSetting } from "./sealed";
 
 const Names = Schema.Array(Schema.String);
 

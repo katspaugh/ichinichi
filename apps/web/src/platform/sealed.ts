@@ -1,6 +1,6 @@
 import { JournalCrypto, KeyId, StoreDamaged, StoreFull, type OpenError } from "@ichinichi/contracts";
 import { Effect, Schema, Stream } from "effect";
-import { keepSetting, readSetting } from "../../platform/storage";
+import { keepSetting, readSetting } from "./storage";
 
 const Bytes = Schema.Uint8ArrayFromBase64;
 const Sealed = Schema.fromJsonString(

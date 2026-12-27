@@ -4,7 +4,7 @@ import { createJournalKey, layer as cryptoLayer } from "@ichinichi/crypto";
 import { runTest } from "@ichinichi/testing";
 import { Effect, Schema } from "effect";
 import { beforeEach, expect, it } from "vitest";
-import { sealedSetting } from "../../src/features/habits/sealed";
+import { sealedSetting } from "../../src/platform/sealed";
 
 const Names = Schema.Array(Schema.String);
 const setting = (name: string) => sealedSetting(name, Names);
