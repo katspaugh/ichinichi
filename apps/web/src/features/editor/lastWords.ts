@@ -76,12 +76,12 @@ export class LastWords extends Context.Service<
       // Held as long as this page lives, so that no other tab takes its words.
       yield* holdLock(own).pipe(Effect.forkScoped({ startImmediately: true }));
       // They stay on the device if it fails: after an update they may be readable.
-      yield* restoreAll(journal, crypto).pipe(
-        Effect.flatMap((problems) =>
-          Effect.forEach(problems, (error) => notices.send({ _tag: "Problem", error })),
-        ),
-        Effect.forkScoped,
-      );
+      yield* restoreAll(journal, crypto, {
+        // Without locks they are taken from a page that may be open. It loses nothing:
+        // they are stored, and it stores its own text later. Nobody else would do it.
+        canTake: (lock) => lock !== "held",
+        onProblem: (error) => notices.send({ _tag: "Problem", error }),
+      }).pipe(Effect.forkScoped);
 
       return LastWords.of({
         keep: (unsaved) => {
@@ -141,40 +141,66 @@ const restore = Effect.fnUntraced(function* (
   yield* journal.write(day, { blocks }, isStored ? current : base);
 });
 
-/** Stores what closed pages have left for a journal. Returns what went wrong. */
+const restoreItem = Effect.fnUntraced(function* (
+  journal: Journal["Service"],
+  crypto: Crypto,
+  recordId: RecordId,
+  item: string,
+) {
+  const text = readSetting(item);
+  // Another tab was faster.
+  if (text === null) return;
+  const words = yield* open(crypto, recordId, item, text);
+  yield* Effect.forEach(words, (unsaved) => restore(journal, unsaved), { discard: true });
+  writeSetting(item, null);
+});
+
+type Problem = Effect.Error<ReturnType<typeof restoreItem>>;
+type Lock = Effect.Success<ReturnType<typeof holdLock>>;
+
+/** Stores what closed pages have left for a journal. */
 const restoreAll = Effect.fnUntraced(function* (
   journal: Journal["Service"],
   crypto: Crypto,
-  patience?: number,
+  options: {
+    /** How long to wait for a page that is still open, in milliseconds. */
+    readonly patience?: number;
+    readonly canTake: (lock: Lock) => boolean;
+    /** Called at once, as other words may have to wait for their page. */
+    readonly onProblem: (error: Problem) => Effect.Effect<void>;
+  },
 ) {
   const recordId = yield* crypto.recordIdFor(NAME);
-  const restoreItem = Effect.fnUntraced(function* (item: string) {
-    const text = readSetting(item);
-    // Another tab was faster.
-    if (text === null) return;
-    const words = yield* open(crypto, recordId, item, text);
-    yield* Effect.forEach(words, (unsaved) => restore(journal, unsaved), { discard: true });
-    writeSetting(item, null);
-  });
-  const problems = yield* Effect.forEach(
+  yield* Effect.forEach(
     settingsWith(prefixOf(recordId)),
     (item) =>
-      holdLock(item, patience).pipe(
-        Effect.flatMap((isHeld) => (isHeld ? restoreItem(item) : Effect.void)),
+      holdLock(item, options.patience).pipe(
+        Effect.flatMap((lock) =>
+          options.canTake(lock) ? restoreItem(journal, crypto, recordId, item) : Effect.void,
+        ),
         Effect.scoped,
-        Effect.as([]),
-        Effect.catch((error) => Effect.succeed([error])),
+        Effect.catch(options.onProblem),
       ),
-    { concurrency: "unbounded" },
+    { concurrency: "unbounded", discard: true },
   );
-  return problems.flat();
 });
 
 /**
  * Stores what closed pages have left for a journal that is not the open one, and
  * returns what went wrong. What could not be stored stays on the device, and so
  * do the words of a page that is still open. It waits half a second for that page,
- * because a page that has just closed may still be letting go of them.
+ * because a page that has just closed may still be letting go of them. A browser
+ * without locks cannot tell, so there all words stay.
  */
-export const restoreLastWords = (journal: Journal["Service"], crypto: Crypto) =>
-  restoreAll(journal, crypto, 500);
+export const restoreLastWords = Effect.fnUntraced(function* (
+  journal: Journal["Service"],
+  crypto: Crypto,
+) {
+  const problems: Problem[] = [];
+  yield* restoreAll(journal, crypto, {
+    patience: 500,
+    canTake: (lock) => lock === "mine",
+    onProblem: (error) => Effect.sync(() => void problems.push(error)),
+  });
+  return problems;
+});

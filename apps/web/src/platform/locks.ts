@@ -1,12 +1,13 @@
 import { Effect, type Scope } from "effect";
 
 type Release = () => void;
+/** Why there is no lock. `unknown`: the browser cannot tell whether another tab has it. */
+type Refusal = "held" | "unknown";
 
-/** Null when `patience` milliseconds were not enough. */
-const request = (name: string, patience?: number): Effect.Effect<Release | null> =>
+const request = (name: string, patience?: number): Effect.Effect<Release | Refusal> =>
   Effect.callback((resume) => {
     if (typeof navigator === "undefined" || !navigator.locks) {
-      return resume(Effect.succeed(() => undefined));
+      return resume(Effect.succeed("unknown"));
     }
     const waiting = new AbortController();
     const giveUp = () => waiting.abort();
@@ -20,7 +21,7 @@ const request = (name: string, patience?: number): Effect.Effect<Release | null>
           resume(Effect.succeed(resolve));
         });
       })
-      .catch(() => resume(Effect.succeed(null)));
+      .catch(() => resume(Effect.succeed(waiting.signal.aborted ? "held" : "unknown")));
     return Effect.sync(() => {
       clearTimeout(timer);
       giveUp();
@@ -31,17 +32,17 @@ const request = (name: string, patience?: number): Effect.Effect<Release | null>
 
 /**
  * Waits for a lock that all tabs share, and holds it until the scope closes. The
- * browser releases it too when the page goes away. Returns whether it has the lock:
- * false only if `patience` milliseconds were not enough. Without support in the
- * browser it always has.
+ * browser releases it too when the page goes away. `held` means that another tab
+ * still had it after `patience` milliseconds. `unknown` means that the browser has no
+ * locks, or refused.
  */
 export const holdLock = (
   name: string,
   patience?: number,
-): Effect.Effect<boolean, never, Scope.Scope> =>
+): Effect.Effect<"mine" | Refusal, never, Scope.Scope> =>
   // Interruptible, or closing the app would wait for other tabs.
   Effect.acquireRelease(
     request(name, patience),
-    (release) => Effect.sync(() => release?.()),
+    (lock) => Effect.sync(() => void (typeof lock === "function" && lock())),
     { interruptible: true },
-  ).pipe(Effect.map((release) => release !== null));
+  ).pipe(Effect.map((lock) => (typeof lock === "function" ? "mine" : lock)));

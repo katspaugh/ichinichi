@@ -7,6 +7,7 @@ import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react
 import { Context, Effect, Layer } from "effect";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { features as shipped } from "../../src/app/features";
+import { Editors } from "../../src/features/editor";
 import { start } from "../../src/app/start";
 import { useService } from "../../src/platform/runtime";
 import type { Feature } from "../../src/ui/feature";
@@ -183,6 +184,8 @@ it("lets a feature begin a section in the box for a new entry, on today only", a
   const box = screen.getByRole("textbox", { name: "New entry" });
   expect(box.innerHTML).toBe(`<div data-section-type="run">+run</div><div><br></div>`);
   expect(document.activeElement).toBe(box);
+  // In the card of the box, not under it.
+  expect(box.parentElement?.contains(screen.getByRole("button", { name: "run" }))).toBe(true);
   await waitFor(async () => {
     const note = await app.runPromise(Effect.flatMap(Journal, (journal) => journal.read(today)));
     expect(sectionTypes(note?.blocks ?? [])).toEqual(["run"]);
@@ -191,4 +194,28 @@ it("lets a feature begin a section in the box for a new entry, on today only", a
   await run("/?date=01-01-2020", [chips]);
   const button = await waitFor(() => screen.getByRole("button", { name: "run" }));
   expect(button.hasAttribute("disabled")).toBe(true);
+});
+
+it("lets a feature's services store everything, for example to sign out", async () => {
+  let signOut = Effect.succeed("no layer");
+  const today = dayFromDate(new Date());
+  const app = await run(`/?date=${today}`, [
+    {
+      name: "account",
+      layer: Layer.effectDiscard(
+        Effect.gen(function* () {
+          const [editors, journal] = [yield* Editors, yield* Journal];
+          signOut = editors.storeAll.pipe(
+            Effect.andThen(journal.read(today)),
+            Effect.map((note) => note?.blocks.at(-1) ?? "nothing"),
+            Effect.orDie,
+          );
+        }),
+      ),
+    },
+  ]);
+  const box = await waitFor(() => screen.getByRole("textbox", { name: "New entry" }));
+  box.innerHTML = "<div>precious</div>";
+  fireEvent.input(box);
+  expect(await app.runPromise(signOut)).toBe("<div>precious</div>");
 });

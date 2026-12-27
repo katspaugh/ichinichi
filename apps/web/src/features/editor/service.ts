@@ -32,7 +32,8 @@ export class Editors extends Context.Service<
     readonly open: (day: Day) => Editor;
     /**
      * Stores everything that was written, and waits for it. Returns the days whose
-     * text could not be stored. Closing the app's runtime waits too, for a while.
+     * text could not be stored. It has no time limit: if storage never answers, nor
+     * does this, so set one that suits. Closing the app's runtime waits 5 seconds.
      */
     readonly storeAll: Effect.Effect<ReadonlyArray<Day>>;
   }
@@ -153,8 +154,9 @@ export class Editors extends Context.Service<
       yield* Effect.addFinalizer(() =>
         storeAll.pipe(
           Effect.timeoutOption(PATIENCE),
-          Effect.andThen(Effect.sync(keepUnsaved)),
-          Effect.andThen(Scope.close(scope, Exit.void)),
+          Effect.ensuring(Effect.sync(keepUnsaved)),
+          Effect.ensuring(Scope.close(scope, Exit.void)),
+          Effect.ignoreCause,
         ),
       );
 

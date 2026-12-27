@@ -26,13 +26,15 @@ beforeEach(() => {
 });
 
 /** The device's storage, which outlives a page. */
-const device = Effect.map(
-  Layer.build(Layer.mergeAll(MemoryRecordStore.layer, FakeCrypto.layer())),
-  (context) => ({
-    store: Context.get(context, RecordStore),
-    crypto: Context.get(context, JournalCrypto),
-  }),
-);
+const deviceWith = (key: string) =>
+  Effect.map(
+    Layer.build(Layer.mergeAll(MemoryRecordStore.layer, FakeCrypto.layer(key))),
+    (context) => ({
+      store: Context.get(context, RecordStore),
+      crypto: Context.get(context, JournalCrypto),
+    }),
+  );
+const device = deviceWith("test-key");
 /** One run of the app on that storage. */
 const page = ({ store, crypto }: Effect.Success<typeof device>) =>
   Effect.map(
@@ -153,6 +155,7 @@ it("says so when it cannot read them, and does not delete them", () =>
 it("can store the words of a journal that is not open any more", () =>
   runTest(
     Effect.gen(function* () {
+      holdAllLocks(() => false);
       const disk = yield* device;
       yield* closedPage(disk, ({ lastWords }) =>
         Effect.sync(() =>
@@ -166,16 +169,84 @@ it("can store the words of a journal that is not open any more", () =>
     }),
   ));
 
-/** Another tab has every lock, and keeps it. */
-const holdAllLocks = () =>
+/** Another tab has every lock, or these, and keeps it. */
+const holdAllLocks = (isHeld = (_: string) => true) =>
   vi.stubGlobal("navigator", {
     locks: {
-      request: (_: string, { signal }: LockOptions) =>
-        new Promise((_, reject) =>
-          signal?.addEventListener("abort", () => reject(signal.reason as Error)),
-        ),
+      request: (name: string, { signal }: LockOptions, run: () => unknown) =>
+        isHeld(name)
+          ? new Promise((_, reject) =>
+              signal?.addEventListener("abort", () => reject(signal.reason as Error)),
+            )
+          : Promise.resolve().then(run),
     },
   });
+const keep = (disk: Effect.Success<typeof device>, text: string) =>
+  closedPage(disk, ({ lastWords }) =>
+    Effect.sync(() => lastWords.keep([{ day, blocks: [p(text)], base: null, sent: null }])),
+  );
+
+it("tells of words it cannot read at once, while it waits for another page", () =>
+  runTest(
+    Effect.gen(function* () {
+      const disk = yield* device;
+      yield* keep(disk, "of an open page");
+      const [held] = items();
+      kept.set(`${held}-damaged`, "?");
+      holdAllLocks((name) => name === held);
+      const { notices } = yield* page(disk);
+      while (!(yield* SubscriptionRef.get(notices.state)).problem) yield* Effect.sleep(5);
+      expect(items()).toHaveLength(2);
+    }),
+  ));
+
+it("keeps the words of two journals apart", () =>
+  runTest(
+    Effect.gen(function* () {
+      holdAllLocks(() => false);
+      const [old, current] = [yield* deviceWith("old"), yield* deviceWith("current")];
+      yield* keep(old, "old words");
+      const open = yield* page(current);
+      yield* Effect.sleep(20);
+      expect(items()).toHaveLength(1);
+      expect((yield* SubscriptionRef.get(open.notices.state)).problem).toBeNull();
+      const journal = yield* journalOn(old);
+      expect(yield* restoreLastWords(journal, old.crypto)).toEqual([]);
+      expect(items()).toEqual([]);
+      expect((yield* journal.read(day))?.blocks).toEqual([p("old words")]);
+      expect(yield* open.journal.read(day)).toBeNull();
+    }),
+  ));
+
+it("without locks, leaves the words of other journals, as their page may be open", () =>
+  runTest(
+    Effect.gen(function* () {
+      vi.stubGlobal("navigator", {});
+      const disk = yield* device;
+      yield* keep(disk, "precious");
+      const journal = yield* journalOn(disk);
+      expect(yield* restoreLastWords(journal, disk.crypto)).toEqual([]);
+      expect(items()).toHaveLength(1);
+      // The open journal takes them: nobody else ever would.
+      yield* page(disk);
+      yield* untilRestored;
+      expect((yield* journal.read(day))?.blocks).toEqual([p("precious")]);
+    }),
+  ));
+
+it("does not wait for ever when the browser refuses a lock", () =>
+  runTest(
+    Effect.gen(function* () {
+      vi.stubGlobal("navigator", {
+        locks: { request: () => Promise.reject(new DOMException("no", "SecurityError")) },
+      });
+      const disk = yield* device;
+      yield* keep(disk, "precious");
+      const journal = yield* journalOn(disk);
+      expect(yield* restoreLastWords(journal, disk.crypto)).toEqual([]);
+      expect(items()).toHaveLength(1);
+    }),
+  ));
 
 it("closes even while it waits for the words of a page that is still open", () =>
   runTest(
@@ -205,6 +276,7 @@ it("leaves the words of a page that is still open, and does not wait long for it
 it("reports words it cannot read, and still stores the others", () =>
   runTest(
     Effect.gen(function* () {
+      holdAllLocks(() => false);
       const disk = yield* device;
       yield* closedPage(disk, ({ lastWords }) =>
         Effect.sync(() => lastWords.keep([{ day, blocks: [p("fine")], base: null, sent: null }])),
