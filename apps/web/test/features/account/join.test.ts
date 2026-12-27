@@ -40,7 +40,7 @@ const memoryStorage = () => {
 
 /** A browser whose other pages are all closed. Node has locks only since version 24. */
 const withLocks = {
-  locks: { request: async (_: string, __: object, use: () => Promise<void>) => use() },
+  locks: { request: async (_: string, __: object, hold: () => Promise<void>) => hold() },
 };
 
 const account = { id: "user-1", email: "ann@example.org" };
